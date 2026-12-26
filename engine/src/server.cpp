@@ -56,8 +56,8 @@ void Server::handle(const Json& j) {
   else if (cmd == "attachment") { const std::string path = j["path"].str(); const int index = j["index"].integer(-1); const uint32_t n = (uint32_t)id.integer(); std::thread([=, this] { std::vector<uint8_t> b; if (attachment(path, index, b)) send('T', &n, 4, b.data(), b.size()); else reply(Json::object({{"ok", false}, {"error", "It could not be read."}})); }).detach(); }
   else if (cmd == "fonts") { const std::string name = j["name"].str(); std::thread([=, this] { Json files = Json::array(); for (auto& f : be_.fontFiles(name)) files.push(f); reply(Json::object({{"ok", true}, {"files", files}})); }).detach(); }
   else if (cmd == "join") {
-    JoinOptions o; for (auto& x : j["inputs"].items()) o.inputs.push_back(x.str()); o.output = j["output"].str(); o.title = j["title"].str(); const std::string name = j["job"].str();
-    task("join " + name, [=, this](const std::atomic<bool>& stop) { std::string err; const bool ok = join(o, [&](double done) { say(Json::object({{"event", "joining"}, {"download", name}, {"done", done}})); }, stop, err); reply(ok ? Json::object({{"ok", true}}) : Json::object({{"ok", false}, {"error", err}})); });
+    JoinOptions o; for (auto& x : j["inputs"].items()) o.inputs.push_back(x.str()); o.output = j["output"].str(); o.title = j["title"].str(); o.sound = j["sound"].boolean(); const std::string name = j["job"].str();
+    task("join " + name, [=, this](const std::atomic<bool>& stop) mutable { std::string err; const bool ok = join(o, [&](double done) { say(Json::object({{"event", "joining"}, {"download", name}, {"done", done}})); }, stop, err); reply(ok ? Json::object({{"ok", true}, {"output", o.output}}) : Json::object({{"ok", false}, {"error", err}})); });
   }
   else if (cmd == "joinStop") { endTask("join " + j["job"].str()); reply(Json::object({{"ok", true}})); }
   else if (cmd == "streamStop") { endStream(j["place"].str()); reply(Json::object({{"ok", true}})); }

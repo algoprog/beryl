@@ -45,7 +45,7 @@ chrome.runtime.onMessage.addListener((m, sender, answer) => {
   return false;
 });
 
-// ---- downloading ----
+// ---- downloading, and opening in the app ----
 const web = (u) => /^https?:/i.test(u || ''), PERHAPS = /^(signIn|refused|absent|none|gone|country|other)$/; // answers that may be others for somebody who is signed in
 /**
  * The sign-in at the websites a video comes from, as a cookies.txt. Only after somebody has pressed the button on that page, only when it
@@ -64,12 +64,12 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'offer' || port.sender.id !== chrome.runtime.id) return; const { tab, url } = port.sender; let app = null, want = null, signed = false, turn = 0, timer = 0, gone = false; const say = (m) => { if (!gone) port.postMessage(m); };
   const ask = (cookies = '') => app.send({ op: 'look', ask: ++turn, ...want, cookies }), open = () => { if (!gone) app = new App({ message: hear, closed() { if (gone) return; app = null; say({ away: true }); timer = setTimeout(open, 1500); } }); };
   async function hear(m) {
-    if (m.event === 'state') { say({ there: true }); app.send({ op: 'follow' }); if (want) ask(); } else if (m.event === 'downloads') say({ downloads: m.list }); else if (m.event === 'taken') say({ taken: m.id || '', error: m.error });
+    if (m.event === 'state') { say({ there: true }); app.send({ op: 'follow' }); if (want) ask(); } else if (m.event === 'downloads') say({ downloads: m.list }); else if (m.event === 'taken') say({ taken: m.id || '', error: m.error }); else if (m.event === 'watching') say({ watching: true });
     else if (m.event === 'found' && m.ask === turn) { if (m.kind === 'failed' && !signed && PERHAPS.test(m.code)) { signed = true; const mine = turn, jar = await signIn(want); if (mine !== turn || !app?.open) return; if (jar) { ask(jar); return; } } want = null; say({ found: m }); }
   }
   port.onMessage.addListener((m) => {
     const look = m.look, text = (s) => String(s || '').slice(0, 8000); if (look) { want = { page: text(tab ? tab.url : look.page), frame: text(tab ? url : look.frame), lists: (Array.isArray(look.lists) ? look.lists : []).slice(0, 12).map(text), file: text(look.file), length: +look.length || 0, title: text(tab?.title || look.title) }; signed = false; if (app?.open) ask(); }
-    else if (app?.open && m.take) app.send({ op: 'download', id: m.take, quality: m.quality }); else if (app?.open && m.act) app.send({ op: 'act', id: m.act, what: m.what });
+    else if (app?.open && m.take) app.send({ op: 'download', id: m.take, quality: m.quality }); else if (app?.open && m.watch) app.send({ op: 'watch', id: m.watch, time: +m.time || 0, unkept: chrome.extension.inIncognitoContext }); else if (app?.open && m.act) app.send({ op: 'act', id: m.act, what: m.what });
   });
   port.onDisconnect.addListener(() => { gone = true; clearTimeout(timer); app?.close(); }); open();
 });

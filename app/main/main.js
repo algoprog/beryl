@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, session, shell, systemPreferences, Tray } from 'electron';
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { totalmem } from 'node:os';
@@ -12,11 +12,12 @@ import { Jobs } from './jobs.js';
 import { Link } from './link.js';
 import { Models } from './models.js';
 import { isWeb, Online } from './online.js';
+import { episodes, videosIn } from './series.js';
 import { Speech } from './speech.js';
 import { Store } from './store.js';
 import { placed, Updates } from './updates.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, '..'), mac = process.platform === 'darwin';
+const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, '..'), mac = process.platform === 'darwin', windows = process.platform === 'win32';
 if (process.env.LADA_PROFILE) app.setPath('userData', process.env.LADA_PROFILE); // a separate profile, for tests
 if (!process.env.LADA_PROFILE && !app.requestSingleInstanceLock()) app.exit();
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -24,7 +25,7 @@ if (mac) systemPreferences.registerDefaults({ ApplePersistenceIgnoreState: true 
 app.commandLine.appendSwitch('mse-video-buffer-size-limit-mb', '400'); // finished video has up to 7 MB a second
 if (process.platform === 'linux') app.commandLine.appendSwitch('enable-unsafe-swiftshader'); // where Chromium does not trust the graphics driver it draws with the processor, as it does by itself on Windows: without this it draws no video at all. Only this app's own pages are drawn
 app.userAgentFallback = app.userAgentFallback.replace(/ (?!AppleWebKit|Chrome|Safari)[\w.-]+\/[\d.]+/g, ''); // to websites it is a browser like others
-nativeTheme.themeSource = 'dark'; if (process.platform === 'win32') app.setAppUserModelId('com.hydor.beryl'); /* as its shortcut has it: for notifications */ app.setAboutPanelOptions({ applicationName: app.name, copyright: 'AGPL-3.0. Built on the open models of the Lada project (github.com/ladaapp/lada). Not made or endorsed by its authors.' });
+nativeTheme.themeSource = 'dark'; if (windows) app.setAppUserModelId('com.hydor.beryl'); /* as its shortcut has it: for notifications */ app.setAboutPanelOptions({ applicationName: app.name, copyright: 'AGPL-3.0. Built on the open models of the Lada project (github.com/ladaapp/lada). Not made or endorsed by its authors.' });
 
 /** The app was called Lada Player until 1.1. This is where it kept its things then. */
 const before = process.env.LADA_PROFILE ? '' : path.join(app.getPath('appData'), 'Lada Player');
@@ -53,12 +54,14 @@ for (const kind of ['patch', 'media', 'subtitle']) engine.on(kind, (data) => por
 const online = new Online({ engine, own, temp: path.join(app.getPath('temp'), process.env.LADA_PROFILE ? `beryl-${process.pid}` : 'beryl'), folder: () => process.env.LADA_PROFILE ? own('Downloads') : app.getPath('downloads'), kept: () => store.data.settings.history, changed: worked, finished: ended, fetching: (s) => tell('program', s), lost: (error) => port?.postMessage({ kind: 'event', data: { event: 'webLost', error } }) });
 
 // ---- subtitles that are made here ----
-const speech = new Speech({ dir: engineDir, models: new Models(process.env.BERYL_MODELS || own('models'), { fetch: (url, o) => net.fetch(url, o) }), folder: (always) => always || store.data.settings.history ? own('made') : '', input: (file) => online.sound(file) });
+const speech = new Speech({ dir: engineDir, models: new Models(process.env.BERYL_MODELS || own('models'), { fetch: (url, o) => net.fetch(url, o) }), folder: (always) => always || (store.data.settings.history && !online.now?.unkept) ? own('made') : '', input: (file) => online.sound(file) });
 speech.on('event', (data) => port?.postMessage({ kind: 'event', data })); speech.on('state', (s) => tell('making', s));
 
 // ---- videos in Chrome ----
 const link = new Link(new Engine(engineDir, ['--locked', '1']), () => store.data.settings); let running = -1; link.online = online; link.on('act', ({ id, what }) => { const d = online.downloads.list.find((x) => x.id === id); if (what === 'reveal') { if (d?.state === 'done') shell.showItemInFolder(d.output); } else if (['pause', 'resume', 'retry', 'cancel'].includes(what)) online.downloads.act(id, what); });
 link.engine.on('crash', (why) => console.error('engine for the browser stopped:', why)); link.on('people', () => { if (!store.data.settings.browserSet) store.set({ browserSet: true }); tell('browser', link.seen); }); link.on('set', ({ on, restore, upscale, smooth }) => set(Object.fromEntries(Object.entries({ browser: on, restore, upscale, smooth }).filter(([, v]) => typeof v === 'boolean'))).then((s) => tell('settings', s)));
+/** A video of a page is opened here, in front of the browser. */
+let wanted = null; link.on('watch', (v) => { wanted = v; front(); if (!win.webContents.isLoading()) tell('watch', wanted); });
 link.on('busy', (on) => { if (running >= 0) powerSaveBlocker.stop(running); running = on ? powerSaveBlocker.start('prevent-app-suspension') : -1; }); // it has to keep up also without a window
 /** Puts the extension where Chrome can load it from and where updates of this app reach it. Returns the folder. */
 function extension(make) {
@@ -67,14 +70,14 @@ function extension(make) {
 }
 /** Changes settings, wherever they were changed. */
 async function set(s) {
-  const before = store.data.settings.detector; store.set(s); if (['restore', 'upscale', 'smooth'].some((k) => k in s)) menu(); if (s.browser) link.start(); if (['restore', 'upscale', 'smooth', 'browser'].some((k) => k in s)) link.tell(); if (s.history === false) { app.clearRecentDocuments?.(); speech.forget(); online.forget(); }
+  const before = store.data.settings.detector; store.set(s); if (['restore', 'upscale', 'smooth'].some((k) => k in s)) menu(); if (s.browser) link.start(); if (['restore', 'upscale', 'smooth', 'browser'].some((k) => k in s)) link.tell(); if ('browser' in s) corner(); if (s.history === false) { app.clearRecentDocuments?.(); speech.forget(); online.forget(); }
   if (s.detector && s.detector !== before) { engine.detector = s.detector; if (link.engine.state.phase === 'ready') link.engine.request('settings', { detector: s.detector }).catch(() => {}); await engine.ready(); await engine.request('settings', { detector: s.detector }); } return store.data.settings;
 }
 
 // ---- new versions ----
 const elsewhere = /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.BERYL_UPDATES || '') ? process.env.BERYL_UPDATES : ''; // to try an update with a server on this computer, and nowhere else
 const updates = new Updates(own('updates'), app.getVersion(), placed({ packed: app.isPackaged }), { fetch: (url, o) => net.fetch(url, o), ...(elsewhere && { from: elsewhere }), automatic: () => store.data.settings.update }); updates.on('state', () => tell('update', updateState()));
-const renewed = process.platform === 'win32' && process.argv.includes('--updated') ? updates.state.last : null; if (renewed?.how === 'quiet') quietly = true; // Windows has opened it after an update, and tells it nothing more
+const renewed = windows && process.argv.includes('--updated') ? updates.state.last : null; if (renewed?.how === 'quiet') quietly = true; // Windows has opened it after an update, and tells it nothing more
 let handing = null /* how the new version goes in once Beryl has ended */, leaving = false /* the computer is being shut down */, there = false;
 /** Opened only to see whether it comes up, nobody is there to be told anything. */
 const updateState = () => trying ? { ...updates.state, last: null } : updates.state;
@@ -87,6 +90,19 @@ function up() {
 }
 /** Somebody wants to see it. */
 function appear() { if (trying) { trying = false; if (mac) app.dock.show(); } if (!win) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); } }
+/** The same while another program is in use: somebody has asked for it there. */
+function front() {
+  if (process.env.LADA_HIDDEN) { if (!win) createWindow(); return; } appear(); const w = win, up = () => { if (mac) app.focus({ steal: true }); else if (!w.isDestroyed()) { w.setAlwaysOnTop(true); w.focus(); w.setAlwaysOnTop(false); } }; if (w.isVisible()) up(); else w.once('show', up); // (Windows would only let its button blink)
+}
+
+// ---- Windows: the icon next to the clock ----
+let icon = null; /** Whether closing the window leaves the rest at work: videos in Chrome go on then, as they do on a Mac. */ const stays = () => mac ? busy() || store.data.settings.browser : windows && store.data.settings.browser;
+/** The icon is there while that is so, and as long as there is no window: the only way back to it, or to end it all. */
+function corner() {
+  if (!windows) return; const { browser } = store.data.settings; if (app.quitting || (!browser && win)) { icon?.destroy(); icon = null; return; }
+  if (!icon) { icon = new Tray(app.isPackaged ? path.join(process.resourcesPath, 'icon.ico') : path.join(root, 'assets', 'icon.ico')); icon.setToolTip('Beryl'); icon.on('click', appear); icon.on('balloon-click', appear); }
+  icon.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Beryl', click: appear }, { label: 'Improve Videos in Chrome', type: 'checkbox', checked: browser, click: (i) => set({ browser: i.checked }).then((s) => tell('settings', s)) }, { type: 'separator' }, { label: 'Quit Beryl', click: () => app.quit() }]));
+}
 
 const isVideo = (f) => videoExtensions.includes(path.extname(f).slice(1).toLowerCase());
 function openFiles(files) { const list = files.filter((f) => { try { return statSync(f).isFile(); } catch { return false; } }); if (!list.length) return; if (win && !win.webContents.isLoading()) { tell('openFiles', list); appear(); } else { pending.push(...list); if (trying) appear(); } }
@@ -95,11 +111,11 @@ function openFiles(files) { const list = files.filter((f) => { try { return stat
 function createWindow(quiet = false) {
   if (engine.state.phase === 'off') engine.start(store.data.settings.detector); const w = store.data.window; win = new BrowserWindow({ width: w.width, height: w.height, x: w.x, y: w.y, minWidth: 720, minHeight: 480, backgroundColor: '#0d0e11', show: false, title: app.name, titleBarStyle: mac ? 'hiddenInset' : 'default', trafficLightPosition: { x: 18, y: 18 }, autoHideMenuBar: true, ...(process.platform === 'linux' && { icon: app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(root, 'assets', 'icons', '256x256.png') }),
     webPreferences: { preload: path.join(here, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
-  win.once('ready-to-show', () => { if (process.env.LADA_HIDDEN || trying) return; if (quiet) win.minimize(); else win.show(); }); if (!mac) win.on('close', (e) => { if (busy() && !app.quitting) { e.preventDefault(); app.quit(); } }); /* without a window the app ends there, so it asks first */ win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.webContents.on('did-finish-load', () => { const { port1, port2 } = new MessageChannelMain(); engine.send('stop'); speech.close(); online.leave(); up.page = false; port?.close(); port = port1; port1.start(); win.webContents.postMessage('port', null, [port2]); if (pending.length) tell('openFiles', pending.splice(0)); });
+  win.once('ready-to-show', () => { if (process.env.LADA_HIDDEN || trying) return; if (quiet) win.minimize(); else win.show(); }); if (!mac) win.on('close', (e) => { if (busy() && !stays() && !app.quitting) { e.preventDefault(); app.quit(); } }); /* without a window the app ends there, so it asks first */ win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.on('did-finish-load', () => { const { port1, port2 } = new MessageChannelMain(); engine.send('stop'); speech.close(); online.leave(); up.page = false; port?.close(); port = port1; port1.start(); win.webContents.postMessage('port', null, [port2]); if (pending.length) tell('openFiles', pending.splice(0)); if (wanted) tell('watch', wanted); });
   win.webContents.on('render-process-gone', () => { engine.send('stop'); win?.reload(); });
   const bounds = () => { if (win && !win.isFullScreen() && !win.isMinimized()) { store.data.window = win.getBounds(); store.save(); } }; win.on('resized', bounds); win.on('moved', bounds);
-  win.on('enter-full-screen', () => tell('fullscreen', true)); win.on('leave-full-screen', () => tell('fullscreen', false)); win.on('session-end', () => { leaving = true; }); win.on('closed', () => { win = null; port = null; speech.close(); if (busy()) engine.send('stop'); else engine.stop(); online.leave(); }); win.loadURL('app://lada/index.html' + (process.env.LADA_PROFILE ? '#test' : ''));
+  win.on('enter-full-screen', () => tell('fullscreen', true)); win.on('leave-full-screen', () => tell('fullscreen', false)); win.on('session-end', () => { leaving = true; }); win.on('closed', () => { win = null; port = null; speech.close(); if (busy()) engine.send('stop'); else engine.stop(); online.leave(); corner(); if (icon && !app.quitting && !store.data.settings.cornerTold) { store.set({ cornerTold: true }); icon.displayBalloon({ title: 'Beryl is still there', content: 'Videos in Chrome go on being improved. Click this icon to open Beryl, or right-click it to quit.', iconType: 'info' }); } }); win.loadURL('app://lada/index.html' + (process.env.LADA_PROFILE ? '#test' : '')); corner();
 }
 
 function menu() {
@@ -109,13 +125,14 @@ function menu() {
     { label: 'File', submenu: [m('Open Video…', 'CmdOrCtrl+O', 'open'), m('Open Link…', 'CmdOrCtrl+U', 'openLink'), { type: 'separator' }, m('Add Subtitle File…', '', 'addSubtitles'), m('Make Subtitles…', '', 'makeSubtitles'), { type: 'separator' }, m('Convert Videos…', 'CmdOrCtrl+Shift+O', 'convertFiles'), m('Downloads and Conversions', 'CmdOrCtrl+J', 'queue'), { type: 'separator' }, ...(mac ? [{ role: 'close' }] : [m('Settings…', 'Ctrl+,', 'settings'), { type: 'separator' }, { role: 'quit' }])] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'View', submenu: [part('Restore Pixelated Areas', 'restore'), part('Super-Resolution', 'upscale'), part('60 Pictures a Second', 'smooth'), { type: 'separator' }, m('Compare With Original', 'CmdOrCtrl+B', 'compare'), m('Show Original', 'CmdOrCtrl+D', 'original'), { type: 'separator' }, m('Subtitles', 'CmdOrCtrl+T', 'subtitles'), { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'reload' }, { role: 'toggleDevTools' }])] },
+    { label: 'Playback', submenu: [m('Next Video', '', 'next'), m('Previous Video', '', 'previous'), { type: 'separator' }, m('Next Chapter', '', 'nextChapter'), m('Previous Chapter', '', 'previousChapter'), { type: 'separator' }, m('Faster', '', 'faster'), m('Slower', '', 'slower'), { type: 'separator' }, m('Repeat From Here', '', 'partFrom'), m('Repeat To Here', '', 'partTo'), m('Repeat No Part', '', 'partNone'), { type: 'separator' }, m('Speed, Repeating and Chapters', 'CmdOrCtrl+P', 'playback'), m('Playlist', 'CmdOrCtrl+L', 'playlist'), m('Add Videos to Playlist…', '', 'addToList')] },
     { role: 'windowMenu' }, { role: 'help', submenu: [m('Take the Tour', '', 'tour'), m('Keyboard Shortcuts', 'CmdOrCtrl+/', 'shortcuts'), { label: 'About the Lada Project', click: () => shell.openExternal('https://github.com/ladaapp/lada') }, ...(mac ? [] : [{ type: 'separator' }, m('Check for Updates…', '', 'updates'), { role: 'about' }])] },
   ]));
 }
 
 const filters = [{ name: 'Videos', extensions: videoExtensions }, { name: 'All files', extensions: ['*'] }], handle = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (e.senderFrame?.url.startsWith('app://lada/')) return fn(...a); throw new Error('not allowed'); });
 const recent = () => store.data.recent.filter((r) => { try { return isWeb(r.path) || statSync(r.path).isFile(); } catch { return false; } });
-handle('start', () => ({ settings: store.data.settings, browser: link.seen, recent: recent(), engine: engine.state, jobs: all(), version: app.getVersion(), update: updateState(), memory: totalmem(), languages: app.getPreferredSystemLanguages() }));
+handle('start', () => ({ settings: store.data.settings, browser: link.seen, recent: recent(), playlist: store.data.playlist, engine: engine.state, jobs: all(), version: app.getVersion(), update: updateState(), memory: totalmem(), languages: app.getPreferredSystemLanguages() }));
 handle('openDialog', async (many) => { const r = await dialog.showOpenDialog(win, { properties: many ? ['openFile', 'multiSelections'] : ['openFile'], filters }); return r.canceled ? [] : r.filePaths; });
 handle('subtitleDialog', async (video) => { const r = await dialog.showOpenDialog(win, { properties: ['openFile'], defaultPath: isWeb(video) ? app.getPath('downloads') : path.dirname(video), filters: [{ name: 'Subtitles', extensions: subtitleExtensions }, filters[1]] }); return r.canceled ? '' : r.filePaths[0]; });
 handle('subtitlesNear', (video) => isWeb(video) ? [] : subtitlesNear(video)); handle('subtitleFile', subtitleFile);
@@ -129,7 +146,7 @@ handle('open', async (file, watch, size, how) => {
 });
 handle('thumb', (file, time, width) => isWeb(file) && online.now?.address !== file ? online.picture(file) : engine.request('thumb', { path: online.path(file), time, width }));
 handle('engine', (cmd, args) => { if (args?.path) args.path = online.path(args.path); if (cmd === 'stop') { const r = engine.request(cmd); online.leave(); return r; } if (['watch', 'unwatch', 'stream', 'streamStop', 'subtitles', 'subtitlesStop', 'attachment'].includes(cmd)) return engine.request(cmd, args); if (cmd === 'playhead') return engine.send(cmd, args); throw new Error('not allowed'); });
-handle('find', (address) => online.find(address)); handle('findEntry', (id, n) => online.entry(id, n)); handle('findMore', (id) => online.more(id)); handle('giveUp', () => online.giveUp()); handle('download', (id, quality) => { online.downloads.add(id, quality); });
+handle('find', (address) => online.find(address)); handle('findEntry', (id, n) => online.entry(id, n)); handle('findMore', (id) => online.more(id)); handle('giveUp', () => online.giveUp()); handle('download', (id, quality) => { online.downloads.add(id, quality); }); handle('downloadAll', (id, how) => online.downloads.addAll(id, how));
 handle('made', (file) => speech.of(file)); handle('readMade', (a) => speech.read(a)); handle('make', (a) => speech.make(a)); handle('makingAt', (time, ahead) => speech.at(time, ahead)); handle('stopMaking', (halted) => speech.stop(halted)); handle('leaveMade', () => speech.close()); handle('modelsMissing', (names) => speech.models.missing(names));
 /** Made subtitles as a file with the video's name: next to it, or for a video on a website where downloads go. The person is only asked where that can't be, or when there is another one already. Returns where it is, or "". */
 handle('saveMade', async (a) => {
@@ -138,9 +155,10 @@ handle('saveMade', async (a) => {
   const r = await dialog.showSaveDialog(win, { defaultPath: file, filters: [{ name: 'Subtitles', extensions: ['srt'] }] }); if (r.canceled) return ''; await writeFile(r.filePath, text); return r.filePath;
 });
 handle('setSettings', set); handle('browserFolder', () => { const d = extension(true); link.start(); if (!process.env.LADA_HIDDEN) shell.showItemInFolder(d); }); handle('browserAddress', () => clipboard.writeText('chrome://extensions'));
+handle('episodes', (file) => isWeb(file) ? [] : episodes(file)); handle('videosIn', videosIn); handle('lengthOf', async (file) => isWeb(file) ? 0 : (await engine.request('probe', { path: file })).info.duration); handle('pictureAt', (url, page) => online.pictureAt(url, page)); handle('keepPlaylist', (l) => store.keep(l));
 handle('remember', (item) => { store.remember(item); return recent(); }); handle('forget', (p) => { store.forget(p); speech.forget(p); if (!p || isWeb(p)) online.forget(p); if (!p) app.clearRecentDocuments?.(); return recent(); });
 handle('convert', (files, options) => jobs.add(files, options)); handle('job', (id, what) => { if (!id || id[0] === 'd') online.downloads.act(id, what); if (id[0] !== 'd') jobs.act(id, what); }); handle('reveal', (f) => shell.showItemInFolder(f));
-handle('up', () => { up.page = true; up(); }); handle('tour', () => path.join(app.isPackaged ? process.resourcesPath : path.join(root, 'assets'), 'tour', 'A balloon.mp4'));
+handle('up', () => { up.page = true; up(); }); handle('taken', () => { wanted = null; }); handle('tour', () => path.join(app.isPackaged ? process.resourcesPath : path.join(root, 'assets'), 'tour', 'A balloon.mp4'));
 handle('update', async (what, v) => {
   if (what === 'look') await updates.look(); else if (what === 'get') await updates.get(); else if (what === 'stop') updates.stop(); else if (what === 'told') updates.told();
   else if (what === 'page') shell.openExternal(`https://github.com/algoprog/beryl/releases/${/^\d+\.\d+\.\d+$/.test(v || '') ? `tag/v${v}` : 'latest'}`);
@@ -152,10 +170,10 @@ handle('playing', (on) => { if (on && awake < 0) awake = powerSaveBlocker.start(
 
 app.on('open-url', (e) => { e.preventDefault(); if (!app.isReady()) quietly = true; trying = false; }); // beryl://browser, from the extension: only the link is wanted, no window
 app.on('open-file', (e, f) => { e.preventDefault(); openFiles([f]); }); app.on('second-instance', (_e, argv) => { if (called(argv)) { trying = false; return; } appear(); openFiles(argv.slice(1).filter(isVideo)); });
-app.on('window-all-closed', () => { if (!mac || !(busy() || store.data.settings.browser)) app.quit(); }); app.on('activate', () => { if (!win || trying) appear(); });
+app.on('window-all-closed', () => { if (!stays()) app.quit(); }); app.on('activate', () => { if (!win || trying) appear(); });
 app.on('before-quit', (e) => {
   if (busy() && !app.quitting && !process.env.LADA_PROFILE) { const c = jobs.busy(), d = online.downloads.busy(), r = dialog.showMessageBoxSync({ type: 'question', buttons: [c && d ? 'Go On' : c ? 'Keep Converting' : 'Keep Downloading', 'Quit'], defaultId: 0, cancelId: 0, message: c && d ? 'Videos are still being downloaded and converted.' : `A video is still being ${c ? 'converted' : 'downloaded'}.`, detail: 'If you quit now, what is not finished is lost.' }); if (r === 0) { e.preventDefault(); handing = null; return; } }
-  app.quitting = true; engine.stop(); link.stop(); speech.close(); online.stop(); store?.flush();
+  app.quitting = true; icon?.destroy(); icon = null; engine.stop(); link.stop(); speech.close(); online.stop(); store?.flush();
 });
 app.on('will-quit', () => { // a new version that is ready goes in now, if it may. Nobody waits for it then, so it is only opened to see whether it comes up
   const h = handing || (updates.alone && !trying && !leaving && { how: 'try', words: ['--worked'] }); if (h && updates.state.ready) try { updates.handOver(h.how, h.words); } catch (e) { console.error('the new version was not put in place:', e.message); }
@@ -163,6 +181,6 @@ app.on('will-quit', () => { // a new version that is ready goes in now, if it ma
 app.whenReady().then(() => {
   if (trying && mac) app.dock.hide(); powerMonitor.on('shutdown', () => { leaving = true; });
   store = new Store(settled()); session.defaultSession.setPermissionRequestHandler((_w, p, done) => done(p === 'fullscreen')); protocol.handle('app', handler(path.join(root, 'ui')));
-  menu(); const s = store.data.settings; extension(false); if (s.browser || s.browserSet) link.start(); if (!quietly || pending.length || !s.browser) createWindow(); else if (mac) app.hide(); else createWindow(true); openFiles([...process.argv.slice(1), ...(renewed?.words || [])].filter(isVideo)); up();
+  menu(); const s = store.data.settings; extension(false); if (s.browser || s.browserSet) link.start(); if (!quietly || pending.length || !s.browser) createWindow(); else if (mac) app.hide(); else if (!windows) createWindow(true); corner(); openFiles([...process.argv.slice(1), ...(renewed?.words || [])].filter(isVideo)); up();
   if (app.isPackaged ? !process.env.LADA_PROFILE || elsewhere : elsewhere) { updates.begin(); setInterval(async () => { if (updates.alone && await still()) renew('quiet'); }, 60000); }
 });

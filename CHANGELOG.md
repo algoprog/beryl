@@ -2,6 +2,19 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.7.0 · 26 December 2026
+
+What comes next: playlist, chapters, speed.
+
+- **Next episode:** Beryl finds the episodes next to a video by itself. The Next button goes there, and at the end of a video the next one is offered. Nothing starts by itself.
+- **Playlist:** put your own together, in the panel on the right, with shuffle and repeat. It is still there the next time.
+- **Chapters** are marked on the bar at the bottom, with their names.
+- **Speed** from 0.25× to 4×, and **a part of a video again and again**: `A` where it begins, `B` where it ends.
+- **A whole playlist from a website** at once, to watch or to download, and **only the sound** of a video as a sound file.
+- **Open in Beryl:** a video on a website goes on in Beryl's own window, from where it was. The button on videos in Chrome offers it.
+- **On Windows** videos in Chrome go on when Beryl's window is closed. A small icon next to the clock shows that it is still there.
+- **Macs with Intel processors:** Beryl runs there too.
+
 ## 1.6.0 · 26 December 2026
 
 For Windows and Linux, too.

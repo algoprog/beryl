@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { qualities, sourceOf } from './formats.js';
+import { qualities, soundOf, sourceOf } from './formats.js';
 
 const FILE = /\.(mp4|m4v|mov|webm|mkv|avi|wmv|flv|mpe?g|m2ts|mts|ogv|3gp)$/i, KEPT = 24; // how many answers are kept
 const WHY = [ // what the program says, and what it means
@@ -32,27 +32,30 @@ export class Look {
   #found = new Map();
   /** `request(url, { headers, signal })`: as fetch. `folder`: for files that are needed for a moment. */
   constructor({ program, request, folder }) { Object.assign(this, { program, request, folder }); }
-  /** An answer from before: { info, address, qualities, options }. */
+  /** An answer from before: { info, address, qualities, sound, options }. */
   get(id) { const f = this.#found.get(id); if (!f) throw problem('Look the address up again.', 'old'); return f; }
 
   /**
    * Looks an address up. `cookies`: the sign-in of a browser there, as a cookies.txt; `referer`: the page it is on; `title`: what to call it
-   * where it has no name of its own; `only`: just websites the program knows by name. Resolves to { kind: "video", id, address, title, site, length, qualities } or { kind: "list", id, title, entries }.
+   * where it has no name of its own; `only`: just websites the program knows by name. Resolves to { kind: "video", id, address, item, title, site, length, qualities, sound }
+   * or { kind: "list", id, address, title, entries: [{ title, length, address, item, picture }] }. One without qualities has only sound.
    */
   async at(text, options = {}) {
     const address = addressOf(text); if (!address) throw problem('This is not the address of a website.', 'none'); const plain = !options.only && FILE.test(new URL(address).pathname) ? await this.#file(address, options).catch(() => null) : null;
     return this.#keep(plain || await this.#ask(address, options), address, options);
   }
   /** One of a list. */
-  async entry(id, n, options = {}) { const { info, options: was } = this.get(id), e = info.entries[n]; return e.formats ? this.#keep(e, e.webpage_url || e.url, was) : this.at(e.url || e.webpage_url, { ...was, ...options }); }
+  entry(id, n, options = {}) { return this.all(id)[n].get(options); }
+  /** All of a list, to be looked up later, one after the other: [{ title, get(options) }]. */
+  all(id) { const { info, options: was } = this.get(id); return info.entries.map((e) => ({ title: e.title || e.id || 'Video', get: async (options) => e.formats ? this.#keep(e, e.webpage_url || e.url, was) : this.at(e.url || e.webpage_url, { ...was, ...options }) })); }
   /** The same once more, because its addresses have run out: what `sources` gave, anew. */
   async sources(id, quality, anew = false) {
-    const f = this.get(id); if (anew && f.ask) { const info = await this.#ask(f.ask, f.options), one = info.entries ? info.entries.find((e) => e?.id === f.info.id) : info; if (!one?.formats) return null; f.info = one; f.qualities = qualities(one); }
+    const f = this.get(id); if (anew && f.ask) { const info = await this.#ask(f.ask, f.options), one = info.entries ? info.entries.find((e) => e?.id === f.info.id) : info; if (!one?.formats) return null; f.info = one; f.qualities = qualities(one); f.sound = soundOf(one); }
     const q = f.qualities.find((x) => x.id === quality); if (!q) { if (anew) return null; throw problem('Look the address up again.', 'old'); } return [q.picture, q.sound].filter(Boolean).map((x) => sourceOf(x, f.info));
   }
   /** Its picture, as the website shows it, or null. */
   async picture(id, signal) {
-    const { info } = this.get(id), all = (info.thumbnails || []).filter((t) => t.url && !/\.(mpd|m3u8|webvtt|vtt)/.test(t.url)), good = all.filter((t) => t.width >= 320).sort((a, b) => a.width - b.width)[0]?.url || info.thumbnail || all.at(-1)?.url; if (!/^https?:/.test(good || '')) return null;
+    const { info } = this.get(id), good = pictureOf(info); if (!good) return null;
     const r = await this.request(good, { headers: { Referer: info.webpage_url || good }, signal: AbortSignal.any([AbortSignal.timeout(12000), ...(signal ? [signal] : [])]) }); if (!r.ok || !/^image\//.test(r.headers.get('content-type') || 'image/')) return null; const b = Buffer.from(await r.arrayBuffer()); return b.length && b.length < 8e6 ? b : null;
   }
 
@@ -76,15 +79,17 @@ export class Look {
   async #keep(info, address, options) {
     if (info._type === 'url' && info.url) return this.at(info.url, options);
     if (info.entries) {
-      const all = info.entries.filter(Boolean); if (all.length === 1) return all[0].formats ? this.#keep(all[0], address, options) : this.at(all[0].url || all[0].webpage_url, options); if (!all.length) throw problem('This list has no videos in it.', 'none'); info.entries = all;
-      const id = this.#store({ info, address, options }); return { kind: 'list', id, address, title: info.title || hostOf(address), entries: all.map((e) => ({ title: e.title || e.id || 'Video', length: e.duration || 0 })) };
+      const flat = (l) => l.flatMap((e) => e?.entries ? flat(e.entries) : e ? [e] : []), all = flat(info.entries); if (all.length === 1) return all[0].formats ? this.#keep(all[0], address, options) : this.at(all[0].url || all[0].webpage_url, options); if (!all.length) throw problem('This list has no videos in it.', 'none'); info.entries = all;
+      const id = this.#store({ info, address, options }); return { kind: 'list', id, address, title: info.title || hostOf(address), entries: all.map((e) => ({ title: e.title || e.id || 'Video', length: e.duration || 0, address: (e.formats && e.webpage_url) || e.url || e.webpage_url || address, item: e.id || '', picture: pictureOf(e) })) };
     }
     if (info.is_live || info.live_status === 'is_live' || info.live_status === 'post_live') throw problem('This is a live stream. It can be opened once it is over.', 'live'); if (info.live_status === 'is_upcoming') throw problem('This video isn’t out yet.', 'soon');
-    const q = qualities(info); if (!q.length) throw (info.formats || []).some((f) => f.has_drm) ? problem('This video is copy-protected, so it can’t be opened here.', 'locked') : (info.formats || []).length ? problem('There is only sound at this address, no video.', 'none') : problem('No video was found at this address.', 'none');
-    for (const k of ['automatic_captions', 'heatmap', 'comments', '_format_sort_fields']) delete info[k]; if (options.title && (info.plain || /^generic$/i.test(info.extractor_key))) info.title = options.title; const page = info.webpage_url || address, id = this.#store({ info, address: page, ask: info.plain ? '' : address, qualities: q, options }); return this.about(id);
+    const q = qualities(info), sound = soundOf(info); if (!q.length && (!sound || options.only)) throw (info.formats || []).some((f) => f.has_drm) ? problem('This video is copy-protected, so it can’t be opened here.', 'locked') : problem('No video was found at this address.', 'none');
+    for (const k of ['automatic_captions', 'heatmap', 'comments', '_format_sort_fields']) delete info[k]; if (options.title && (info.plain || /^generic$/i.test(info.extractor_key))) info.title = options.title; const page = info.webpage_url || address, id = this.#store({ info, address: page, ask: info.plain ? '' : address, qualities: q, sound, options }); return this.about(id);
   }
   /** What there is to say about a video that was found. */
-  about(id) { const { info, address, qualities: q } = this.get(id); return { kind: 'video', id, address, title: info.title || hostOf(address), site: hostOf(address), length: info.duration || 0, qualities: q.map(({ picture, sound, ...x }) => x) }; }
+  about(id) { const { info, address, qualities: q, sound } = this.get(id); return { kind: 'video', id, address, item: info.id || '', title: info.title || hostOf(address), site: hostOf(address), length: info.duration || 0, qualities: q.map(({ picture, sound: with_, ...x }) => x), sound: sound && { id: sound.id, bytes: sound.bytes } }; }
   #store(x) { const id = randomBytes(8).toString('hex'), { signal, ...options } = x.options; x.options = options; if (options.cookies) { setTimeout(() => { delete x.options.cookies; }, 9e5).unref(); } /* a sign-in is not kept for long */ this.#found.set(id, x); while (this.#found.size > KEPT) this.#found.delete(this.#found.keys().next().value); return id; }
 }
+/** Where a website has a picture of a video: a small one, but not too small. */
+function pictureOf(info) { const all = (info.thumbnails || []).filter((t) => t.url && !/\.(mpd|m3u8|webvtt|vtt)/.test(t.url)), good = all.filter((t) => t.width >= 320).sort((a, b) => a.width - b.width)[0]?.url || info.thumbnail || all.at(-1)?.url || ''; return /^https?:/.test(good) ? good : ''; }
 const hostOf = (address) => { try { return new URL(address).hostname.replace(/^www\./, ''); } catch { return ''; } };

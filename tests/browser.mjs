@@ -4,12 +4,10 @@
 //   CLIP: a video Chrome can play; PIECES: one in fragments (H.264 and AAC), the way players on websites get it. 10 s or more.
 //   With names it only does those: "step" is whether it is in step, "off" whether it goes when switched off, the others are ways of embedding ("all": every one). TRAIL=1 tells what goes on meanwhile.
 //   Starts a hidden Chrome ($CHROME) with an empty profile, never yours. Quit Beryl first: only one app can answer the extension.
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { createReadStream, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { startChrome } from './chrome.mjs';
 import { launch, sleep } from './drive.mjs';
 
 const [clip, pieces, only = 'usual'] = process.argv.slice(2); let bad = 0; const say = (ok, ...t) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'BAD ', ...t); };
@@ -66,21 +64,7 @@ const site = http.createServer((q, r) => {
 }).listen(0, '127.0.0.1'); await once(site, 'listening'); const { port } = site.address();
 
 // ---- a Chrome of our own ----
-const profile = mkdtempSync(path.join(tmpdir(), 'lada-chrome-')), chrome = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required',
-  `--ip-address-space-overrides=127.0.0.1:${port}=public` /* like a real website, which may not reach this computer by itself */, '--window-size=1512,900', '--screen-info={0,0 3024x1964 devicePixelRatio=2.0}', '--mute-audio', '--use-mock-keychain', '--disable-sync', '--disable-component-update', '--disable-background-networking', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
-for (const q of ['SIGTERM', 'SIGINT']) process.once(q, () => process.exit(2)); process.once('exit', () => { chrome.kill('SIGKILL'); try { rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }); } catch { /* a helper of its is still writing */ } }); chrome.on('error', (e) => { console.log('BAD  Chrome did not start:', e.message); process.exit(1); });
-const calls = new Map(), targets = new Map() /* session -> what it is */, errors = []; let n = 0, rest = Buffer.alloc(0);
-const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => { const id = ++n; calls.set(id, { resolve, reject }); chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0'); });
-chrome.stdio[4].on('data', (d) => {
-  rest = Buffer.concat([rest, d]); for (let i; (i = rest.indexOf(0)) >= 0; rest = rest.subarray(i + 1)) {
-    const m = JSON.parse(rest.subarray(0, i).toString()), p = m.params, s = p?.sessionId; if (m.id) { const c = calls.get(m.id); calls.delete(m.id); m.error ? c.reject(new Error(m.error.message)) : c.resolve(m.result); }
-    else if (m.method === 'Target.attachedToTarget') { targets.set(s, p.targetInfo); send('Runtime.enable', {}, s).catch(() => {}); if (['page', 'iframe'].includes(p.targetInfo.type)) send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, s).catch(() => {}); }
-    else if (m.method === 'Target.detachedFromTarget') targets.delete(s); else if (m.method === 'Target.targetInfoChanged') { for (const [k, t] of targets) if (t.targetId === p.targetInfo.targetId) targets.set(k, p.targetInfo); }
-    else if (m.method === 'Runtime.exceptionThrown') errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text);
-  }
-});
-const run = async (session, fn, ...a) => { const r = await send('Runtime.evaluate', { expression: `(${fn})(...${JSON.stringify(a)})`, awaitPromise: true, returnByValue: true, userGesture: true }, session); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
-const find = (fn) => [...targets].find(([, t]) => fn(t))?.[0], page = (id) => find((t) => t.targetId === id), TRAIL = process.env.TRAIL; let begun = 0, last = '';
+const { send, run, find, page, extend, targets, errors } = await startChrome(port), TRAIL = process.env.TRAIL; let begun = 0, last = '';
 /** What the frame over the video says: whether it is to be seen, how far it is off the page's video, and how the work goes. */
 const look = async () => {
   let is = null; for (const [s, t] of targets) if (t.url.includes('/screen.html')) try { const x = await run(s, () => { const x = lada(); return x.at && { shown: !!x.shown, off: +(x.wanted - x.there).toFixed(4), paused: x.at.paused, size: x.info && `${x.info.width}×${x.info.height}, ${Math.round(x.info.fps)} fps`, running: x.running, at: +x.wanted.toFixed(2), from: +x.from.toFixed(2), ahead: +x.ahead.toFixed(2), stalls: x.stalls, takes: +x.takes.toFixed(2), busy: x.busy, stuck: x.at.stuck, seeking: x.at.seeking }; }); if (x && !(is?.shown && !is.paused)) is = x; } catch { /* it is going */ }
@@ -90,8 +74,7 @@ const until = async (fn, ms) => { const t = Date.now(); while (Date.now() - t < 
 const open = async (url) => { begun = Date.now(); return (await send('Target.createTarget', { url: `http://localhost:${port}/${url}` })).targetId; }, close = async (id) => { await send('Target.closeTarget', { targetId: id }); await sleep(300); };
 
 // ---- the app, linked to it ----
-const app = await launch(); await app.run(() => lada.setSettings({ browser: true, restore: true, upscale: true, smooth: true })); await app.run(() => lada.browserFolder());
-await send('Target.setDiscoverTargets', { discover: true }); await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }); await send('Extensions.loadUnpacked', { path: path.join(app.profile, 'Chrome extension') }); await sleep(900);
+const app = await launch(); await app.run(() => lada.setSettings({ browser: true, restore: true, upscale: true, smooth: true })); await extend(app); await sleep(900);
 
 const parts = only === 'usual' ? usual : only === 'all' ? every : only.split(',');
 

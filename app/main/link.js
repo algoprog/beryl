@@ -35,7 +35,7 @@ class Socket extends EventEmitter {
 }
 
 export class Link extends EventEmitter {
-  /** `engine`: its own one. `settings()`: what is switched on now. Emits 'set' (a switch was changed in the browser), 'people' (the extension came or went) and 'busy' (whether a video is being improved). */
+  /** `engine`: its own one. `settings()`: what is switched on now. Emits 'set' (a switch was changed in the browser), 'watch' (a video of a page is to be opened here: { video, time, unkept }), 'act' (for a download: { id, what }), 'people' (the extension came or went) and 'busy' (whether a video is being improved). */
   constructor(engine, settings) {
     super(); this.engine = engine; this.settings = settings; this.sockets = new Set(); this.streams = new Map() /* number -> { socket, place, source, area, paused, loud, began } */; this.waiting = new Set() /* sockets whose video had to give way to another */; this.loose = new Map() /* videos whose page lost its connection: name -> timer */; this.takes = 0 /* seconds until the first picture of a stream was there, lately */; this.extension = ''; this.seen = false;
     engine.on('event', (m) => { if (m.stream) this.streams.get(m.stream)?.socket.send(m); else if (m.source) { for (const s of this.sockets) if (m.event === 'want' ? s.sources.has(m.source) : [...this.streams.values()].some((x) => x.socket === s && x.source === m.source)) s.send(m); } });
@@ -79,6 +79,7 @@ export class Link extends EventEmitter {
       const { op } = m, id = String(m.source || ''), place = 'web:' + String(m.place || '');
       if (op === 'set') this.emit('set', m); else if (op === 'look') { s.looks?.abort(); const c = s.looks = new AbortController(); s.once('close', () => c.abort()); this.online.onPage(m, c.signal).then((a) => { if (!c.signal.aborted) s.send({ ...a, event: 'found', ask: m.ask }); }); }
       else if (op === 'follow') { s.follows = true; this.downloads(this.online.downloads.list, [s]); } else if (op === 'download') { let a = {}; try { a = { id: this.online.downloads.add(String(m.id), String(m.quality)).id }; } catch (e) { a = { error: e.message }; } s.send({ ...a, event: 'taken', ask: m.ask }); }
+      else if (op === 'watch') { let video = null; try { video = this.online.look.about(String(m.id)); } catch (e) { s.send({ event: 'taken', ask: m.ask, error: e.message }); return; } s.send({ event: 'watching', ask: m.ask }); this.emit('watch', { video, time: Math.max(0, +m.time || 0), unkept: !!m.unkept }); }
       else if (op === 'act' && /^d\d+$/.test(m.id)) this.emit('act', { id: m.id, what: String(m.what) }); else if (op === 'playhead') { this.engine.send('playhead', { place, time: +m.time || 0 }); for (const x of this.streams.values()) if (x.socket === s && x.place === place) { const rests = !!m.paused && !x.paused; x.paused = !!m.paused; x.loud = !!m.loud; if (rests) this.#free(true); } }
       else if (op === 'wake') { const { browser, restore, upscale, smooth } = this.settings(); if (browser && (restore || upscale || smooth)) { this.#wake(); this.#rest(); } }
       else if (op === 'keep' && id) { if (this.loose.has(id) || [...this.sockets].some((o) => o.sources.has(id))) this.#take(s, id); else s.send({ event: 'lost' }); }

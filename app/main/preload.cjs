@@ -5,12 +5,13 @@ const call = (name) => (...args) => ipcRenderer.invoke(name, ...args);
 contextBridge.exposeInMainWorld('lada', {
   platform: process.platform,
   start: call('start'), openDialog: call('openDialog'), folderDialog: call('folderDialog'), open: call('open'), thumb: call('thumb'), engine: call('engine'),
-  find: call('find'), findEntry: call('findEntry'), findMore: call('findMore'), giveUp: call('giveUp'), download: call('download'),
+  find: call('find'), findEntry: call('findEntry'), findMore: call('findMore'), giveUp: call('giveUp'), download: call('download'), downloadAll: call('downloadAll'),
   subtitleDialog: call('subtitleDialog'), subtitlesNear: call('subtitlesNear'), subtitleFile: call('subtitleFile'), fonts: call('fonts'),
   made: call('made'), readMade: call('readMade'), saveMade: call('saveMade'), make: call('make'), makingAt: call('makingAt'), stopMaking: call('stopMaking'), leaveMade: call('leaveMade'), modelsMissing: call('modelsMissing'),
   setSettings: call('setSettings'), remember: call('remember'), forget: call('forget'),
-  convert: call('convert'), job: call('job'), reveal: call('reveal'), external: call('external'), fullscreen: call('fullscreen'), playing: call('playing'), chrome: call('chrome'), browserFolder: call('browserFolder'), browserAddress: call('browserAddress'), update: call('update'), up: call('up'), tour: call('tour'),
+  episodes: call('episodes'), videosIn: call('videosIn'), lengthOf: call('lengthOf'), pictureAt: call('pictureAt'), keepPlaylist: call('keepPlaylist'),
+  convert: call('convert'), job: call('job'), reveal: call('reveal'), external: call('external'), fullscreen: call('fullscreen'), playing: call('playing'), chrome: call('chrome'), browserFolder: call('browserFolder'), browserAddress: call('browserAddress'), update: call('update'), up: call('up'), taken: call('taken'), tour: call('tour'),
   pathOf: (file) => webUtils.getPathForFile(file),
-  on: (name, fn) => { if (['engine', 'jobs', 'openFiles', 'menu', 'fullscreen', 'browser', 'settings', 'making', 'program', 'update'].includes(name)) ipcRenderer.on(name, (_e, v) => fn(v)); },
+  on: (name, fn) => { if (['engine', 'jobs', 'openFiles', 'menu', 'fullscreen', 'browser', 'settings', 'making', 'program', 'update', 'watch'].includes(name)) ipcRenderer.on(name, (_e, v) => fn(v)); },
 });
 ipcRenderer.on('port', (e) => window.postMessage('lada-port', '*', e.ports)); // patches and media data come over their own channel

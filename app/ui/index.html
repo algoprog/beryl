@@ -35,6 +35,11 @@
     <div><h2 id="webTitle">Videos in Chrome</h2><p id="webNote" role="status"></p></div>
     <button id="webSetup">Set Up…</button><input id="webSwitch" type="checkbox" role="switch" class="switch" aria-labelledby="webTitle">
   </section>
+  <section id="listed" aria-labelledby="listedTitle" hidden>
+    <i></i>
+    <div><h2 id="listedTitle">Playlist</h2><p id="listedNote"></p></div>
+    <button id="listedGo">Go On</button><button id="listedClear" class="tool" title="Empty the playlist" aria-label="Empty the playlist"></button>
+  </section>
   <section id="recent" aria-labelledby="recentTitle" hidden>
     <div class="head"><h2 id="recentTitle">Recent</h2><button id="forgetAll" class="quiet">Clear</button></div>
     <ul></ul>
@@ -51,10 +56,12 @@
   </div>
   <div id="busy" role="status" hidden><i></i><span></span></div>
   <div id="problem" role="alert" hidden></div>
+  <button id="upNext" hidden><span class="shot"><img alt="" hidden></span><span><small>Next</small><b></b></span><i></i></button>
   <div id="controls">
-    <div id="seek" role="slider" tabindex="0" aria-label="Position" aria-valuemin="0"><div class="track"><i class="restored"></i><i class="played"></i></div><b class="knob"></b><div class="tip" hidden><img alt="" hidden><span></span></div></div>
+    <div id="seek" role="slider" tabindex="0" aria-label="Position" aria-valuemin="0"><div class="track"><i class="restored"></i><i class="played"></i><span class="marks"></span></div><i class="loop" hidden></i><b class="knob"></b><div class="tip" hidden><img alt="" hidden><em hidden></em><span></span></div></div>
     <div class="row">
       <button id="playButton" class="tool big"></button>
+      <button id="nextButton" class="tool"></button>
       <button id="backButton" class="tool" aria-label="Back 10 seconds" title="Back 10 seconds (J)"></button>
       <button id="forwardButton" class="tool" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)"></button>
       <div class="volume"><button id="muteButton" class="tool"></button><input id="volume" type="range" min="0" max="1" step="0.01" aria-label="Volume"></div>
@@ -63,8 +70,10 @@
       <div class="parts" role="group" aria-label="What is done to the picture"><button id="restoreButton" class="part">Restore</button><button id="upscaleButton" class="part" aria-label="Super-resolution">Super-<span>resolution</span></button><button id="smoothButton" class="part">60 fps</button></div>
       <button id="compareButton" class="tool" aria-pressed="false" aria-label="Compare with the original" title="Compare with the original (C)"></button>
       <button id="originalButton" class="tool" aria-pressed="false" aria-label="Show the original" title="Show the original (O)"></button>
-      <select id="rate" aria-label="Playback speed" title="Playback speed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+      <select id="rate" aria-label="Playback speed" title="Playback speed (&lt; and &gt;)"></select>
       <button id="subsButton" class="tool" aria-label="Subtitles" title="Subtitles (V: on or off)" aria-expanded="false" aria-controls="panel"></button>
+      <button id="tuneButton" class="tool" aria-label="Playback" title="Speed, repeating, chapters" aria-expanded="false" aria-controls="panel"></button>
+      <button id="listButton" class="tool" aria-label="Playlist" title="Playlist" aria-expanded="false" aria-controls="panel"></button>
       <button id="convertThis" class="tool" aria-label="Convert this video" title="Convert this video"></button>
       <button id="fullButton" class="tool"></button>
     </div>

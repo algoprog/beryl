@@ -19,13 +19,13 @@ let gens = Math.floor(performance.timeOrigin / 1000) % 1e8 * 10;
 export class Player extends EventTarget {
   /** `beside`: a second <video> for the original next to finished video. */
   constructor(video, beside, canvas) {
-    super(); this.video = video; this.view = new Renderer(canvas); this.view.onrestored = () => this.#show(true); this.beside = new Beside(beside, () => this.#compared()); this.wants = { restore: true, upscale: false, smooth: false }; this.file = null; this.engine = { phase: 'loading' }; this.memory = 0; this.#reset();
+    super(); this.video = video; this.repeat = false; this.view = new Renderer(canvas); this.view.onrestored = () => this.#show(true); this.beside = new Beside(beside, () => this.#compared()); this.wants = { restore: true, upscale: false, smooth: false }; this.file = null; this.engine = { phase: 'loading' }; this.memory = 0; this.#reset();
     const on = (names, fn) => { for (const n of names.split(' ')) video.addEventListener(n, fn); };
-    on('timeupdate seeking waiting', () => this.#settle()); on('volumechange ratechange durationchange play pause', () => this.#changed()); on('loadeddata seeked', () => { this.#show(); this.#arrived(); this.#settle(); });
-    on('loadedmetadata', () => { if (this.file && !video.videoWidth) this.#mediaError(); }); on('error', () => this.#mediaError()); on('ended', () => { this.wantPlay = false; this.#settle(); });
+    on('timeupdate seeking waiting ratechange', () => this.#settle()); on('volumechange durationchange play pause', () => this.#changed()); on('loadeddata seeked', () => { this.#show(); this.#arrived(); this.#settle(); });
+    on('loadedmetadata', () => { if (this.file && !video.videoWidth) this.#mediaError(); }); on('error', () => this.#mediaError()); on('ended', () => { if (this.within && Number.isFinite(this.part?.to)) this.seek(this.part.from); else if (this.repeat) this.seek(0); else { this.wantPlay = false; this.#settle(); } });
     setInterval(() => { if (this.file && !video.paused) this.#playhead(); }, 250);
   }
-  #reset() { this.wantPlay = false; this.waiting = false; this.loading = false; this.error = ''; this.notice = ''; this.offset = 0; this.gen = 0; this.range = null; this.frames = new Map(); this.bytes = 0; this.shown = -1; this.speed = 0; this.marks = []; this.found = 0; this.stalls = 0; this.grew = 0; this.stream = null; this.playable = false; this.finished = false; this.broken = ''; this.lost = ''; this.dried = 0; this.again = null; }
+  #reset() { this.wantPlay = false; this.waiting = false; this.loading = false; this.error = ''; this.notice = ''; this.offset = 0; this.gen = 0; this.range = null; this.frames = new Map(); this.bytes = 0; this.shown = -1; this.speed = 0; this.marks = []; this.found = 0; this.stalls = 0; this.grew = 0; this.stream = null; this.playable = false; this.finished = false; this.broken = ''; this.lost = ''; this.dried = 0; this.again = null; this.part = null; this.within = false; this.chapters = []; }
   /** The computer's memory in bytes. A part of it holds finished patches: three quarters for what comes next, the rest for jumping back. */
   set memory(n) { this.keep = clamp(n / 20, 384 << 20, 1536 << 20); }
   set port(p) { p.onmessage = (e) => { const { kind, data } = e.data; if (kind === 'patch') this.#patch(data); else if (kind === 'media') { this.stream?.data(data); this.beside.stream?.data(data); } else if (kind === 'subtitle' || data.event.startsWith('subtitle')) this.subtitles?.take(kind, data); else this.#event(data); }; }
@@ -36,6 +36,7 @@ export class Player extends EventTarget {
     this.close(); const ticket = this.ticket = {}; this.loading = true; this.file = { path, name: how?.name || path.split(/[\\/]/).pop() }; this.start = time; this.wantPlay = true; this.waiting = true; if (how) this.again = () => this.open(path, time, how); this.#changed();
     try {
       const file = await lada.open(path, true, screenSize(), how); if (ticket !== this.ticket) return; this.file = file; if (file.web) this.again = () => this.open(path, this.time, { ...file.web, name: file.name }); const i = file.info, plain = !file.web && i.chroma === '420' && (i.bits === 8 || i.videoCodec !== 'h264') && /mp4|matroska|webm/.test(i.container);
+      this.chapters = i.chapters.map((c) => ({ time: Math.max(0, c.time - (i.startTime || 0)), title: c.title })).filter((c) => c.time < i.duration).sort((a, b) => a.time - b.time).map((c, n) => ({ ...c, title: c.title || `Chapter ${n + 1}` })); if (this.chapters.length < 2) this.chapters = []; // (one alone is the whole video)
       this.view.size(i.width, i.height, i.rotation / 90); this.view.full = i.full; this.playable = plain && VIDEO.has(i.videoCodec) && (i.videoCodec !== 'hevc' || hevc()) && i.audio.every((a, n) => n > 0 || AUDIO.has(a.codec)); this.#load(clamp(time, 0, Math.max(0, i.duration - 1))); this.dispatchEvent(new Event('opened'));
     } catch (e) { if (ticket === this.ticket) { this.loading = false; this.error = errorText(e); this.wantPlay = false; this.#changed(); } }
   }
@@ -65,6 +66,14 @@ export class Player extends EventTarget {
   get time() { return this.video.readyState || this.stream ? this.video.currentTime : this.start || 0; }
   get duration() { const d = this.video.duration; return Number.isFinite(d) && d > 0 ? d : this.file?.info?.duration || 0; }
   get playing() { return this.wantPlay; }
+  /** 1 is as fast as it was filmed. It stays for the videos after this one. */
+  get rate() { return this.video.playbackRate; } set rate(v) { this.video.defaultPlaybackRate = this.video.playbackRate = clamp(Math.round(v * 100) / 100, 0.25, 4); }
+  /** The chapter that is on, or null. */
+  get chapter() { const t = this.time + 0.05; return this.chapters.findLast((c) => c.time <= t) || null; }
+  /** To the next chapter, or to the start of this one and then to the one before. Returns the chapter, or null when there is none. */
+  turn(n) { const l = this.chapters, i = l.indexOf(this.chapter), to = n > 0 ? l[i + 1] : i >= 0 && this.time - l[i].time > 3 ? l[i] : l[Math.max(0, i - 1)]; if (!to) return null; this.seek(to.time); return to; }
+  /** Only { from, to } plays, again and again: null for all of it. `to` can be Infinity while it is not known yet. Whoever jumps out of it is let go. */
+  loop(part) { this.part = part; this.within = !!part && this.time >= part.from - 0.5 && this.time <= part.to; this.#changed(); }
   get restores() { return this.wants.restore && this.engine.phase !== 'failed' && !this.engine.without; }
   /** Seconds of finished video in front of the playhead. */
   get lead() { const r = this.range, t = this.time; if (this.finished) return this.stream.complete(t) ? Infinity : this.stream.end(t) - t; if (this.unrestored || !this.restores) return Infinity; if (!r || t < r.from - 1e-3) return 0; return r.done ? Infinity : r.to - t; }
@@ -129,9 +138,9 @@ export class Player extends EventTarget {
   }
   /** Whether enough is finished to play on without waiting again soon. The more there is to restore in a picture, the longer the next part takes; the longer ago the last one came, the sooner it is due. */
   #enough(lead, left) {
-    if (lead >= left - 0.05) return true; if (this.finished) { const m = this.marks, pace = m.length > 1 ? (m.at(-1)[1] - m[0][1]) / (m.at(-1)[0] - m[0][0]) : 0; return lead >= Math.max(FIRST[this.stalls] ?? FIRST.at(-1), pace > 1.2 ? 0 : pace > 0.95 ? 1.2 : 2); } const a = (this.time + this.offset) * 1000 - 1, b = a + lead * 1000; let most = 0; for (const [t, l] of this.frames) if (t >= a && t < b) most = Math.max(most, l.length);
-    if (!most) return lead >= 0.4; // a mosaic may be about to begin
-    const load = most / this.frame / rate, need = load < 0.85 ? 0.1 + 0.95 * load : load < 1 ? 0.9 + 14 * (load - 0.85) : 5; return lead + Math.min(performance.now() / 1000 - this.grew, 1.2 * lead) >= Math.min(5, need * (1 + this.stalls));
+    if (lead >= left - 0.05) return true; const fast = this.rate; if (this.finished) { const m = this.marks, pace = m.length > 1 ? (m.at(-1)[1] - m[0][1]) / (m.at(-1)[0] - m[0][0]) : 0; return lead / fast >= Math.max(FIRST[this.stalls] ?? FIRST.at(-1), pace > 1.2 * fast ? 0 : pace > 0.95 * fast ? 1.2 : 2); } const a = (this.time + this.offset) * 1000 - 1, b = a + lead * 1000; let most = 0; for (const [t, l] of this.frames) if (t >= a && t < b) most = Math.max(most, l.length);
+    lead /= fast; if (!most) return lead >= 0.4; // a mosaic may be about to begin
+    const load = most / this.frame / rate * fast, need = load < 0.85 ? 0.1 + 0.95 * load : load < 1 ? 0.9 + 14 * (load - 0.85) : 5; return lead + Math.min(performance.now() / 1000 - this.grew, 1.2 * lead) >= Math.min(5, need * (1 + this.stalls));
   }
   #patch(b) {
     const d = new DataView(b); if (d.getUint32(0, true) !== this.gen) return; const time = d.getFloat64(8, true), at = (i) => d.getInt32(24 + 4 * i, true), n = d.getUint32(40, true), k = Math.round(time * 1000);
@@ -143,7 +152,11 @@ export class Player extends EventTarget {
   }
 
   // ---- drawing ----
-  #next() { this.video.cancelVideoFrameCallback(this.callback); this.callback = this.video.requestVideoFrameCallback(() => { this.#next(); this.#show(); if (this.wantPlay && !this.waiting && (this.lead < HOLD || this.stock < HOLD)) this.#settle(); }); }
+  #next() { this.video.cancelVideoFrameCallback(this.callback); this.callback = this.video.requestVideoFrameCallback(() => { this.#next(); this.#show(); if (this.part) this.#around(); if (this.wantPlay && !this.waiting && Math.min(this.lead, this.stock) < this.hold) this.#settle(); }); }
+  /** At the end of the part that repeats it goes back to its start. */
+  #around() { const p = this.part, t = this.time, was = this.within; if (this.video.seeking) return; this.within = t > p.from - 0.5 && t < p.to - this.frame / 2; if (was && !this.within && t >= p.to - this.frame / 2 && t < p.to + 1.5) { this.within = true; this.seek(p.from); } }
+  /** It waits when less than this is left. */
+  get hold() { return HOLD * Math.max(1, this.rate); }
   #show(again = false) {
     if (!this.file?.info || this.video.readyState < 2) return; let f; try { f = new VideoFrame(this.video); } catch { return; }
     const t = f.timestamp / 1e6; if (t === this.shown && !again) { f.close(); return; } this.shown = t; const first = !this.view.filled; if (this.pixels) { this.view.fit(...this.pixels); this.pixels = null; } this.view.frame(f); f.close(); const k = Math.round((t + this.offset) * 1000);
@@ -151,14 +164,14 @@ export class Player extends EventTarget {
   }
   /** Decides between playing and waiting for the engine. */
   #settle() {
-    const v = this.video; if (!this.file || this.error) return this.#changed(); const lead = this.lead, left = this.duration - this.time, stock = this.stock;
-    if (this.lost && this.wantPlay && Math.min(lead, stock) < HOLD && left > HOLD) return this.#fail(this.lost);
+    const v = this.video; if (!this.file || this.error) return this.#changed(); const lead = this.lead, left = this.duration - this.time, stock = this.stock, { hold } = this;
+    if (this.lost && this.wantPlay && Math.min(lead, stock) < hold && left > hold) return this.#fail(this.lost);
     if (!this.wantPlay) { this.waiting = false; if (!v.paused) v.pause(); }
     else if (this.waiting) {
-      if (!this.#enough(lead, left) || stock < Math.min(left - 0.05, STOCK[this.dried] ?? STOCK.at(-1))) { if (!v.paused) v.pause(); if (lead > 0) this.timer ||= setTimeout(() => { this.timer = 0; this.#settle(); }, 30); }
+      if (!this.#enough(lead, left) || stock < Math.min(left - 0.05, (STOCK[this.dried] ?? STOCK.at(-1)) * Math.max(1, this.rate))) { if (!v.paused) v.pause(); if (lead > 0) this.timer ||= setTimeout(() => { this.timer = 0; this.#settle(); }, 30); }
       else if (v.readyState >= 2 && !v.seeking) { this.waiting = false; v.play().catch(() => {}); } else if (!v.paused) v.pause();
     }
-    else if (Math.min(lead, stock) < HOLD && left > HOLD) { this.waiting = true; v.pause(); if (lead < HOLD) this.stalls++; else this.dried++; }
+    else if (Math.min(lead, stock) < hold && left > hold) { this.waiting = true; v.pause(); if (lead < hold) this.stalls++; else this.dried++; }
     else if (v.paused && !v.ended) v.play().catch(() => {});
     this.#changed();
   }
