@@ -125,14 +125,6 @@ class Backend {
   /// The encoder for "h264", "hevc" or "prores", with the settings it needs before opening. A computer can have several of them: `n` counts
   /// from the best one on, and null means that there are no more. `live`: it has to keep up with watching. See openEncoder.
   virtual const AVCodec* setupEncoder(AVCodecContext*& c, const std::string& codec, int bits, double quality, bool live, int n) = 0;
-  /// Text in an old encoding as UTF-8; empty when it can not tell.
-  virtual std::string readText(const std::vector<uint8_t>& /*b*/) { return ""; }
-  /// The language a text is in ("en", "pt", "zh-Hans"); empty when it can not tell.
-  virtual std::string languageOf(const std::string& /*text*/) { return ""; }
-  /// The files of a font that is installed: all of its family, whichever of its names is given.
-  virtual std::vector<std::string> fontFiles(const std::string& /*name*/) { return {}; }
-  /// Keeps the computer awake and the process at full speed while the result is held.
-  virtual std::shared_ptr<void> stayAwake(const char* /*why*/) { return nullptr; }
   /// Frees cached memory that is not in use.
   virtual void trim() {}
 };

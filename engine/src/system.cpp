@@ -9,14 +9,13 @@
 #define WIN32_LEAN_AND_MEAN
 #include <io.h>
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#include <pthread.h>
 #else
 #include <iconv.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
-#endif
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#include <pthread.h>
 #endif
 
 namespace lp {
@@ -36,13 +35,13 @@ bool fileStamp(const std::string& path, int64_t& size, int64_t& time) {
   WIN32_FILE_ATTRIBUTE_DATA d; if (!GetFileAttributesExW(wide(path).c_str(), GetFileExInfoStandard, &d) || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return false; size = (int64_t)d.nFileSizeHigh << 32 | d.nFileSizeLow; time = (int64_t)d.ftLastWriteTime.dwHighDateTime << 32 | d.ftLastWriteTime.dwLowDateTime; return true;
 }
 
-std::shared_ptr<void> systemAwake(const char* why) {
+std::shared_ptr<void> stayAwake(const char* why) {
   static std::wstring reason; reason = wide(why); REASON_CONTEXT c{}; c.Version = POWER_REQUEST_CONTEXT_VERSION; c.Flags = POWER_REQUEST_CONTEXT_SIMPLE_STRING; c.Reason.SimpleReasonString = reason.data(); HANDLE h = PowerCreateRequest(&c); if (h == INVALID_HANDLE_VALUE) return nullptr;
   PowerSetRequest(h, PowerRequestSystemRequired); return {h, [](void* h) { PowerClearRequest(h, PowerRequestSystemRequired); CloseHandle(h); }};
 }
 
 /// Windows keeps a list: "Arial Bold (TrueType)" -> arialbd.ttf.
-std::vector<std::string> systemFonts(const std::string& name) {
+std::vector<std::string> fontFiles(const std::string& name) {
   std::vector<std::string> r; wchar_t dir[MAX_PATH]; if (name.empty() || !GetWindowsDirectoryW(dir, MAX_PATH)) return r; auto low = [](std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }; const std::string want = low(name);
   for (HKEY root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) {
     HKEY k; if (RegOpenKeyExW(root, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", 0, KEY_READ, &k)) continue; std::vector<wchar_t> n(16384), v(16384);
@@ -86,17 +85,18 @@ void becomeAlone(char** program) { for (int i = 3, n = (int)std::clamp(sysconf(_
 bool isFolder(const std::string& path) { struct stat s; return !stat(path.c_str(), &s) && S_ISDIR(s.st_mode); }
 bool fileStamp(const std::string& path, int64_t& size, int64_t& time) { struct stat s; if (stat(path.c_str(), &s) || !S_ISREG(s.st_mode)) return false; size = s.st_size; time = (int64_t)s.st_mtime; return true; }
 
+#ifndef __APPLE__
 /// Starts a program that is looked for in the usual places. Gives its process, and one end of a pipe: to its input, or from its output.
 static pid_t begin(std::vector<const char*> args, bool reads, int& fd) {
   int p[2]; if (pipe(p)) return -1; args.push_back(nullptr); const pid_t c = fork();
   if (!c) { dup2(reads ? p[0] : p[1], reads ? 0 : 1); if (!reads) { const int none = open("/dev/null", O_RDWR); dup2(none, 0); dup2(none, 2); } for (int i = 3; i < 256; i++) close(i); execvp(args[0], (char* const*)args.data()); _exit(127); }
   close(reads ? p[0] : p[1]); fd = reads ? p[1] : p[0]; if (c < 0) close(fd); else fcntl(fd, F_SETFD, FD_CLOEXEC); return c;
 }
-std::shared_ptr<void> systemAwake(const char* why) { // it lasts as long as its input is open, so it also ends when this program does
+std::shared_ptr<void> stayAwake(const char* why) { // it lasts as long as its input is open, so it also ends when this program does
   int fd = -1; const std::string w = std::string("--why=") + why; const pid_t c = begin({"systemd-inhibit", "--what=idle:sleep", "--who=Beryl", w.c_str(), "cat"}, true, fd); if (c < 0) return nullptr; return {nullptr, [c, fd](void*) { close(fd); waitpid(c, nullptr, 0); }};
 }
 /// Fontconfig's list of all fonts, looked through here.
-std::vector<std::string> systemFonts(const std::string& name) {
+std::vector<std::string> fontFiles(const std::string& name) {
   std::vector<std::string> r; int fd = -1; if (name.empty()) return r; const pid_t c = begin({"fc-list", "--format=%{file}\t%{family}\t%{fullname}\t%{weight}\t%{slant}\n"}, false, fd); if (c < 0) return r; std::string all; char b[65536]; for (ssize_t n; (n = read(fd, b, sizeof b)) > 0;) all.append(b, (size_t)n); close(fd); waitpid(c, nullptr, 0);
   auto low = [](std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }; const std::string want = low(name);
   for (size_t a = 0, e; (e = all.find('\n', a)) != std::string::npos; a = e + 1) {
@@ -111,6 +111,7 @@ static bool decode(const char* from, const std::vector<uint8_t>& b, std::string&
   iconv_t c = iconv_open("UTF-8", from); if (c == (iconv_t)-1) return false; out.assign(b.size() * 4 + 16, 0); char *i = (char*)b.data(), *o = out.data(); size_t in = b.size(), on = out.size(); const bool ok = iconv(c, &i, &in, &o, &on) != (size_t)-1; iconv_close(c); out.resize((size_t)(o - out.data())); return ok;
 }
 #define PAGE(name, number) name
+#endif
 
 #endif
 
@@ -125,10 +126,12 @@ bool readLine(std::string& s) { s.clear(); for (int c; (c = getc(stdin)) != EOF;
 
 // ---- text ---------------------------------------------------------------------------------------------------------------------
 
+#ifndef __APPLE__ // it has better ones
+
 static std::vector<uint32_t> letters(const std::string& s) { std::vector<uint32_t> r; for (size_t i = 0; i < s.size();) { const auto c = (uint8_t)s[i]; const int n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; uint32_t u = n == 1 ? c : c & (0x7F >> n); for (int k = 1; k < n && i + k < s.size(); k++) u = u << 6 | ((uint8_t)s[i + k] & 63); r.push_back(u); i += n; } return r; }
 
 /// Text of before there was Unicode. Only in the right encoding does it use the letters that its language uses all the time.
-std::string systemText(const std::vector<uint8_t>& b) {
+std::string readText(const std::vector<uint8_t>& b) {
   static const struct { const char* page; const char* often; } all[] = {
     {PAGE("SHIFT_JIS", "932"), "のはにをたがでてとしれさいるもなかっうだんこ"}, {PAGE("EUC-JP", "20932"), "のはにをたがでてとしれさいるもなかっうだんこ"}, {PAGE("GB18030", "54936"), "的一是不了在人有我他这个们中来上大为和国地到以说时要就出会可也你对生能而子那得于着下自之年过发后作里用道行所然家种事成方多经么去法学如都同现当没动面起看定天分还进好小部其些主样理心她本前开但因只从想实"},
     {PAGE("BIG5", "950"), "的一是不了在人有我他這個們中來上大為和國地到以說時要就出會可也你對生能而子那得於著下自之年過發後作裡用道行所然家種事成方多經麼去法學如都同現當沒動面起看定天分還進好小部其些主樣理心她本前開但因只從想實"}, {PAGE("CP949", "949"), "이다는을의에가고하지기도로사리자나아한어대서은있그시일해게를라인"},
@@ -143,7 +146,7 @@ std::string systemText(const std::vector<uint8_t>& b) {
 }
 
 /// The language of a text: by its letters, or by the short words that every sentence of it has.
-std::string languageByWords(const std::string& text) {
+std::string languageOf(const std::string& text) {
   const auto u = letters(text); int kana = 0, han = 0, hangul = 0, cyrillic = 0, greek = 0, hebrew = 0, arabic = 0, thai = 0, hindi = 0, latin = 0; for (uint32_t c : u) { kana += c >= 0x3040 && c < 0x3100; han += c >= 0x4E00 && c < 0xA000; hangul += c >= 0xAC00 && c < 0xD7A4; cyrillic += c >= 0x400 && c < 0x500; greek += c >= 0x370 && c < 0x400; hebrew += c >= 0x5D0 && c < 0x5EB; arabic += c >= 0x620 && c < 0x700; thai += c >= 0xE00 && c < 0xE80; hindi += c >= 0x900 && c < 0x980; latin += (c | 32) >= 'a' && (c | 32) <= 'z'; }
   const int all = kana + han + hangul + cyrillic + greek + hebrew + arabic + thai + hindi + latin; if (all < 20) return ""; auto most = [&](int n) { return n * 2 > all; };
   if (most(kana + han)) { if (kana * 10 > han) return "ja"; int plain = 0, full = 0; for (uint32_t c : u) { static const auto a = letters("这个们来为国说时会对发后里种经么学现当没动还进样开从实"), b = letters("這個們來為國說時會對發後裡種經麼學現當沒動還進樣開從實"); plain += std::find(a.begin(), a.end(), c) != a.end(); full += std::find(b.begin(), b.end(), c) != b.end(); } return full > plain ? "zh-Hant" : "zh-Hans"; }
@@ -152,5 +155,6 @@ std::string languageByWords(const std::string& text) {
   std::vector<std::string> w{""}; for (char c : text) if (isspace((unsigned char)c) || strchr(".,!?;:\"()-", c)) { if (!w.back().empty()) w.emplace_back(); } else w.back() += (char)((unsigned char)c < 0x80 ? tolower((unsigned char)c) : c); int best = 0, second = 0; const char* lang = "";
   for (auto& [l, list] : words) { int n = 0; for (auto& x : w) n += !x.empty() && strstr(list, (" " + x + " ").c_str()) != nullptr; if (n > best) { second = best; best = n; lang = l; } else second = std::max(second, n); } return best * 8 > (int)w.size() && best * 10 > second * 11 ? lang : "";
 }
+#endif
 
 }  // namespace lp

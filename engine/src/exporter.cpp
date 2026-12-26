@@ -95,7 +95,7 @@ class Muxer {
 }  // namespace
 
 bool Exporter::run(const ExportOptions& o, const std::function<void(const ExportProgress&)>& progress, std::string& err) {
-  auto awake = be_.stayAwake("Converting a video"); std::string ext = o.output.substr(o.output.find_last_of('.') + 1); std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+  auto awake = stayAwake("Converting a video"); std::string ext = o.output.substr(o.output.find_last_of('.') + 1); std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
   Reader rd; if (!rd.open(o.input, be_, err)) return false; AVFormatContext* in = rd.format(); const double base = in->start_time != AV_NOPTS_VALUE ? in->start_time / (double)AV_TIME_BASE : 0, whole = in->duration > 0 ? in->duration / (double)AV_TIME_BASE : 0;
   const double from = o.start > 0 ? base + o.start : -1, to = o.end > 0 ? base + o.end : 0, total = std::max(0.1, (o.end > 0 ? o.end : whole) - std::max(0.0, o.start)); if (from >= 0) rd.seek(from);
   const std::string part = o.output + ".part." + ext; bool ok = false; ExportProgress pr; const double t0 = now(); double lastSay = 0;

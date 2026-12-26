@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
-// The backend for Windows and Linux: any graphics chip with Vulkan runs the networks, FFmpeg reads and writes video. Pictures stay in the
+// The backend for Windows, Linux and Macs with Intel chips: any graphics chip with Vulkan runs the networks, FFmpeg reads and writes video. Pictures stay in the
 // computer's memory, where decoders put them and encoders want them; the chip is sent what it has to see.
 #include "vulkan.h"
 #include "../detect.h"
@@ -118,6 +118,12 @@ std::shared_ptr<VulkanFrame> Waves::picture(int w, int h, double along, IRect c)
 
 // ---- backend ----------------------------------------------------------------------------------------------------------
 
+#ifdef __APPLE__
+static const char kWrong[] = "This Mac's graphics chip calculates wrongly, so Beryl can not use it. A newer macOS may help.";
+#else
+static const char kWrong[] = "The driver of this computer's graphics chip calculates wrongly. Installing its newest version usually helps.";
+#endif
+
 class VulkanBackend : public Backend {
  public:
   explicit VulkanBackend(BackendOptions o) : opt_(std::move(o)), recorders_(gpu_), store_(std::make_shared<Store>()) {}
@@ -130,7 +136,7 @@ class VulkanBackend : public Backend {
       std::string e1, e2; bool ok1 = false, ok2 = false; std::thread a([&] { ok1 = restorer_->load(models(), e1, [&](const char* w) { progress(++done / total, w); }); }), b([&] { ok2 = setDetector(opt_.detector, e2); progress(++done / total, "detector"); });
       a.join(); b.join(); if (!ok1 || !ok2) { err = ok1 ? e2 : e1; return false; } if (right()) return true; if (!gpu_.half) break;
     }
-    why_ = "The driver of this computer's graphics chip calculates wrongly. Installing its newest version usually helps."; enhance_.reset(); restorer_.reset(); det_.reset(); return true;
+    why_ = kWrong; enhance_.reset(); restorer_.reset(); det_.reset(); return true;
   }
 
   bool setDetector(const std::string& which, std::string& err) override {
@@ -193,10 +199,6 @@ class VulkanBackend : public Backend {
   const AVCodec* setupEncoder(AVCodecContext*& c, const std::string& codec, int bits, double quality, bool live, int n) override {
     for (auto& m : kMakers) { if (codec != m.codec) continue; if (m.chip) { std::lock_guard<std::mutex> l(tryM_); auto k = std::pair(std::string(m.name), bits); auto it = tried_.find(k); if (it == tried_.end()) it = tried_.emplace(k, avcodec_find_encoder_by_name(m.name) && proven(m, bits)).first; if (!it->second) continue; } if (const AVCodec* k = avcodec_find_encoder_by_name(m.name); k && n-- == 0) return prepare(m, c, bits, quality, live); } return nullptr;
   }
-  std::string readText(const std::vector<uint8_t>& b) override { return systemText(b); }
-  std::string languageOf(const std::string& text) override { return languageByWords(text); }
-  std::vector<std::string> fontFiles(const std::string& n) override { return systemFonts(n); }
-  std::shared_ptr<void> stayAwake(const char* why) override { return systemAwake(why); }
   void trim() override { recorders_.trim(); if (enhance_) enhance_->recorders.trim(); if (restorer_) restorer_->trim(); store_->trim(); }
   Restorer& restorer() { return *restorer_; }
 

@@ -25,10 +25,14 @@ bool isFolder(const std::string& path);
 /// Size and time of an ordinary file; false when there is none.
 bool fileStamp(const std::string& path, int64_t& size, int64_t& time);
 
-// For backends of systems that have nothing better (see Backend in backend.h):
-std::string systemText(const std::vector<uint8_t>& b);
-std::string languageByWords(const std::string& text);
-std::vector<std::string> systemFonts(const std::string& name);
-std::shared_ptr<void> systemAwake(const char* why);
+// On a Mac these four are in apple/system.mm.
+/// Text in an old encoding as UTF-8; empty when it can not tell.
+std::string readText(const std::vector<uint8_t>& b);
+/// The language a text is in ("en", "pt", "zh-Hans"); empty when it can not tell.
+std::string languageOf(const std::string& text);
+/// The files of a font that is installed: all of its family, whichever of its names is given.
+std::vector<std::string> fontFiles(const std::string& name);
+/// Keeps the computer awake while the result is held, and on a Mac this process at full speed.
+std::shared_ptr<void> stayAwake(const char* why);
 
 }  // namespace lp

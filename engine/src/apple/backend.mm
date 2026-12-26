@@ -3,8 +3,6 @@
 #include "apple.h"
 #include "../detect.h"
 #import <Accelerate/Accelerate.h>
-#import <CoreText/CoreText.h>
-#import <NaturalLanguage/NaturalLanguage.h>
 #import <VideoToolbox/VideoToolbox.h>
 extern "C" {
 #include <libavutil/hwcontext_videotoolbox.h>
@@ -85,26 +83,6 @@ class AppleBackend : public Backend {
  public:
   explicit AppleBackend(BackendOptions o) : opt_(std::move(o)), enhance_(std::make_shared<EnhanceModels>(opt_.resources + "/models")) {}
   ~AppleBackend() override { if (vt_) av_buffer_unref(&vt_); for (auto& p : pools_) CVPixelBufferPoolRelease(p.second); }
-  std::string readText(const std::vector<uint8_t>& b) override {
-    @autoreleasepool { NSString* s = nil; BOOL lossy = NO; NSData* d = [NSData dataWithBytesNoCopy:(void*)b.data() length:b.size() freeWhenDone:NO]; const NSStringEncoding e = [NSString stringEncodingForData:d encodingOptions:@{NSStringEncodingDetectionAllowLossyKey: @NO} convertedString:&s usedLossyConversion:&lossy]; return e && s ? std::string(s.UTF8String ?: "") : ""; }
-  }
-  std::string languageOf(const std::string& text) override {
-    @autoreleasepool { NLLanguageRecognizer* r = [NLLanguageRecognizer new]; NSString* s = @(text.c_str()); if (!s.length) return ""; [r processString:s]; NLLanguage l = r.dominantLanguage; return l && [r languageHypothesesWithMaximum:1][l].doubleValue > 0.5 ? l.UTF8String : ""; }
-  }
-  std::vector<std::string> fontFiles(const std::string& name) override {
-    @autoreleasepool {
-      std::vector<std::string> o; NSString* n = @(name.c_str()); if (!n.length) return o;
-      for (id key in @[(id)kCTFontFamilyNameAttribute, (id)kCTFontDisplayNameAttribute, (id)kCTFontNameAttribute]) {
-        CTFontDescriptorRef d = CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef) @{key: n}); NSArray* all = CFBridgingRelease(CTFontDescriptorCreateMatchingFontDescriptors(d, (__bridge CFSetRef)[NSSet setWithObject:key])); CFRelease(d);
-        for (int pass = 0; pass < 2 && o.empty(); pass++) for (id m in all) { // of families with many weights, the regular and the bold one are enough
-          auto* f = (__bridge CTFontDescriptorRef)m; NSURL* u = CFBridgingRelease(CTFontDescriptorCopyAttribute(f, kCTFontURLAttribute)); NSDictionary* t = CFBridgingRelease(CTFontDescriptorCopyAttribute(f, kCTFontTraitsAttribute)); const double w = [t[(id)kCTFontWeightTrait] doubleValue];
-          if (u.fileURL && (pass || std::fabs(w) < 0.1 || (w > 0.3 && w < 0.5)) && std::find(o.begin(), o.end(), u.path.UTF8String) == o.end()) o.push_back(u.path.UTF8String);
-        }
-        if (!o.empty()) break;
-      }
-      return o;
-    }
-  }
   std::string name() const override { return std::string("Apple silicon (") + (gpu_.dev ? gpu_.dev.name.UTF8String : "GPU") + " + Neural Engine)"; }
 
   bool load(std::string& err, const std::function<void(double, const char*)>& progress) override {
@@ -257,10 +235,6 @@ class AppleBackend : public Backend {
     if (codec == "h264") { av_opt_set(c->priv_data, "profile", "high", 0); av_opt_set(c->priv_data, "coder", "cabac", 0); } else if (codec == "hevc") { av_opt_set(c->priv_data, "profile", bits > 8 ? "main10" : "main", 0); c->codec_tag = MKTAG('h', 'v', 'c', '1'); } else av_opt_set(c->priv_data, "profile", "hq", 0);
     if (codec == "hevc" && quality < 0.7) av_opt_set_int(c->priv_data, "prio_speed", 1, 0); // half as fast again, for half a decibel
     av_opt_set_int(c->priv_data, "allow_sw", 1, 0); return k;
-  }
-  std::shared_ptr<void> stayAwake(const char* why) override {
-    id<NSObject> t = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiated | NSActivityIdleSystemSleepDisabled reason:@(why)];
-    return std::shared_ptr<void>(nullptr, [t](void*) { [[NSProcessInfo processInfo] endActivity:t]; });
   }
   void trim() override { gpu_.bufs->trim(); gpu_.textures->trim(); }
   Restorer& restorer() { return *restorer_; }

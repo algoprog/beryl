@@ -54,7 +54,7 @@ void Server::handle(const Json& j) {
   else if (cmd == "subtitles") subtitles(j);
   else if (cmd == "subtitlesStop") { endTask("subtitles " + std::to_string(j["track"].integer())); reply(Json::object({{"ok", true}})); }
   else if (cmd == "attachment") { const std::string path = j["path"].str(); const int index = j["index"].integer(-1); const uint32_t n = (uint32_t)id.integer(); std::thread([=, this] { std::vector<uint8_t> b; if (attachment(path, index, b)) send('T', &n, 4, b.data(), b.size()); else reply(Json::object({{"ok", false}, {"error", "It could not be read."}})); }).detach(); }
-  else if (cmd == "fonts") { const std::string name = j["name"].str(); std::thread([=, this] { Json files = Json::array(); for (auto& f : be_.fontFiles(name)) files.push(f); reply(Json::object({{"ok", true}, {"files", files}})); }).detach(); }
+  else if (cmd == "fonts") { const std::string name = j["name"].str(); std::thread([=, this] { Json files = Json::array(); for (auto& f : fontFiles(name)) files.push(f); reply(Json::object({{"ok", true}, {"files", files}})); }).detach(); }
   else if (cmd == "join") {
     JoinOptions o; for (auto& x : j["inputs"].items()) o.inputs.push_back(x.str()); o.output = j["output"].str(); o.title = j["title"].str(); const std::string name = j["job"].str();
     task("join " + name, [=, this](const std::atomic<bool>& stop) { std::string err; const bool ok = join(o, [&](double done) { say(Json::object({{"event", "joining"}, {"download", name}, {"done", done}})); }, stop, err); reply(ok ? Json::object({{"ok", true}}) : Json::object({{"ok", false}, {"error", err}})); });
@@ -90,9 +90,9 @@ void Server::task(const std::string& name, std::function<void(const std::atomic<
 void Server::subtitles(const Json& j) {
   const int track = j["track"].integer(); const SubtitleSource of{j["path"].str(), j["own"].boolean(), j["index"].integer(-1), j["from"].num(), j["fps"].num()}; say(Json::object({{"id", j["id"]}, {"ok", true}}));
   task("subtitles " + std::to_string(track), [=, this](const std::atomic<bool>& stop) {
-    std::string sample; SubtitleSink to; to.guess = [this](const std::vector<uint8_t>& b) { return be_.readText(b); }; to.head = [&](const Json& h) { Json k = h; k.set("event", "subtitleHead"); k.set("track", track); say(k); }; to.lines = [&](const Json& l) { if (sample.size() < 6000) for (auto& x : l.items()) sample += plainText(x.items()[2].str()) + "\n"; say(Json::object({{"event", "subtitleLines"}, {"track", track}, {"lines", l}})); };
+    std::string sample; SubtitleSink to; to.guess = readText; to.head = [&](const Json& h) { Json k = h; k.set("event", "subtitleHead"); k.set("track", track); say(k); }; to.lines = [&](const Json& l) { if (sample.size() < 6000) for (auto& x : l.items()) sample += plainText(x.items()[2].str()) + "\n"; say(Json::object({{"event", "subtitleLines"}, {"track", track}, {"lines", l}})); };
     to.picture = [&](const SubtitlePicture& p) { struct Head { uint32_t track, none; double from, to; int32_t cw, ch, x, y, w, h; } h{(uint32_t)track, 0, p.from, p.to, p.canvasWidth, p.canvasHeight, p.x, p.y, p.width, p.height}; static_assert(sizeof(Head) == 48); send('S', &h, sizeof h, p.png.data(), p.png.size()); };
-    std::string err; readSubtitles(of, to, stop, err); if (!stop) say(Json::object({{"event", "subtitleEnd"}, {"track", track}, {"error", err}, {"language", be_.languageOf(sample)}}));
+    std::string err; readSubtitles(of, to, stop, err); if (!stop) say(Json::object({{"event", "subtitleEnd"}, {"track", track}, {"error", err}, {"language", languageOf(sample)}}));
   });
 }
 
