@@ -15,7 +15,9 @@
     "start": "electron .",
     "pack": "node bundle.mjs && electron-builder --config electron-builder.config.mjs --dir --publish never",
     "dist": "node bundle.mjs && electron-builder --config electron-builder.config.mjs --publish never",
-    "test:packed": "node ../tests/packed.mjs"
+    "next": "electron-builder --config electron-builder.config.mjs --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=../build/next -c.compression=store",
+    "test:packed": "node ../tests/packed.mjs",
+    "test:update": "node ../tests/update.mjs"
   },
   "devDependencies": {
     "electron": "45.8.2",

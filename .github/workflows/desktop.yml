@@ -3,13 +3,15 @@
 #   macOS    Apple chips: Beryl-<version>-mac-arm64.dmg, and .zip
 #   Windows  x64: Beryl-<version>-win-x64.exe, an installer for one's own account
 #   Linux    x64 and ARM: Beryl-<version>-linux-<arch>.AppImage and .deb
-# Each release also has copies under names without the version, for links to the newest (releases/latest/download/…).
+# Each release also has copies under names without the version, for links to the newest (releases/latest/download/…), and
+# beryl.json, by which every installed Beryl learns that it is there (app/list.mjs, app/main/updates.js).
 # What is written about it is the first part of CHANGELOG.md.
 #
 # Run it by hand (Actions → Desktop apps → Run workflow) to build without publishing, for all systems or for some: the
 # apps are kept with the run for two days. Each app is opened on its own system before it is kept, and has to play a film
 # with its subtitles, improve it, convert it, find and download one from a website, and start all of its small programs: as
-# it was packed, and also as it is installed (from the Windows installer, the AppImage and the .deb). GitHub's computers
+# it was packed, and also as it is installed (from the Windows installer, the AppImage and the .deb). Then it has to put a
+# made-up next version in its own place, and to stay as it was when that one does not work. GitHub's computers
 # with Windows and Linux have no graphics chip. There the app has to say so and do the rest, and the networks run in a
 # program that does the work of such a chip, for a few pictures. The same is done for a pull request.
 #
@@ -183,19 +185,43 @@ jobs:
             Windows) export BERYL_GPU=0 ENGINE=dist/win-unpacked/resources/engine BERYL_VULKAN="$(cygpath -m "$PWD/dist/win-unpacked/vk_swiftshader.dll")" ;;
           esac
           LADA_LOG=1 node tests/locked.mjs
+      # signed like the other, but nobody gets it, so Apple need not see it
+      - name: A made-up next version, to try an update with
+        working-directory: app
+        env:
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
+        run: |
+          [ -n "$CSC_LINK" ] || unset CSC_LINK CSC_KEY_PASSWORD
+          npm run next -- ${{ runner.os == 'macOS' && '--mac zip' || '' }}
+          echo "NEXT=$(node -p 'path.resolve("../build/next")')" >> "$GITHUB_ENV"
+      - name: The Mac app updates itself
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        env:
+          APP: ${{ github.workspace }}/dist/${{ matrix.program }}
+        run: node tests/update.mjs
       - name: The AppImage does all this, and so does what the .deb installs; then it is removed
         if: runner.os == 'Linux'
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
-          APP="$(echo "$PWD"/dist/*.AppImage)" ENGINE="$(echo "$PWD"/dist/linux*unpacked/resources/engine)" xvfb-run -a node tests/packed.mjs
+          export APP="$(echo "$PWD"/dist/*.AppImage)"
+          ENGINE="$(echo "$PWD"/dist/linux*unpacked/resources/engine)" xvfb-run -a node tests/packed.mjs
+          xvfb-run -a node tests/update.mjs
           sudo apt-get install -y -qq ./dist/*.deb
-          APP="$(command -v beryl)" xvfb-run -a node tests/packed.mjs
+          export APP="$(command -v beryl)"
+          xvfb-run -a node tests/packed.mjs
           test "$(xdg-mime query default x-scheme-handler/beryl)" = com.hydor.beryl.desktop
+          # the system asks for a password before it installs something, which nobody could give here
+          mkdir "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\nexec sudo "$@"\n' > "$RUNNER_TEMP/bin/pkexec"
+          chmod +x "$RUNNER_TEMP/bin/pkexec"
+          PATH="$RUNNER_TEMP/bin:$PATH" xvfb-run -a node tests/update.mjs
           sudo apt-get remove -y -qq beryl
           ! command -v beryl
       - name: So does the app once installed with its installer; then it is removed
         if: runner.os == 'Windows'
-        timeout-minutes: 20
+        timeout-minutes: 30
         shell: pwsh
         run: |
           $setup = Get-ChildItem dist/Beryl-*.exe | Select-Object -First 1
@@ -209,6 +235,10 @@ jobs:
           # Windows knows which files it opens, and that beryl:// is for it, until it is removed
           function Knows { (Test-Path 'HKCU:\Software\Classes\beryl\shell\open\command') -and ($null -ne (Get-ItemProperty 'HKCU:\Software\Classes\.mkv\OpenWithProgids' -ErrorAction SilentlyContinue).'Beryl.Video') }
           if (-not (Knows)) { Write-Error 'The installer did not tell Windows what Beryl opens'; exit 1 }
+          $env:SETUP = $setup.FullName
+          node tests/update.mjs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Knows)) { Write-Error 'After an update Windows does not know any more what Beryl opens'; exit 1 }
           # the uninstaller hands over to a copy of itself: it is done when the app's file is gone
           Start-Process -FilePath (Join-Path $installed 'Uninstall Beryl.exe') -ArgumentList '/S' -Wait
           for ($i = 0; $i -lt 60 -and (Test-Path $env:APP); $i++) { Start-Sleep -Seconds 1 }
@@ -237,6 +267,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
       - uses: actions/download-artifact@v8
         with:
           path: made
@@ -248,6 +281,9 @@ jobs:
           ls -l
       - name: What changed, from CHANGELOG.md
         run: awk '/^## /{n++} n==1 && !/^## /' CHANGELOG.md > notes.md && cat notes.md
+      # a Beryl that is installed reads the list, not the page
+      - name: The list for installed apps
+        run: node app/list.mjs made "${GITHUB_REF_NAME#v}" <(grep '^- ' notes.md)
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

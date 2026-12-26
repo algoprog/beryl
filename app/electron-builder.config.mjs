@@ -21,7 +21,7 @@ export default {
     for (const [file, name] of [['LICENSE.electron.txt', 'Electron.txt'], ['LICENSES.chromium.html', 'Chromium.html']]) { const at = [own, appOutDir].map((d) => path.join(d, file)).find((p) => existsSync(p)); if (!at) throw new Error(`${file} is not where it was expected`); renameSync(at, path.join(own, 'licenses', name)); }
   },
   electronLanguages: ['en', 'en-US'], // the app is in English
-  npmRebuild: false, artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
+  npmRebuild: false, publish: null /* GitHub publishes it (.github/workflows/desktop.yml), and the app has its own way to new versions (main/updates.js) */, artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
   // Electron's switches: this app can not be given other code to run. On a Mac it can't be used as a plain Node either, with its permissions;
   // elsewhere yt-dlp needs one for YouTube (main/program.js)
   electronFuses: { runAsNode: process.platform !== 'darwin', enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false, enableEmbeddedAsarIntegrityValidation: true, onlyLoadAppFromAsar: true, grantFileProtocolExtraPrivileges: false },

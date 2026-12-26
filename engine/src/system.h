@@ -15,6 +15,8 @@ int takeOutput();
 bool writeAll(int fd, const void* p, size_t n);
 /// The next line of the input, without its end. False: there are no more.
 bool readLine(std::string& s);
+/// Becomes another program, which gets nothing of what is open here but its input and output. It only comes back when that did not work.
+void becomeAlone(char** program);
 
 /// Gives a file another name, also where there is one with that name already.
 bool replaceFile(const std::string& from, const std::string& to);

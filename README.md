@@ -131,6 +131,16 @@ While the app is open and the switch is on, a round button appears at the top ri
 
 To remove the extension: `chrome://extensions` › Beryl › Remove, and turn the switch in the app off.
 
+## New versions
+
+Beryl looks for a new version by itself and fetches it. It goes in when you quit, and is there the next time you open it. If you don't want to wait: "Update Ready" on the first page shows what is new and has a button "Restart Now", which also opens again the video you were watching. In the settings you can switch this off, or look for a new version at once.
+
+- **It does not get in your way.** Nothing is replaced while a video is open, while something is downloaded or converted, or when the computer is being shut down.
+- **Only what was published here is used.** Its size and checksum have to be right. On a Mac it also has to be signed by the same people as the version you have.
+- **If the new version does not start, the one before comes back** by itself. (On Windows its installer does the work; if that fails, you keep the version you have.)
+- **Installed from the .deb,** it asks for your password, like everything that changes the system. So nothing happens there before you press "Install…".
+- GitHub gets to know that somebody at your internet address asks for Beryl's newest version, every four hours while it is open.
+
 ## Good to know
 
 - **A restored area is a guess.** Pixelation removes detail for good. The network fills in something plausible that fits the pictures around it; it does not bring back what was there. Never use the result to identify a person or to read something.

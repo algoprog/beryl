@@ -30,6 +30,7 @@ void startProgram(bool behind) { for (int fd : {0, 1, 2}) _setmode(fd, _O_BINARY
 std::string programFolder() { std::wstring b(32768, 0); b.resize(GetModuleFileNameW(nullptr, b.data(), (DWORD)b.size())); std::string s = narrow(b); std::replace(s.begin(), s.end(), '\\', '/'); return s.substr(0, s.rfind('/')); }
 bool replaceFile(const std::string& from, const std::string& to) { return MoveFileExW(wide(from).c_str(), wide(to).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED); }
 void removeFile(const std::string& path) { DeleteFileW(wide(path).c_str()); }
+void becomeAlone(char**) {} // nobody needs it there
 bool isFolder(const std::string& path) { const DWORD a = GetFileAttributesW(wide(path).c_str()); return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY); }
 bool fileStamp(const std::string& path, int64_t& size, int64_t& time) {
   WIN32_FILE_ATTRIBUTE_DATA d; if (!GetFileAttributesExW(wide(path).c_str(), GetFileExInfoStandard, &d) || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return false; size = (int64_t)d.nFileSizeHigh << 32 | d.nFileSizeLow; time = (int64_t)d.ftLastWriteTime.dwHighDateTime << 32 | d.ftLastWriteTime.dwLowDateTime; return true;
@@ -81,6 +82,7 @@ std::string programFolder() {
 }
 bool replaceFile(const std::string& from, const std::string& to) { return !rename(from.c_str(), to.c_str()); }
 void removeFile(const std::string& path) { unlink(path.c_str()); }
+void becomeAlone(char** program) { for (int i = 3, n = (int)std::clamp(sysconf(_SC_OPEN_MAX), 256L, 65536L); i < n; i++) close(i); execvp(program[0], program); }
 bool isFolder(const std::string& path) { struct stat s; return !stat(path.c_str(), &s) && S_ISDIR(s.st_mode); }
 bool fileStamp(const std::string& path, int64_t& size, int64_t& time) { struct stat s; if (stat(path.c_str(), &s) || !S_ISREG(s.st_mode)) return false; size = s.st_size; time = (int64_t)s.st_mtime; return true; }
 

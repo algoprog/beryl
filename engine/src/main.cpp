@@ -20,6 +20,7 @@ static int usage() {
 }
 
 int main(int argc, char** argv) {
+  if (argc > 2 && !strcmp(argv[1], "alone")) { becomeAlone(argv + 2); return 127; } // for app/main/updates.js: an AppImage goes away only when nothing that it started holds on to it
   startProgram(); std::vector<std::string> pos; std::map<std::string, std::string> opt;
   for (int i = 1; i < argc; i++) { std::string a = argv[i]; if (a.rfind("--", 0) == 0 && i + 1 < argc) opt[a.substr(2)] = argv[++i]; else pos.push_back(a); } if (pos.empty()) return usage();
   auto get = [&](const char* k, const char* d) { auto it = opt.find(k); return it == opt.end() ? std::string(d) : it->second; }; const std::string cmd = pos[0]; av_log_set_level(getenv("LADA_VERBOSE") ? AV_LOG_INFO : AV_LOG_FATAL);

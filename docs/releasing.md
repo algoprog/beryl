@@ -5,7 +5,7 @@
 3. Push to `main`, and run [Desktop apps](../.github/workflows/desktop.yml) there by hand. It builds and tries the apps without publishing them, and what it compiles is used again in the next step. The apps are kept with the run for two days: take one and look at it.
 4. `git tag v1.6.0 && git push origin v1.6.0`. The same runs once more. When all of it has passed, the version is published.
 
-A version can not be taken back from those who have it. If something is wrong with it, make a new one.
+From then on every Beryl that is open fetches it within four hours and puts it in place when it is quit. A version can not be taken back from those who have it. If something is wrong with it, make a new one; an update never goes back to an older one.
 
 ## How the apps are made
 
@@ -18,7 +18,7 @@ To sign on your own Mac, give the certificate as `CSC_LINK` (the `.p12`, base64-
 ## What has to stay as it is
 
 - The app's name for the systems, `com.hydor.beryl`, and the Apple Developer team that signs it. macOS keeps under both what the person has allowed the app to do; Windows finds the version to replace by it.
-- The names of the files: the links in the README lead to them.
+- The names of the files, and `beryl.json` with what is in it: installed apps look for them, also old ones, and the links in the README lead to them.
 - `key` in `extension/manifest.json`: the extension's id comes from it, and the app only answers that one.
 
 ## Trying a packed app
@@ -26,6 +26,8 @@ To sign on your own Mac, give the certificate as `CSC_LINK` (the `.p12`, base64-
 ```sh
 APP="$PWD/dist/Beryl.app/Contents/MacOS/Beryl" node tests/packed.mjs
 ENGINE="$PWD/dist/Beryl.app/Contents/Resources/engine" node tests/locked.mjs
+(cd app && npm run next -- --mac zip)
+APP="$PWD/dist/Beryl.app/Contents/MacOS/Beryl" NEXT="$PWD/build/next" node tests/update.mjs
 ```
 
-The first opens the app with a profile of its own and lets it play a short film with subtitles, improve it, convert it, find and download it from a small website, and start each of its small programs. The second sees whether the engine for videos from web pages is locked in. GitHub does the same with every app it builds, and on Windows and Linux once more after installing it. Its Macs have no Neural Engine and only a small graphics chip, the others have none at all, so this says what works there, not how fast it is.
+The first opens the app with a profile of its own and lets it play a short film with subtitles, improve it, convert it, find and download it from a small website, and start each of its small programs. The second sees whether the engine for videos from web pages is locked in. The last one makes the same app once more as version 99.0.0, publishes it on a server of its own, and lets a copy of the app replace itself; then it does so with a version that does not start. GitHub does the same with every app it builds, and on Windows and Linux once more after installing it. Its Macs have no Neural Engine and only a small graphics chip, the others have none at all, so this says what works there, not how fast it is.

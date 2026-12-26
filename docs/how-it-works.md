@@ -143,6 +143,32 @@ A page's video is not a file the app could open. The extension hands over the sa
 - **The sign-in** (`signIn` in `worker.js`) is read only after such a click, and only when a try without it failed for a reason a sign-in could change. It holds the cookies Chrome itself would send from that page, goes to yt-dlp in a file that is deleted as soon as it has been read, and is forgotten after 15 minutes.
 - **New versions.** The app copies the extension into its own folder in the library at each start. The extension notices another version number and loads itself again.
 
+## New versions
+
+`app/main/updates.js` looks for them, fetches them and has them put in place; `app/ui/updates.js` says so in the window. Each release has a small file, `beryl.json`, written by `app/list.mjs`: the version, what is new, and every file with its size and SHA-256. The app reads the one of the newest release a minute after it was opened, and then every four hours.
+
+**Fetching.** The file for this computer goes into `updates/<version>` in the folder with the settings. When it breaks off, it goes on where it was (`fetched.js`, which the speech models use too). Size and SHA-256 have to be right. A Mac app is unpacked, and has to meet the signature requirement of the one that runs: the same bundle identifier and the same Apple Developer team. An app that nobody has signed, because you built it yourself, takes any that is in the list.
+
+**Putting it in place** depends on how Beryl came to be there (`placed()`):
+
+| | |
+|---|---|
+| Mac app, AppImage | `put.sh`, a small script that the app starts before it ends. It waits until Beryl is gone, checks the new one once more, moves it beside the old one, and then swaps their names, so there is always a whole app or none for a blink. It opens the new version and waits up to three minutes until that says it is up: the window has loaded and the engine too (`up()` in `main.js`). Then it deletes the old one. Otherwise it ends the new version, brings the old one back and notes why |
+| Windows | The new version's installer, without questions. It waits for Beryl to end by itself |
+| .deb | `pkexec` asks for the password; then a copy that only the administrator can change is checked and installed with `apt-get`, while Beryl is open. It restarts afterwards |
+| Any other copy | The app says why it can't, and has a button for the releases page |
+
+**When:**
+
+- When you quit. Nobody waits for the new version then, so `put.sh` opens it hidden, only to see that it comes up, and it closes itself again (`--try`). If you open it in that moment, it stays.
+- With "Restart Now". The video from before opens again.
+- When nobody has touched the computer for five minutes, no video is open and nothing is at work. This is for those who never quit Beryl because of "Videos in Chrome". It comes back without taking the place of what is in front.
+- Not while the computer is being shut down, and not again by itself with a version that has failed before.
+
+An AppImage is a file that stays open as long as something holds on to it. So the script is started through `lada-engine alone`, which closes everything it was given.
+
+`BERYL_UPDATES=http://127.0.0.1:PORT` makes the app look at a server on this computer, `BERYL_PATIENCE` is the number of seconds for coming up. `tests/update.mjs` uses both.
+
 ## The protocol
 
 In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`, little-endian.
@@ -286,6 +312,10 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 - **ggml usually carries the source of its graphics code and compiles it at the first start.** After every update that took 17 seconds for listening and 27 for translating. `build.sh` compiles it ahead (`GGML_METAL_EMBED_LIBRARY=OFF`), and `default.metallib` lies beside each program; now it is two seconds, plus a few for the first piece.
 - **macOS runs JavaScript four times slower without `com.apple.security.cs.allow-jit`,** also in a program that is only signed for this computer. Signing again without `--entitlements` takes the permission away.
 - **What is kept of a look-up must not hold on to its `signal`.** It belonged to a dialog that was closed long ago; the next look-up with it ended at once.
+- **A signal that a script ignores is ignored by everything it starts.** With `trap ''` in `put.sh`, a new version, and the file server inside an AppImage, no longer ended when they were asked to. What is caught with `trap :` is as usual again in what the script starts.
+- **Chromium writes over the command line and the environment of its processes** on Linux. Running copies are therefore found by their program (`/proc/PID/exe`). For an AppImage that is its little file server, which is there as long as the app is.
+- **When a start was cut off, macOS can ask at the next one whether to open the app's windows again,** and the app does not come up until somebody has answered. A new version would then seem not to work. With `ApplePersistenceIgnoreState` (in `main.js`) macOS does not look at what it kept from before.
+- **Windows holds on to files for a while,** also after the program in them has ended: a virus scanner may still read them. What can't be removed at once is left for the next time (`gone` in `updates.js`).
 - **`chrome.dom.openOrClosedShadowRoot` throws for anything but an `HTMLElement`,** for an SVG icon for example.
 - **Referer.** Many servers of video files answer only if the request seems to come from their website. The extension's requests get the page's address, for that tab alone.
 
@@ -306,6 +336,6 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `links` | Are videos on a website found, played, downloaded and opened again, also when their addresses run out or the website stops? |
 | `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? |
 
-Two more run on every system, and on GitHub's computers with each app that is built there: `tests/packed.mjs` (is everything in a packed app, and does it run?) and `tests/locked.mjs` (is the engine for web video locked in, and does it work there?).
+Three more run on every system, and on GitHub's computers with each app that is built there: `tests/packed.mjs` (is everything in a packed app, and does it run?), `tests/locked.mjs` (is the engine for web video locked in, and does it work there?) and `tests/update.mjs` (does the app put a new version in its place, and keep the old one when that does not work?).
 
 Neutral footage is mostly taken for class 1 by the detector. The test build of the engine (`engine/build.sh --test`) therefore restores both classes; the app never contains it.

@@ -78,6 +78,7 @@ The extension for Chrome needs no building. The app carries `extension/` along a
 | `LADA_PROFILE=folder` | Use a profile of its own instead of the real settings and history |
 | `LADA_HIDDEN=1` | Do not show the window, nor the extension's folder |
 | `LADA_LOG=1` | Print what the engine says |
+| `BERYL_UPDATES=http://127.0.0.1:PORT` | Look for new versions on a server on this computer |
 | `LADA_ENGINE=folder` | Use the engine in that folder (only when run from the source, never in the packaged app) |
 | `BERYL_MODELS=folder` | Where the models for making subtitles are, or are downloaded to |
 | `BERYL_PROGRAM=folder` | The same for yt-dlp. Tests take one that is there already, instead of 55 MB for each |
