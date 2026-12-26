@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, session, shell, systemPreferences, Tray } from 'electron';
+import { execFile } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { totalmem } from 'node:os';
@@ -92,7 +93,11 @@ function up() {
 function appear() { if (trying) { trying = false; if (mac) app.dock.show(); } if (!win) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); } }
 /** The same while another program is in use: somebody has asked for it there. */
 function front() {
-  if (process.env.LADA_HIDDEN) { if (!win) createWindow(); return; } appear(); const w = win, up = () => { if (mac) app.focus({ steal: true }); else if (!w.isDestroyed()) { w.setAlwaysOnTop(true); w.focus(); w.setAlwaysOnTop(false); } }; if (w.isVisible()) up(); else w.once('show', up); // (Windows would only let its button blink)
+  if (process.env.LADA_HIDDEN) { if (!win) createWindow(); return; } appear(); const w = win; if (w.isVisible()) up(); else w.once('show', up);
+  function up() {
+    if (w.isDestroyed()) return; if (!mac) { w.setAlwaysOnTop(true); w.focus(); w.setAlwaysOnTop(false); return; } // (Windows would only let its button blink)
+    app.focus({ steal: true }); setTimeout(() => { if (app.isPackaged && !app.isActive()) execFile('/usr/bin/open', [path.resolve(process.execPath, '../../..')], () => {}); }, 400).unref(); // macOS may leave it behind the browser, but not when it is opened like from the Finder
+  }
 }
 
 // ---- Windows: the icon next to the clock ----
