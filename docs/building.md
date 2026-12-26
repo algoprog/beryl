@@ -87,7 +87,7 @@ The extension for Chrome needs no building. The app carries `extension/` along a
 
 ## Tests
 
-Two of them run everywhere, in a minute or two: `node tests/packed.mjs` tries a packed app (see [Making a version](releasing.md)), `node tests/locked.mjs` the engine for videos from web pages. The others were written for a Mac:
+Three of them run everywhere, in a minute or two each: `node tests/packed.mjs` tries a packed app (see [Making a version](releasing.md)), `node tests/tour.mjs` the tour, `node tests/locked.mjs` the engine for videos from web pages. The others were written for a Mac:
 
 ```sh
 pip install av opencv-python-headless numpy

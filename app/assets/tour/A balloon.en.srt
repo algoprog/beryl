@@ -1,0 +1,15 @@
+1
+00:00:00,600 --> 00:00:04,600
+Early in the morning, a balloon sets out.
+
+2
+00:00:05,000 --> 00:00:09,000
+The sun is just coming up behind the hills.
+
+3
+00:00:09,400 --> 00:00:13,200
+Down there, everybody is still asleep.
+
+4
+00:00:13,600 --> 00:00:17,600
+Up here, there is all the time in the world.

@@ -10,6 +10,8 @@ There is no version to download yet. The first one will be on the [releases page
 
 ## Using it
 
+**The first time** Beryl offers to show you around: a minute from one real button to the next, with a short film to try them on. You can take the tour again from the settings or the Help menu.
+
 **Watch:** drop a video on the window, or use File › Open Video. It starts within about a second and is improved ahead of what you see. The lighter bar at the bottom shows how far that is.
 
 **From a website:** File › Open Link takes the address of a page with a video, to play it here or to download it. See [below](#videos-from-links).

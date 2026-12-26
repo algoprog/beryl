@@ -14,7 +14,7 @@ const signed = !!(process.env.CSC_LINK || process.env.CSC_NAME), allowed = `asse
 export default {
   appId: 'com.hydor.beryl', productName: 'Beryl', copyright: 'Copyright © 2026 Chris Samarinas and the Beryl contributors. AGPL-3.0.',
   directories: { output: '../dist', buildResources: 'assets' }, files: ['main/**', 'ui/**', 'package.json', '!**/.DS_Store', '!node_modules/**'],
-  extraResources: [{ from: '../build/bundle/engine', to: 'engine' }, { from: '../build/bundle/licenses', to: 'licenses' }, { from: '../extension', to: 'extension', filter: ['**/*', '!**/.DS_Store'] }],
+  extraResources: [{ from: '../build/bundle/engine', to: 'engine' }, { from: '../build/bundle/licenses', to: 'licenses' }, { from: 'assets/tour', to: 'tour', filter: ['*.mp4', '*.srt'] }, { from: '../extension', to: 'extension', filter: ['**/*', '!**/.DS_Store'] }],
   /** Electron comes with its licence and Chromium's: they belong with the others. */
   afterPack: ({ appOutDir, packager }) => {
     const own = packager.getResourcesDir(appOutDir);

@@ -176,6 +176,11 @@ jobs:
         env:
           APP: ${{ github.workspace }}/dist/${{ matrix.program }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node tests/packed.mjs
+      - name: The tour goes through all of its stops
+        timeout-minutes: 10
+        env:
+          APP: ${{ github.workspace }}/dist/${{ matrix.program }}
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node tests/tour.mjs
       - name: The engine for videos from web pages is locked in, and all networks give the right pictures
         timeout-minutes: 30
         run: |

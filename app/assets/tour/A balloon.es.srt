@@ -1,0 +1,15 @@
+1
+00:00:00,600 --> 00:00:04,600
+Muy temprano, un globo emprende el viaje.
+
+2
+00:00:05,000 --> 00:00:09,000
+El sol empieza a salir tras las colinas.
+
+3
+00:00:09,400 --> 00:00:13,200
+Allá abajo, todos duermen todavía.
+
+4
+00:00:13,600 --> 00:00:17,600
+Aquí arriba sobra el tiempo.

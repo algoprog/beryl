@@ -60,7 +60,7 @@ export class Controls {
   // ---- state ----
   wake(e) {
     if (e?.type === 'pointermove' && !e.movementX && !e.movementY) return; clearTimeout(this.sleep); if (document.body.classList.contains('calm')) { document.body.classList.remove('calm'); lada.chrome(true); }
-    if (this.active) this.sleep = setTimeout(() => { if (!this.active || !this.player.playing || this.player.waiting || $('dialog[open]') || !$('#queue').hidden || !$('#panel').hidden || $('#controls:hover, #top:hover, .drag') || document.activeElement?.matches('#controls select')) return this.wake(); document.body.classList.add('calm'); lada.chrome(false); }, 2600);
+    if (this.active) this.sleep = setTimeout(() => { if (!this.active || !this.player.playing || this.player.waiting || $('dialog[open], #tour') || !$('#queue').hidden || !$('#panel').hidden || $('#controls:hover, #top:hover, .drag') || document.activeElement?.matches('#controls select')) return this.wake(); document.body.classList.add('calm'); lada.chrome(false); }, 2600);
   }
   #position() {
     const p = this.player, d = p.duration || 1e-6, t = p.duration ? this.target ?? p.time : 0, k = clamp(t / d, 0, 1) * 100, [a, b] = p.file?.info ? p.ready.map((x) => clamp(x / d, 0, 1) * 100) : [0, 0]; $('.played').style.width = k + '%'; $('.knob').style.left = k + '%'; $('.restored').style.left = a + '%'; $('.restored').style.width = Math.max(0, b - a) + '%';

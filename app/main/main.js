@@ -80,7 +80,7 @@ let handing = null /* how the new version goes in once Beryl has ended */, leavi
 const updateState = () => trying ? { ...updates.state, last: null } : updates.state;
 function renew(how, words = []) { handing = { how, words: [...words, ...(engine.state.phase === 'ready' ? ['--worked'] : [])] }; app.quit(); }
 /** Nobody would notice now: nothing is at work, no video is open, and the computer was not touched for five minutes. */
-const still = async () => powerMonitor.getSystemIdleTime() >= 300 && !busy() && !link.busy && !(win && !await win.webContents.executeJavaScript(`document.body.dataset.view === 'home' && !document.querySelector('dialog[open]')`).catch(() => false));
+const still = async () => powerMonitor.getSystemIdleTime() >= 300 && !busy() && !link.busy && !(win && !await win.webContents.executeJavaScript(`document.body.dataset.view === 'home' && !document.querySelector('dialog[open], #tour')`).catch(() => false));
 /** This version is up: its window is, and so is the engine, unless that did not work before either. Then a trial is over. */
 function up() {
   const { phase } = engine.state; if (there || (win && !(up.page && (phase === 'ready' || (phase === 'failed' && !process.argv.includes('--worked')))))) return; there = true; updates.up(); if (trying) setTimeout(() => { if (trying) app.quit(); }, 1500);
@@ -109,7 +109,7 @@ function menu() {
     { label: 'File', submenu: [m('Open Video…', 'CmdOrCtrl+O', 'open'), m('Open Link…', 'CmdOrCtrl+U', 'openLink'), { type: 'separator' }, m('Add Subtitle File…', '', 'addSubtitles'), m('Make Subtitles…', '', 'makeSubtitles'), { type: 'separator' }, m('Convert Videos…', 'CmdOrCtrl+Shift+O', 'convertFiles'), m('Downloads and Conversions', 'CmdOrCtrl+J', 'queue'), { type: 'separator' }, ...(mac ? [{ role: 'close' }] : [m('Settings…', 'Ctrl+,', 'settings'), { type: 'separator' }, { role: 'quit' }])] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'View', submenu: [part('Restore Pixelated Areas', 'restore'), part('Super-Resolution', 'upscale'), part('60 Pictures a Second', 'smooth'), { type: 'separator' }, m('Compare With Original', 'CmdOrCtrl+B', 'compare'), m('Show Original', 'CmdOrCtrl+D', 'original'), { type: 'separator' }, m('Subtitles', 'CmdOrCtrl+T', 'subtitles'), { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'reload' }, { role: 'toggleDevTools' }])] },
-    { role: 'windowMenu' }, { role: 'help', submenu: [m('Keyboard Shortcuts', 'CmdOrCtrl+/', 'shortcuts'), { label: 'About the Lada Project', click: () => shell.openExternal('https://github.com/ladaapp/lada') }, ...(mac ? [] : [{ type: 'separator' }, m('Check for Updates…', '', 'updates'), { role: 'about' }])] },
+    { role: 'windowMenu' }, { role: 'help', submenu: [m('Take the Tour', '', 'tour'), m('Keyboard Shortcuts', 'CmdOrCtrl+/', 'shortcuts'), { label: 'About the Lada Project', click: () => shell.openExternal('https://github.com/ladaapp/lada') }, ...(mac ? [] : [{ type: 'separator' }, m('Check for Updates…', '', 'updates'), { role: 'about' }])] },
   ]));
 }
 
@@ -140,7 +140,7 @@ handle('saveMade', async (a) => {
 handle('setSettings', set); handle('browserFolder', () => { const d = extension(true); link.start(); if (!process.env.LADA_HIDDEN) shell.showItemInFolder(d); }); handle('browserAddress', () => clipboard.writeText('chrome://extensions'));
 handle('remember', (item) => { store.remember(item); return recent(); }); handle('forget', (p) => { store.forget(p); speech.forget(p); if (!p || isWeb(p)) online.forget(p); if (!p) app.clearRecentDocuments?.(); return recent(); });
 handle('convert', (files, options) => jobs.add(files, options)); handle('job', (id, what) => { if (!id || id[0] === 'd') online.downloads.act(id, what); if (id[0] !== 'd') jobs.act(id, what); }); handle('reveal', (f) => shell.showItemInFolder(f));
-handle('up', () => { up.page = true; up(); });
+handle('up', () => { up.page = true; up(); }); handle('tour', () => path.join(app.isPackaged ? process.resourcesPath : path.join(root, 'assets'), 'tour', 'A balloon.mp4'));
 handle('update', async (what, v) => {
   if (what === 'look') await updates.look(); else if (what === 'get') await updates.get(); else if (what === 'stop') updates.stop(); else if (what === 'told') updates.told();
   else if (what === 'page') shell.openExternal(`https://github.com/algoprog/beryl/releases/${/^\d+\.\d+\.\d+$/.test(v || '') ? `tag/v${v}` : 'latest'}`);

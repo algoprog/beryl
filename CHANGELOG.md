@@ -2,6 +2,14 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.6.0 · 26 December 2026
+
+For Windows and Linux, too.
+
+- **Windows and Linux:** Beryl does there what it does on a Mac. To improve pictures it needs a graphics chip with a Vulkan driver.
+- **New versions come by themselves** and go in when you quit Beryl, or at once with "Restart Now". If one does not start, the version before comes back. The settings have a switch for it.
+- **A tour** shows you around the first time you open Beryl. Later you find it in the settings and in the Help menu.
+
 ## 1.5.0 · 26 December 2026
 
 Videos from links, and downloads.

@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld('lada', {
   subtitleDialog: call('subtitleDialog'), subtitlesNear: call('subtitlesNear'), subtitleFile: call('subtitleFile'), fonts: call('fonts'),
   made: call('made'), readMade: call('readMade'), saveMade: call('saveMade'), make: call('make'), makingAt: call('makingAt'), stopMaking: call('stopMaking'), leaveMade: call('leaveMade'), modelsMissing: call('modelsMissing'),
   setSettings: call('setSettings'), remember: call('remember'), forget: call('forget'),
-  convert: call('convert'), job: call('job'), reveal: call('reveal'), external: call('external'), fullscreen: call('fullscreen'), playing: call('playing'), chrome: call('chrome'), browserFolder: call('browserFolder'), browserAddress: call('browserAddress'), update: call('update'), up: call('up'),
+  convert: call('convert'), job: call('job'), reveal: call('reveal'), external: call('external'), fullscreen: call('fullscreen'), playing: call('playing'), chrome: call('chrome'), browserFolder: call('browserFolder'), browserAddress: call('browserAddress'), update: call('update'), up: call('up'), tour: call('tour'),
   pathOf: (file) => webUtils.getPathForFile(file),
   on: (name, fn) => { if (['engine', 'jobs', 'openFiles', 'menu', 'fullscreen', 'browser', 'settings', 'making', 'program', 'update'].includes(name)) ipcRenderer.on(name, (_e, v) => fn(v)); },
 });

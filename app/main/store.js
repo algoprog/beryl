@@ -3,7 +3,7 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 const defaults = {
-  settings: { restore: true, upscale: false, smooth: false, convertParts: { restore: true, upscale: false, smooth: false }, detector: 'fast', browser: false, browserSet: false, history: true, update: true, volume: 1, muted: false, linkQuality: 1080, format: 'mp4', codec: 'hevc', quality: 0.65, folder: '', suffix: ' (restored)', subtitles: {} /* see app/ui/subtitles.js */ },
+  settings: { restore: true, upscale: false, smooth: false, convertParts: { restore: true, upscale: false, smooth: false }, detector: 'fast', browser: false, browserSet: false, history: true, update: true, toured: false, volume: 1, muted: false, linkQuality: 1080, format: 'mp4', codec: 'hevc', quality: 0.65, folder: '', suffix: ' (restored)', subtitles: {} /* see app/ui/subtitles.js */ },
   recent: [], window: { width: 1180, height: 760 },
 };
 

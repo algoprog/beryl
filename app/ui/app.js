@@ -8,6 +8,7 @@ import { subtitlesTab } from './panel-subtitles.js';
 import { Player } from './player.js';
 import { Queue } from './queue.js';
 import { isSubtitle, Subtitles } from './subtitles.js';
+import { Tour } from './tour.js';
 import { News } from './updates.js';
 
 const player = begin(), body = document.body; let settings = {}, recent = [], version = '', toastTimer = 0, browser = false /* the extension for Chrome has answered */;
@@ -15,6 +16,7 @@ addEventListener('message', (e) => { if (e.source === window && e.data === 'lada
 const save = (s) => { Object.assign(settings, s); lada.setSettings(s); }, subs = player.subtitles = new Subtitles(player, $('#subs'), { save, say: toast, chosen: () => stamp(), offer: () => makeSubtitles() });
 const controls = new Controls(player, subs, { leave, save, say: (text) => toast(text), convert: () => { const f = player.file; if (!f?.info) return; if (f.web) { openLink('', { found: f.web, quality: f.web.quality }); return; } player.pause(); convert([{ path: f.path, duration: player.duration }], { at: player.time, parts: player.wants }); } });
 const queue = new Queue({ play: (path) => { queue.toggle(false); play(path); }, add: pickToConvert, opened: () => panel.close() }), forSubtitles = subtitlesTab(subs, { button: $('#subsButton'), add: pickSubtitles, kept: () => settings.history }), panel = new Panel($('#panel'), [forSubtitles], { opened: () => queue.toggle(false) });
+const tour = new Tour({ player, controls, panel, subs, play: (path, known) => play(path, undefined, known), leave, save, say: toast });
 body.dataset.platform = lada.platform; setIcon($('#queueButton'), 'queue'); setIcon($('#settingsButton'), 'settings');
 
 /** The player, or what is wrong when the browser part of the app can not draw at all. */
@@ -22,15 +24,15 @@ function begin() { try { return new Player($('#video'), $('#beside'), $('#canvas
 function toast(text, action, run) { const t = $('#toast'); clearTimeout(toastTimer); t.replaceChildren(text, ...(action ? [h('button', { onclick: () => { t.hidden = true; run(); } }, action)] : [])); t.hidden = false; toastTimer = setTimeout(() => { t.hidden = true; }, 5200); }
 
 // ---- watching ----
-/** `how`: what is known about a video on a website, whose page `path` is then. */
-async function play(path, how) {
-  const known = recent.find((r) => r.path === path), at = known?.time > 20 && known.time < known.duration - 20 ? known.time : 0; if (!how && known?.web) how = { ...known.web, name: known.name }; stamp(); body.dataset.view = 'player'; $('#title').textContent = how?.name || path.split(/[\\/]/).pop(); document.title = $('#title').textContent; controls.show(); subs.known = known?.subtitles; await player.open(path, at, how);
+/** `how`: what is known about a video on a website, whose page `path` is then. `known`: how it was left. */
+async function play(path, how, known = recent.find((r) => r.path === path)) {
+  if (tour.on && path !== tour.path) tour.end(); const at = known?.time > 20 && known.time < known.duration - 20 ? known.time : 0; if (!how && known?.web) how = { ...known.web, name: known.name }; stamp(); body.dataset.view = 'player'; $('#title').textContent = how?.name || path.split(/[\\/]/).pop(); document.title = $('#title').textContent; controls.show(); subs.known = known?.subtitles; await player.open(path, at, how);
   if (player.file?.path !== path || player.error) return; if (how) $('#title').textContent = document.title = player.file.name; stamp(at); if (at) toast(`Continuing at ${clock(at)}`, 'Start over', () => player.seek(0));
 }
-function leave() { stamp(); player.close(); controls.hide(); panel.close(); body.dataset.view = 'home'; $('#title').textContent = ''; document.title = 'Beryl'; $('#toast').hidden = true; lada.fullscreen(false); lada.playing(false); refresh(); }
+function leave() { if (tour.on && !tour.ending) { tour.end(); return; } stamp(); player.close(); controls.hide(); panel.close(); body.dataset.view = 'home'; $('#title').textContent = ''; document.title = 'Beryl'; $('#toast').hidden = true; lada.fullscreen(false); lada.playing(false); refresh(); }
 /** Notes where the video is, for the list of recent ones. */
 function stamp(time) {
-  const f = player.file; if (!f?.info || !settings.history || player.error) return; const d = player.duration, t = time ?? (player.video.ended ? 0 : player.time), item = { path: f.path, name: f.name, time: t, duration: d, ...(f.web && { web: { step: f.web.step, item: f.web.item } }), ...(subs.kept && { subtitles: subs.kept }) }; lada.remember(item); recent = [{ ...recent.find((r) => r.path === f.path), ...item }, ...recent.filter((r) => r.path !== f.path)].slice(0, 24);
+  const f = player.file; if (!f?.info || !settings.history || player.error || tour.on) return; const d = player.duration, t = time ?? (player.video.ended ? 0 : player.time), item = { path: f.path, name: f.name, time: t, duration: d, ...(f.web && { web: { step: f.web.step, item: f.web.item } }), ...(subs.kept && { subtitles: subs.kept }) }; lada.remember(item); recent = [{ ...recent.find((r) => r.path === f.path), ...item }, ...recent.filter((r) => r.path !== f.path)].slice(0, 24);
 }
 setInterval(() => { if (player.playing && !player.waiting) stamp(); }, 10000); player.video.addEventListener('volumechange', () => { settings.volume = player.video.volume; settings.muted = player.video.muted; clearTimeout(settings.timer); settings.timer = setTimeout(() => lada.setSettings({ volume: settings.volume, muted: settings.muted }), 400); });
 
@@ -69,10 +71,10 @@ $('#canvas').addEventListener('click', (e) => { if (panel.open) { panel.close();
 
 // ---- wiring ----
 $('#openButton').addEventListener('click', pickToPlay); $('#linkButton').addEventListener('click', () => openLink()); $('#convertButton').addEventListener('click', pickToConvert); $('#forgetAll').addEventListener('click', forgetAll);
-const news = new News({ automatic: () => settings.update, playing: () => player.file && !player.file.web ? player.file.path : '', say: toast }), openSettings = () => settingsDialog(settings, { updates: (save) => news.row(save), version, engine: player.engine, forget: () => { forgetAll(); toast('History cleared'); }, changed: (s) => { if (s.detector) player.redo(); if (!settings.history) { recent = []; refresh(); } web(); }, browser: setUpBrowser }); $('#settingsButton').addEventListener('click', openSettings);
+const news = new News({ automatic: () => settings.update, playing: () => player.file && !player.file.web ? player.file.path : '', say: toast }), openSettings = () => settingsDialog(settings, { tour: () => tour.start(), updates: (save) => news.row(save), version, engine: player.engine, forget: () => { forgetAll(); toast('History cleared'); }, changed: (s) => { if (s.detector) player.redo(); if (!settings.history) { recent = []; refresh(); } web(); }, browser: setUpBrowser }); $('#settingsButton').addEventListener('click', openSettings);
 const inDialog = () => !!$('dialog[open]');
-lada.on('menu', (id) => { if (inDialog()) return; ({ open: pickToPlay, openLink: () => openLink(), convertFiles: pickToConvert, queue: () => queue.toggle(), addSubtitles: pickSubtitles, makeSubtitles, subtitles: () => player.file && panel.toggle('subtitles'), settings: openSettings, updates: () => { openSettings(); news.do('look'); }, shortcuts: () => shortcutsDialog(lada.platform === 'darwin'), compare: () => player.file && controls.compare(), original: () => player.file && controls.original(), restore: () => controls.part('restore'), upscale: () => controls.part('upscale'), smooth: () => controls.part('smooth') })[id]?.(); });
-lada.on('engine', engineState); lada.on('update', (u) => news.set(u)); lada.on('making', (m) => subs.made(m)); lada.on('jobs', (l) => queue.set(l)); lada.on('openFiles', (l) => l.length > 1 ? toConvert(l) : play(l[0])); lada.on('fullscreen', (on) => { body.classList.toggle('full', on); controls.update(); });
+lada.on('menu', (id) => { if (inDialog()) return; if (tour.on && !/^(restore|upscale|smooth|compare|original)$/.test(id)) tour.end(); ({ tour: () => tour.start(), open: pickToPlay, openLink: () => openLink(), convertFiles: pickToConvert, queue: () => queue.toggle(), addSubtitles: pickSubtitles, makeSubtitles, subtitles: () => player.file && panel.toggle('subtitles'), settings: openSettings, updates: () => { openSettings(); news.do('look'); }, shortcuts: () => shortcutsDialog(lada.platform === 'darwin'), compare: () => player.file && controls.compare(), original: () => player.file && controls.original(), restore: () => controls.part('restore'), upscale: () => controls.part('upscale'), smooth: () => controls.part('smooth') })[id]?.(); });
+lada.on('engine', engineState); lada.on('update', (u) => news.set(u)); lada.on('making', (m) => subs.made(m)); lada.on('jobs', (l) => queue.set(l)); lada.on('openFiles', (l) => { $('dialog.welcome')?.close(); if (l.length > 1) toConvert(l); else play(l[0]); }); lada.on('fullscreen', (on) => { body.classList.toggle('full', on); controls.update(); });
 addEventListener('keydown', (e) => {
   if (inDialog() || e.metaKey || e.ctrlKey || e.altKey) return; const { key, target: at } = e; if (key === '?') { shortcutsDialog(lada.platform === 'darwin'); return; } if (key === 'Escape' && (panel.open || !$('#queue').hidden)) { panel.close(); queue.toggle(false); return; }
   if (body.dataset.view !== 'player' || at.matches('input[type=text], select') || (at.matches(':focus-visible') && (key === ' ' ? at.matches('button, input:not([type=range])') : /^(Arrow|Home|End)/.test(key) && at.matches('#panel input')))) return; // what was reached with the keyboard is also used with it
@@ -85,4 +87,5 @@ addEventListener('dragenter', (e) => { e.preventDefault(); if ((files(e) || link
 addEventListener('drop', (e) => { e.preventDefault(); depth = 0; veil(false); if (inDialog()) return; if (!files(e)) { const a = addressIn(e.dataTransfer.getData('text/uri-list').split('\n').find((l) => l && l[0] !== '#')); if (a) openLink(a); return; } dropped([...e.dataTransfer.files].map((f) => lada.pathOf(f)).filter(Boolean)); });
 
 const first = await lada.start(); ({ settings, recent, version, browser } = first); web(); player.memory = first.memory; player.want({ restore: settings.restore, upscale: settings.upscale, smooth: settings.smooth }); player.video.volume = settings.volume; player.video.muted = settings.muted; subs.set({ subtitles: settings.subtitles, languages: first.languages }); engineState(first.engine); queue.set(first.jobs); news.set(first.update); refresh(); body.dataset.ready = '1'; lada.up();
-if (location.hash === '#test') Object.assign(window, { test: { news, player, controls, queue, subs, panel, play, leave } }); // used by tests/
+if (!settings.toured && location.hash !== '#test') setTimeout(() => { if (body.dataset.view === 'home' && !inDialog()) tour.welcome(); }, 600); // the first time, unless a video was opened with it: then the next time
+if (location.hash === '#test') Object.assign(window, { test: { tour, news, player, controls, queue, subs, panel, play, leave } }); // used by tests/

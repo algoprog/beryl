@@ -37,8 +37,8 @@ export function browserDialog({ there, save }) {
   update(); save({ browser: true }); d.addEventListener('close', () => { browserDialog.update = null; }); browserDialog.update = update;
 }
 
-/** `updates`: the row for new versions (updates.js). */
-export function settingsDialog(settings, { version, engine, changed, forget, browser, updates }) {
+/** `updates`: the row for new versions (updates.js). `tour()`: starts it. */
+export function settingsDialog(settings, { version, engine, changed, forget, browser, updates, tour }) {
   const save = async (s) => { try { Object.assign(settings, await lada.setSettings(s)); changed(s); } catch (e) { note.textContent = errorText(e); } }, note = h('small', { role: 'status' });
   const news = updates(save), history = h('input', { type: 'checkbox', role: 'switch', class: 'switch', checked: settings.history, onchange: (e) => save({ history: e.target.checked }) });
   const d = open(h('h1', {}, 'Settings'), field('Finding', choice('Finding', [['fast', 'Fast'], ['accurate', 'Accurate']], settings.detector, (v) => save({ detector: v })), 'Accurate looks harder for pixelated areas and takes more of this computer. Fast finds nearly all of them. Pixelated faces are always left as they are.'),
@@ -46,7 +46,7 @@ export function settingsDialog(settings, { version, engine, changed, forget, bro
     field('History', history, 'Keeps a list of the videos you opened, where you stopped, and the subtitles you made for them. On this computer only.'), h('div', { class: 'field', style: 'margin-top:8px' }, h('span'), h('div', {}, h('button', { type: 'button', onclick: forget }, 'Clear History'))),
     field('Updates', news.control, news.note),
     field('About', h('div', { class: 'path' }, `Beryl ${version}${engine.device ? ` on ${engine.device}` : ''}`), null), h('div', { class: 'field', style: 'margin-top:4px' }, h('small', {}, 'Built on the open models of the Lada project, not made or endorsed by its authors. Free software under the AGPL 3.0. Nothing you open leaves this computer.')), note,
-    h('div', { class: 'row end' }, h('button', { type: 'button', class: 'quiet', style: 'margin-right:auto', onclick: () => lada.external('https://github.com/ladaapp/lada') }, 'Lada on GitHub'), h('button', { class: 'primary' }, 'Done'))); d.addEventListener('close', news.gone);
+    h('div', { class: 'row end' }, h('button', { type: 'button', class: 'quiet', style: 'margin-left:-8px', onclick: () => { d.close(); tour(); } }, 'Take the Tour'), h('button', { type: 'button', class: 'quiet', style: 'margin-right:auto', onclick: () => lada.external('https://github.com/ladaapp/lada') }, 'Lada on GitHub'), h('button', { class: 'primary' }, 'Done'))); d.addEventListener('close', news.gone);
 }
 
 export function shortcutsDialog(mac) {

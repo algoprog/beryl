@@ -169,6 +169,14 @@ An AppImage is a file that stays open as long as something holds on to it. So th
 
 `BERYL_UPDATES=http://127.0.0.1:PORT` makes the app look at a server on this computer, `BERYL_PATIENCE` is the number of seconds for coming up. `tests/update.mjs` uses both.
 
+## The tour
+
+`app/ui/tour.js` shows people around the first time the app is opened, and again when they ask for it. A ring and a card go from one part of the real window to the next. The list `stops` at its top says for each where the ring goes, what the card says, and what has to be done for it and undone afterwards. Something new in the app gets a line there.
+
+- **Nothing in it is a picture.** The buttons work while they are explained. The film is a real one, with a part pixelated in it (`app/assets/tour`, drawn by `tests/tour.py`), and the engine restores it on the spot. Its subtitles are two files next to it.
+- **It leaves nothing behind.** The switches and the choice of subtitles are put back at the end, and the film does not get into the list of recent videos. Opening something, Esc and most commands of the menu end it.
+- Where pictures can not be improved, the card says why, and the stop for comparing is left out.
+
 ## The protocol
 
 In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`, little-endian.
@@ -336,6 +344,6 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `links` | Are videos on a website found, played, downloaded and opened again, also when their addresses run out or the website stops? |
 | `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? |
 
-Three more run on every system, and on GitHub's computers with each app that is built there: `tests/packed.mjs` (is everything in a packed app, and does it run?), `tests/locked.mjs` (is the engine for web video locked in, and does it work there?) and `tests/update.mjs` (does the app put a new version in its place, and keep the old one when that does not work?).
+Four more run on every system, and on GitHub's computers with each app that is built there: `tests/packed.mjs` (is everything in a packed app, and does it run?), `tests/tour.mjs` (does the tour point at the right things, and is all as before when it is over?), `tests/locked.mjs` (is the engine for web video locked in, and does it work there?) and `tests/update.mjs` (does the app put a new version in its place, and keep the old one when that does not work?).
 
 Neutral footage is mostly taken for class 1 by the detector. The test build of the engine (`engine/build.sh --test`) therefore restores both classes; the app never contains it.

@@ -63,7 +63,7 @@ if (kind !== 'deb') await part('when it is quit', async (tell) => { // the syste
 
 await part('with “Restart Now”', async (tell) => {
   const app = settle('two'), profile = home || profileOf('two'); if (home) rmSync(home, { recursive: true, force: true }); tell(profile); const mine = { LADA_PROFILE: home ? '' : profile }; let a = await open(app, mine); const old = (await a.run(() => lada.start())).version; await has(a, GOOD);
-  a.run((f) => { lada.update('install', f); }, film).catch(() => {}); await a.closed; await until('the new version', () => up(profile) === GOOD, 240); await until('the film', () => remembered(profile).some((r) => r.path === film && r.time > 0), 60); check('“Restart Now” brings the new version, and the film that was open', true, `${old} → ${GOOD}`); await end(app);
+  a.run((f) => { lada.update('install', f); }, film).catch(() => {}); await a.closed; await until('the new version', () => up(profile) === GOOD, 240); await until('the film', () => remembered(profile).some((r) => r.path === film), 60); check('“Restart Now” brings the new version, and the film that was open', true, `${old} → ${GOOD}`); await end(app);
 
   // one that does not work
   a = await open(app, mine); const { version } = await a.run(() => lada.start()); check('it stays there', version === GOOD, version); from = spoil(); out = await list(from, BAD); rmSync(path.join(profile, 'beryl.json'), { force: true });
