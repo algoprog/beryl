@@ -2,6 +2,8 @@
 
 Lada finds mosaics with one neural network and fills them in with another. Lada's own program runs both through PyTorch. On this Mac that gives 49 pictures a second with one mosaic: fine for converting, too little to watch 60 pictures a second or several mosaics at once. This app keeps the models and replaces everything around them, so that there is room to restore while playing, and on top of that for super-resolution and 60 pictures a second.
 
+This page describes the Mac, for which it was written and on which everything was measured. What is different elsewhere: [Beryl on Windows and Linux](windows-and-linux.md).
+
 ## The parts
 
 | Folder | What it is |
@@ -11,9 +13,10 @@ Lada finds mosaics with one neural network and fills them in with another. Lada'
 | `extension` | The extension for Chrome: finds the video in a page, shows the improved picture over it, and has the button for downloading |
 | `engine/src` | The engine (C++20): reading, tracking, windows, blending masks, finished video, writing files, the protocol |
 | `engine/src/apple` | Its Apple part: VideoToolbox, Core ML on the Neural Engine, Metal on the graphics chip |
+| `engine/src/vulkan` | Its part for Windows and Linux: ncnn on graphics chips with Vulkan |
 | `engine/src/speech` | Two small programs of their own: `beryl-listen` writes down what is said, `beryl-translate` translates |
 | `engine/src/script` | A third one, `beryl-script`: runs the JavaScript some websites ask for, locked in |
-| `engine/resources` | The converted models and the compiled Metal code |
+| `engine/resources` | The converted models, and on a Mac the compiled Metal code |
 | `engine/models` | The scripts that converted the models |
 
 The engine is a program of its own. The app starts it and talks to it over standard input and output, so a crash in one does not take the other down.
@@ -151,6 +154,7 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 | `playhead` | `time`, `place` | where the player is |
 | `stream`, `streamStop` | `path`, `time`, `stream`, `place` | the file as an MP4 stream the browser can play. There is one stream for each `place`: the player (empty), the original next to it (`beside`), a page (`web:…`) |
 | | `finished`, `restore`, `upscale`, `smooth`, `width`, `height`, `ahead`, `reach`, `reserve`, `sound`, `exact` | finished video. `exact`: begin with the first picture after `time`, not with the one on screen then |
+| | `hevc` | whether the player can play HEVC. If not, everything it gets is H.264 |
 | `feed` | `source`, `op`, `offset`, `from`, `to`, `size`, `until`, `at`, `bytes` | video from a browser, for the path `feed:SOURCE`. `append`, `restart`, `remove`, `end`: pieces from a page's player; `file`, `data`: a file on the web; `drop`: forget it. `bytes` bytes follow the line |
 | `thumb` | `path`, `time`, `width` | a preview picture |
 | `subtitles`, `subtitlesStop` | `track`, `path`, `own`, `index`, `from`, `fps` | read subtitles: stream `index` of a video, or (`own`) a file of their own. `track` is a number the app makes up |
@@ -170,6 +174,8 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 | `S` | a subtitle that is a picture: 48-byte head (`track`, 0, `from`, `to`, the canvas's width and height, `x`, `y`, `w`, `h`), PNG |
 | `T` | `u32` id, the bytes asked for (JPEG, font) |
 | `M` | `u32` stream number, a piece of MP4 |
+
+`ready` comes once, when the models are loaded. If it says `without`, that is the reason why this computer can not restore, enlarge or smooth pictures; everything else works then. The engine ends with code 3 when trying again would not help, and its last line says why.
 
 ## Measurements
 
@@ -299,5 +305,7 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `making` | Are the right subtitles made from speech, at the right times, translated and kept? |
 | `links` | Are videos on a website found, played, downloaded and opened again, also when their addresses run out or the website stops? |
 | `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? |
+
+Two more run on every system, and on GitHub's computers with each app that is built there: `tests/packed.mjs` (is everything in a packed app, and does it run?) and `tests/locked.mjs` (is the engine for web video locked in, and does it work there?).
 
 Neutral footage is mostly taken for class 1 by the detector. The test build of the engine (`engine/build.sh --test`) therefore restores both classes; the app never contains it.

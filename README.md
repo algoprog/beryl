@@ -1,12 +1,12 @@
 # Beryl
 
-A video player for Macs with Apple silicon that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it.
+A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it.
 
 This is an unofficial app, not made or endorsed by the authors of Lada. Until version 1.1 it was called Lada Player.
 
 ## Get it
 
-There is no version to download yet. The first one will be on the [releases page](https://github.com/algoprog/beryl/releases). Until then you can [build it yourself](docs/building.md), in a few minutes, on a Mac with Apple silicon.
+There is no version to download yet. The first one will be on the [releases page](https://github.com/algoprog/beryl/releases), for Macs with Apple silicon, for Windows and for Linux. Until then you can [build it yourself](docs/building.md): that takes a few minutes on a Mac, and about half an hour elsewhere.
 
 ## Using it
 
@@ -50,6 +50,8 @@ There is no version to download yet. The first one will be on the [releases page
 | `V` | Subtitles on or off | `⌘T` | Choose subtitles |
 | `?` | This list | | |
 
+On Windows and Linux it is `Ctrl` instead of `⌘`.
+
 ## Videos from links
 
 "Open Link…" (`⌘U`, on the first page and in the File menu) takes the address of a page with a video, or of a video itself. You can also paste an address or drop it on the window. After a few seconds you see what was found and in which qualities, with their sizes. Then:
@@ -75,7 +77,7 @@ Beryl shows the subtitles that are in a video and those in files next to it. The
 - **Look:** size, height (down into the black bar below the picture), colour, and a shadow, a box or nothing behind the text.
 - **Timing:** when subtitles come too early or too late, in steps of 0.1 seconds. For this video.
 
-It remembers what you chose, for the video and for the next ones: the language, on or off, the look. At first it shows a file with the video's name, or your language when the sound is in another one. "Your language" is the one macOS is set to.
+It remembers what you chose, for the video and for the next ones: the language, on or off, the look. At first it shows a file with the video's name, or your language when the sound is in another one. "Your language" is the one your computer is set to.
 
 | Kind | |
 |---|---|
@@ -93,7 +95,7 @@ It remembers what you chose, for the video and for the next ones: the language, 
 | **Spoken** | The app finds out the language by itself. Choose it here if it gets it wrong |
 | **Into** | English, or one of 138 other languages, or "As it is spoken". It remembers your choice |
 
-- **The first time** it downloads what it needs: 0.6 GB for listening, and 1.3 GB for translating, if the video is in another language. After that no internet is needed: the work is done on your Mac, and nothing is uploaded.
+- **The first time** it downloads what it needs: 0.6 GB for listening, and 1.3 GB for translating, if the video is in another language. After that no internet is needed: the work is done on your computer, and nothing is uploaded.
 - **You can go on watching.** It begins where you are in the video, and after a jump it goes on from there. The picture comes first: while the computer has much to do for it, the subtitles take longer.
 - **They are kept** with the video, also when you move or rename the file. "Stop" keeps what there is, and "Go On" makes the rest. If you close the video in the middle, it goes on when you open it again. "Clear History" deletes them too, and with the history switched off none are kept.
 - **For other players,** "Save as a File" below them puts them next to the video as `Film.en.srt`. For a video from a link they go to your Downloads folder.
@@ -104,7 +106,7 @@ With a small extension the app improves videos on websites too: on YouTube, in t
 
 Setting it up takes about a minute, once. "Set Up…" next to "Videos in Chrome" on the app's first page has buttons for the first two steps:
 
-1. Have the folder "Chrome extension" ready ("Show in Finder").
+1. Have the folder "Chrome extension" ready ("Show in Finder", or "Show in Folder").
 2. Open `chrome://extensions` in Chrome.
 3. Switch on "Developer mode" at the top right, and leave it on. Chrome asks for this with every extension that does not come from its store.
 4. Drag the folder onto that page.
@@ -138,12 +140,13 @@ To remove the extension: `chrome://extensions` › Beryl › Remove, and turn th
 - **A video from a link starts after a few seconds**, not at once: the website is asked first, which takes three to five seconds, and the first time ten more, for the program that does it.
 - **HDR** videos are shown with ordinary colours in the player. Converted to HEVC or ProRes they stay HDR.
 - **Interlaced** video (old camcorders, some DVDs and TV recordings) is not deinterlaced: moving edges can show fine lines.
-- The first start takes about six seconds, because macOS prepares the models for the chip. After that it is about one second. Switching on super-resolution or 60 fps for the very first time can take a few seconds too.
-- Needs macOS 15 or later and Apple silicon. It was made and tested on one computer, a MacBook Pro with M2 Pro and 16 GB.
+- The first start takes longer, on a Mac about six seconds, because the models are prepared for the chip. After that it is about one second there. Switching on super-resolution or 60 fps for the very first time can take a few seconds too.
+- **On a Mac** it needs macOS 15 or later and Apple silicon. It was made and tested on one computer, a MacBook Pro with M2 Pro and 16 GB.
+- **On Windows and Linux** it needs Windows 10 or a Linux from 2022, or newer. Restoring, super-resolution and 60 fps need a graphics chip with a Vulkan driver, and to do it while you watch, a fast one; converting works at any speed. These versions are new and were not yet tried with a real graphics chip: [what is known](docs/windows-and-linux.md).
 
-## Speed on that computer
+## Speed on the Mac
 
-1080p video with a pixelated area in every single picture, which is the hardest case. Restoring alone:
+Measured on the MacBook Pro with M2 Pro. 1080p video with a pixelated area in every single picture, which is the hardest case. Restoring alone:
 
 | Video | Restoring runs at |
 |---|---|
@@ -170,6 +173,8 @@ Making subtitles: 3 minutes 20 seconds of a film in Japanese were written down a
 
 ## From the source
 
+On a Mac:
+
 ```sh
 scripts/run.sh video.mp4         # run the app from this folder
 scripts/package.sh --install     # make the app in dist/ and copy it to Applications
@@ -178,7 +183,7 @@ scripts/test.sh some-video.mp4   # make neutral test clips from any video and ru
 
 - [How it works](docs/how-it-works.md): the parts, the measurements, and what was tried and dropped
 - [Building](docs/building.md): what is needed, the tests, the models
-- [Porting](docs/porting.md): what a Windows or Linux version needs
+- [Windows and Linux](docs/windows-and-linux.md): what is different there, and what has been tried
 - [Making a version](docs/releasing.md): how the apps are built, tried, signed and published
 
 The engine also works by itself: `engine/dist/lada-engine convert in.mp4 out.mp4 --upscale 1 --smooth 1`.

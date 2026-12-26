@@ -4,7 +4,7 @@ Beryl is free software under the [GNU Affero General Public License 3.0](LICENSE
 
 | Part | What it is used for | Licence |
 |---|---|---|
-| [Lada](https://github.com/ladaapp/lada) | The mosaic detection models (v4 fast and accurate) and the restoration model (generic v1.2), converted to run on Apple silicon; the approach as a whole | AGPL-3.0 |
+| [Lada](https://github.com/ladaapp/lada) | The mosaic detection models (v4 fast and accurate) and the restoration model (generic v1.2), converted; the approach as a whole | AGPL-3.0 |
 | [BasicVSR++](https://ckkelvinchan.github.io/projects/BasicVSR++), through [MMagic](https://github.com/open-mmlab/mmagic) | The design of the restoration network | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) | The design of the detection network | AGPL-3.0 |
 | [QuickSRNet](https://arxiv.org/abs/2303.04336), from Qualcomm's [AIMET Model Zoo](https://github.com/quic/aimet-model-zoo) | Super-resolution: the small and medium networks, converted | [BSD 3-Clause](licenses/QuickSRNet.txt) |
@@ -14,6 +14,17 @@ Beryl is free software under the [GNU Affero General Public License 3.0](LICENSE
 | [libass](https://github.com/libass/libass) with FreeType, FriBidi, HarfBuzz and Brotli, as built in [JASSUB](https://github.com/ThaUnknown/jassub) 2.5.39 | Drawing styled subtitles | [ISC, MIT, FreeType License, LGPL 2.1](licenses/JASSUB.txt) |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.9.6 and [llama.cpp](https://github.com/ggml-org/llama.cpp) 1.2.0 | Running the three models below | [MIT](licenses/ggml.txt) |
 | [Electron](https://www.electronjs.org) 45.8.2, with Chromium and Node.js | The window and the player | MIT and others, listed inside the app |
+
+The versions for Windows and Linux also have:
+
+| Part | What it is used for | Licence |
+|---|---|---|
+| [ncnn](https://github.com/Tencent/ncnn) 20261020 | Running the networks on graphics chips with Vulkan | [BSD 3-Clause and others](licenses/ncnn.txt) |
+| [glslang](https://github.com/KhronosGroup/glslang) | Preparing programs for these chips; a part of ncnn and of llama.cpp | [BSD 3-Clause and others](licenses/glslang.txt) |
+| [shaderc](https://github.com/google/shaderc) with [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools) | The same, a part of llama.cpp | [Apache-2.0](licenses/Apache-2.0.txt) |
+| [x264](https://www.videolan.org/developers/x264.html) and [x265](https://www.x265.org) 4.2 | Writing H.264 and HEVC where the graphics chip does not | [GPL-2.0 or later](licenses/GPL-2.0.txt) |
+| [zlib](https://zlib.net), [bzip2](https://sourceware.org/bzip2), and the descriptions of the encoders by [NVIDIA](https://github.com/FFmpeg/nv-codec-headers) and [AMD](https://github.com/GPUOpen-LibrariesAndSDKs/AMF) | Parts of FFmpeg | [zlib, bzip2, MIT](licenses/small-parts.txt) |
+| [LLVM](https://llvm.org)'s C++ library and [MinGW-w64](https://www.mingw-w64.org), only on Windows | What programs in C++ need to run | [Apache-2.0 with exceptions](licenses/LLVM.txt), [ZPL, MIT and others](licenses/MinGW-w64.txt) |
 
 This program is not in the app either. It is downloaded from where its makers publish it, when a link is first opened, and brought up to date from there. Beryl starts it as a program of its own:
 
@@ -31,4 +42,4 @@ Nor are these models in the app. It downloads them when subtitles are first made
 
 The extension for Chrome is part of this app and has no parts from others.
 
-The app contains its own source code (`Contents/Resources/licenses/source.tar.gz`). The exact versions of FFmpeg, dav1d, whisper.cpp and llama.cpp, where they come from and how they are built are in `engine/deps.sh`; `scripts/jassub.sh` says the same for JASSUB.
+The app contains its own source code (`source.tar.gz` in the folder `licenses`, which lies in `Contents/Resources` on a Mac and in `resources` elsewhere). The exact versions of all these parts, where they come from and how they are built are in `engine/deps.sh`; `scripts/jassub.sh` says the same for JASSUB.

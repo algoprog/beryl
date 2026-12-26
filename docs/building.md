@@ -1,13 +1,13 @@
 # Building Beryl
 
-## What is needed
+## On a Mac
+
+What is needed:
 
 - A Mac with Apple silicon and macOS 15 or later
 - Xcode with its command line tools and the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`)
 - `python3` (comes with the command line tools)
 - For packing the app: Node 24 or later. If there is none, `package.sh` fetches one for itself
-
-## Commands
 
 ```sh
 scripts/run.sh [VIDEO...]        # builds what is missing and starts the app from this folder
@@ -16,13 +16,58 @@ scripts/package.sh               # Beryl.app in dist/
 scripts/package.sh --install     # the same, and a copy in /Applications
 ```
 
-The first build fetches what it needs and checks each part against a fixed SHA-256 sum: FFmpeg 9.1, dav1d 1.5.5, whisper.cpp 1.9.6 and llama.cpp 1.2.0 as source code (compiled into `engine/deps`, about 5 minutes), the converted models (into `engine/resources`, 75 MB) and Electron 45.8.2 (into `build/`, about 110 MB). Packing adds electron-builder (into `app/node_modules`). Later builds need no internet connection. `engine/deps`, `engine/resources`, `engine/build*`, `engine/dist*`, `app/node_modules`, `build/` and `dist/` can be deleted at any time; they are made again when needed.
+Quit the installed app before `--install`.
 
-Quit the installed app before `--install`. Settings and history live in `~/Library/Application Support/Beryl` and survive an update. Until version 1.1 the app was called Lada Player: at its first start under the new name it moves `lada-player.json` out of the old folder. A `Chrome extension` folder that is there already stays there, because Chrome loads it from that place, and keeps getting the updates. The engine is still called `lada-engine`.
+## On Linux
+
+Ubuntu 22.04 or newer, or another Linux of that age. Node 24 or later, and:
+
+```sh
+sudo apt install g++ make nasm unzip python3-venv zlib1g-dev libbz2-dev libvulkan-dev
+engine/build.sh                                   # the engine and its two small programs
+cd app && npm ci && npx install-electron
+npm start                                         # run the app from this folder
+npm run dist                                      # an AppImage and a .deb in dist/
+```
+
+What is built there runs on every Linux that is as old or newer.
+
+## On Windows
+
+Windows 10 or newer on an Intel or AMD processor. [MSYS2](https://www.msys2.org), Node 24 or later, and in the CLANG64 shell of MSYS2:
+
+```sh
+pacman -S make diffutils unzip python mingw-w64-clang-x86_64-{clang,lld,llvm-tools,cmake,ninja,meson,nasm,pkgconf,zlib,bzip2,vulkan-loader}
+engine/build.sh
+```
+
+Then in any shell:
+
+```sh
+cd app
+npm ci
+npx install-electron
+npm start                                         # run the app from this folder
+npm run dist                                      # an installer in dist/
+```
+
+## What is fetched
+
+The first build fetches what it needs and checks each part against a fixed SHA-256 sum: FFmpeg 9.1, dav1d 1.5.5, whisper.cpp 1.9.6 and llama.cpp 1.2.0 as source code (compiled into `engine/deps`, about 5 minutes on a Mac), the converted models (into `engine/resources`, 75 MB) and Electron 45.8.2 (into `build/`, about 110 MB). For Windows and Linux also ncnn, x264, x265 and a compiler for programs that run on graphics chips; there it takes about half an hour. Packing adds electron-builder (into `app/node_modules`). Later builds need no internet connection. `engine/deps`, `engine/resources`, `engine/build*`, `engine/dist*`, `app/node_modules`, `build/` and `dist/` can be deleted at any time; they are made again when needed.
+
+The settings, the history and all that the app fetches later live in one folder and survive an update:
+
+| | |
+|---|---|
+| Mac | `~/Library/Application Support/Beryl` |
+| Windows | `%APPDATA%\Beryl` |
+| Linux | `~/.config/Beryl` |
+
+Until version 1.1 the app was called Lada Player: at its first start under the new name it moves `lada-player.json` out of the old folder. A `Chrome extension` folder that is there already stays there, because Chrome loads it from that place, and keeps getting the updates. The engine is still called `lada-engine`.
 
 libass, which draws styled subtitles, is in the source already (`app/ui/jassub`), as WebAssembly made by the JASSUB project. `scripts/jassub.sh` puts it there again, or a newer one.
 
-yt-dlp, which finds and downloads videos on websites, is not in this folder nor in the app. The app fetches it when a link is first opened, into `~/Library/Application Support/Beryl/yt-dlp`, checks the signature of its makers with the key in `app/main/program.js`, and looks for a newer one once a day, or when a website does not work. The folder can be deleted at any time.
+yt-dlp, which finds and downloads videos on websites, is not in this folder nor in the app. The app fetches it when a link is first opened, into `yt-dlp` in the folder with the settings, checks the signature of its makers with the key in `app/main/program.js`, and looks for a newer one once a day, or when a website does not work. The folder can be deleted at any time.
 
 The extension for Chrome needs no building. The app carries `extension/` along and copies it, with `app/ui/stream.js`, to `Chrome extension` in the folder with the settings: when someone presses "Show in Finder", and from then on at each start. **After a change to the extension, raise `version` in `extension/manifest.json`.** That is how Chrome's copy notices that it has to load itself again. `key` in that file fixes the extension's id, which the app checks (`EXTENSION` in `link.js`); change neither, or both.
 
@@ -36,9 +81,12 @@ The extension for Chrome needs no building. The app carries `extension/` along a
 | `LADA_ENGINE=folder` | Use the engine in that folder (only when run from the source, never in the packaged app) |
 | `BERYL_MODELS=folder` | Where the models for making subtitles are, or are downloaded to |
 | `BERYL_PROGRAM=folder` | The same for yt-dlp. Tests take one that is there already, instead of 55 MB for each |
+| `BERYL_GPU=n`, `BERYL_VULKAN=file` | Which graphics chip and which driver to use, on Windows and Linux |
 | `LADA_TRACE=1`, `LADA_VT_FAIL=n` | Test build of the engine only: a time line of its work; let VideoToolbox fail at packet n |
 
 ## Tests
+
+Two of them run everywhere, in a minute or two: `node tests/packed.mjs` tries a packed app (see [Making a version](releasing.md)), `node tests/locked.mjs` the engine for videos from web pages. The others were written for a Mac:
 
 ```sh
 pip install av opencv-python-headless numpy
@@ -86,11 +134,17 @@ Super-resolution and 60 fps use three more:
 v/bin/python engine/models/convert_enhancer.py quicksrnet_small_2x_checkpoint_float32.pth.tar quicksrnet_medium_2x_checkpoint_float32.pth.tar flownet_v4.25.lite.pkl engine/resources/models
 ```
 
-This one checks the sums and reads nothing but the numbers from the files, so it needs no torch, and nothing in them can run. Convert on the kind of Mac the app will run on, and compare: the Neural Engine can get a network wrong that is right on the processor (see "Easy to get wrong" in [How it works](how-it-works.md)).
+The ones for Windows and Linux are made from the same six files. They take the place of the Mac's in this folder; both have the name of their kind and a number in its file `version` (`core-ml-1`, `vulkan-1`):
+
+```sh
+v/bin/python engine/models/convert_vulkan.py FOLDER-WITH-THE-SIX-FILES engine/resources/models
+```
+
+`convert_enhancer.py` checks the sums and reads nothing but the numbers from the files, so it needs no torch, and nothing in them can run. Convert on the kind of Mac the app will run on, and compare: the Neural Engine can get a network wrong that is right on the processor (see "Easy to get wrong" in [How it works](how-it-works.md)).
 
 ### The models that make subtitles
 
-They are not in this folder, nor in the app: 1.9 GB that many people never need. The app downloads them when subtitles are first made, into `~/Library/Application Support/Beryl/models`, and checks their sums (`app/main/models.js`). They can be deleted there at any time.
+They are not in this folder, nor in the app: 1.9 GB that many people never need. The app downloads them when subtitles are first made, into `models` in the folder with the settings, and checks their sums (`app/main/models.js`). They can be deleted there at any time.
 
 | File | SHA-256 |
 |---|---|
@@ -102,6 +156,6 @@ They come from [huggingface.co/algoprog/subtitle-models](https://huggingface.co/
 
 ## Giving the app to other people
 
-The app that `package.sh` makes is signed for this Mac only; on another one macOS refuses to open it. The ones for other people are made, signed and tried on GitHub's computers: see [Making a version](releasing.md).
+The Mac app that `package.sh` makes is signed for this Mac only; on another one macOS refuses to open it. The apps for other people are made, signed and tried on GitHub's computers: see [Making a version](releasing.md).
 
-The licence (AGPL 3.0) asks you to pass on the source code with the app. It is inside already: `Contents/Resources/licenses/source.tar.gz`, next to the licences of all parts. If you change the app, the archive contains your changes, because it is made fresh each time.
+The licence (AGPL 3.0) asks you to pass on the source code with the app. It is inside already: `licenses/source.tar.gz` (in `Contents/Resources` on a Mac, in `resources` elsewhere), next to the licences of all parts. If you change the app, the archive contains your changes, because it is made fresh each time.

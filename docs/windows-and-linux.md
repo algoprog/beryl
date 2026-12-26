@@ -1,0 +1,71 @@
+# Beryl on Windows and Linux
+
+The app, the extension, the protocol and most of the engine are the same on every system. This page is about what is not, and about what has been tried and what has not.
+
+## What is different
+
+| | On a Mac | On Windows and Linux |
+|---|---|---|
+| The networks | Core ML on the Neural Engine, Metal on the graphics chip | [ncnn](https://github.com/Tencent/ncnn) on any graphics chip with Vulkan |
+| Reading video | VideoToolbox, else FFmpeg | FFmpeg, on the processor |
+| Writing video | VideoToolbox | The graphics chip (NVENC, AMF, or Windows' own Media Foundation), else x264 and x265 on the processor |
+| Pictures on their way | Stay on the graphics chip | Lie in the computer's memory; the chip is sent what it has to see |
+| Subtitles from what is said | Metal | Vulkan, else the processor |
+| The JavaScript of YouTube | `beryl-script` | The app itself, which can run as Node |
+| The lock around the engine for Chrome | Seatbelt | Landlock and seccomp on Linux, an AppContainer on Windows |
+| Text in old encodings, the language of a text, installed fonts | macOS | iconv or Windows; a short list of common words for each language; Fontconfig or Windows' list of fonts |
+
+The second column is `engine/src/apple`, the third `engine/src/vulkan` and the parts of `engine/src/system.cpp` for each system. Both backends fill in the same class, `Backend` in `engine/src/backend.h`.
+
+## What it needs
+
+- Windows 10 (version 1903) or newer, or a Linux from 2022 or newer (glibc 2.35), on a processor from the last fifteen years (x86-64-v2). On Linux also ARM with 64 bits.
+- A graphics chip with a Vulkan driver, for restoring, super-resolution and 60 fps. Without one the app says so, and everything else works: playing, subtitles, links, downloads, converting to another format.
+- "Videos in Chrome" on Linux needs version 5.13 or newer of the kernel with Landlock switched on, which most systems have. Where the engine can not be locked in, it does not start for the browser at all.
+
+## The networks
+
+`engine/models/convert_vulkan.py` writes them for ncnn, from the same files as the Mac's. They are the same networks, cut in the same places. Four steps ncnn does not have are small programs for the chip (`kernels.h`): shifting a picture by a motion, the deformable sampling, the matching of two pictures, and the attention in the detector.
+
+- **Half precision.** Where the chip can calculate with 16 bits, it does. That is about twice as fast.
+- **Everything in order.** A window is recorded ahead and sent in parts of a few pictures, so that the screen stays alive. What one window hands to the next must have been calculated before it is read: each side waits for that (`Recorder::go`), because Vulkan does not do it by itself.
+- **A test at every start.** Drivers can calculate wrongly. So the first thing the engine does is a picture it can work out: waves, with a coarse square in them. The detector has to find the square where it is, and the restoration has to bring back the waves (`right()` in `backend.cpp`; super-resolution and 60 fps have theirs in `enhancer.cpp`). If that fails, it is tried again with 32 bits, and if that fails too, the app says that the driver has to be renewed.
+
+## Encoders
+
+A driver can promise an encoder that then fails, or swaps colours. So each one in a graphics chip has to pass a test first: six small pictures go through it and back through FFmpeg's decoder (`proven()` in `backend.cpp`). The first one that passes is used, else x264 or x265.
+
+Chromium plays HEVC on Windows and Linux only with a chip that can. The page tells the engine whether it does, and otherwise gets finished video as H.264.
+
+## The lock
+
+`engine/src/vulkan/lock.cpp`. The engine that reads video from web pages gives up, before it reads any: the network, the person's files, and starting programs.
+
+- **Linux:** Landlock leaves it the system's libraries and the graphics chip, seccomp takes away the calls that lead around that. It then tries to open `/` and a socket, and stops if one of them works.
+- **Windows** can not lock a program that is running. So the engine starts itself a second time inside an AppContainer that has no permissions, in a job that allows no further process. The first one only waits for it.
+
+`tests/locked.mjs` looks whether it holds.
+
+## What was tried, and what was not
+
+- **The pictures are the same.** The networks were compared with the original ones in PyTorch, and whole films with the Mac's engine: on average 50 to 55 dB apart, which nobody can see.
+- **Every app is tried on GitHub's computers** with Windows and Linux, as it was packed and as it is installed. These have no graphics chip, so the networks run in a program that does the work of one, for a few pictures.
+- **No real graphics chip on Windows or Linux has been tried yet**, only Apple's, through MoltenVK. So nothing is known about speed. On an M2 Pro this backend restores about 20 pictures a second, a sixth of what the Mac's own does. Watching needs 30. A graphics card for games should be well above that, a small chip inside a processor will not be. Converting works at any speed.
+- The same holds for encoders in graphics chips, for subtitles through Vulkan, and for the lock together with real drivers.
+
+`lada-engine bench VIDEO` says how fast watching would run, and `LADA_LOG=1` shows what the engine says, with the results of its tests.
+
+## Settings for trying things
+
+| Variable | Effect |
+|---|---|
+| `BERYL_GPU=n` | Use graphics chip number n, also one that is only a program |
+| `BERYL_VULKAN=file` | Use this driver instead of the system's |
+
+## Ideas for more speed
+
+1. Leave decoded pictures on the graphics chip (NVDEC, D3D11VA, VAAPI), as on the Mac.
+2. Cooperative matrices, which newer chips have for this kind of work. ncnn uses them for some layers already.
+3. A runtime by the maker of the chip (TensorRT, DirectML) for the convolutions, and the deformable step beside it. The networks would have to be exported again; the cuts in `convert_vulkan.py` show where.
+
+**Please keep the rule** that mosaics over heads and faces are left alone (`Tracker::push`). It sits in the shared code, so every backend gets it for free.
