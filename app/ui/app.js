@@ -9,13 +9,15 @@ import { Player } from './player.js';
 import { Queue } from './queue.js';
 import { isSubtitle, Subtitles } from './subtitles.js';
 
-const player = new Player($('#video'), $('#beside'), $('#canvas')), body = document.body; let settings = {}, recent = [], version = '', toastTimer = 0, browser = false /* the extension for Chrome has answered */;
+const player = begin(), body = document.body; let settings = {}, recent = [], version = '', toastTimer = 0, browser = false /* the extension for Chrome has answered */;
 addEventListener('message', (e) => { if (e.source === window && e.data === 'lada-port') player.port = e.ports[0]; });
 const save = (s) => { Object.assign(settings, s); lada.setSettings(s); }, subs = player.subtitles = new Subtitles(player, $('#subs'), { save, say: toast, chosen: () => stamp(), offer: () => makeSubtitles() });
 const controls = new Controls(player, subs, { leave, save, say: (text) => toast(text), convert: () => { const f = player.file; if (!f?.info) return; if (f.web) { openLink('', { found: f.web, quality: f.web.quality }); return; } player.pause(); convert([{ path: f.path, duration: player.duration }], { at: player.time, parts: player.wants }); } });
 const queue = new Queue({ play: (path) => { queue.toggle(false); play(path); }, add: pickToConvert, opened: () => panel.close() }), forSubtitles = subtitlesTab(subs, { button: $('#subsButton'), add: pickSubtitles, kept: () => settings.history }), panel = new Panel($('#panel'), [forSubtitles], { opened: () => queue.toggle(false) });
 body.dataset.platform = lada.platform; setIcon($('#queueButton'), 'queue'); setIcon($('#settingsButton'), 'settings');
 
+/** The player, or what is wrong when the browser part of the app can not draw at all. */
+function begin() { try { return new Player($('#video'), $('#beside'), $('#canvas')); } catch (e) { $('#home').replaceChildren(Object.assign($('#engineNote'), { hidden: false, textContent: 'The graphics driver of this computer doesn’t let Beryl show videos. Installing its newest version usually helps.' })); throw e; } }
 function toast(text, action, run) { const t = $('#toast'); clearTimeout(toastTimer); t.replaceChildren(text, ...(action ? [h('button', { onclick: () => { t.hidden = true; run(); } }, action)] : [])); t.hidden = false; toastTimer = setTimeout(() => { t.hidden = true; }, 5200); }
 
 // ---- watching ----

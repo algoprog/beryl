@@ -20,6 +20,7 @@ if (process.env.LADA_PROFILE) app.setPath('userData', process.env.LADA_PROFILE);
 if (!process.env.LADA_PROFILE && !app.requestSingleInstanceLock()) app.exit();
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 app.commandLine.appendSwitch('mse-video-buffer-size-limit-mb', '400'); // finished video has up to 7 MB a second
+if (process.platform === 'linux') app.commandLine.appendSwitch('enable-unsafe-swiftshader'); // where Chromium does not trust the graphics driver it draws with the processor, as it does by itself on Windows: without this it draws no video at all. Only this app's own pages are drawn
 app.userAgentFallback = app.userAgentFallback.replace(/ (?!AppleWebKit|Chrome|Safari)[\w.-]+\/[\d.]+/g, ''); // to websites it is a browser like others
 nativeTheme.themeSource = 'dark'; if (process.platform === 'win32') app.setAppUserModelId('com.hydor.beryl'); /* as its shortcut has it: for notifications */ app.setAboutPanelOptions({ applicationName: app.name, copyright: 'AGPL-3.0. Built on the open models of the Lada project (github.com/ladaapp/lada). Not made or endorsed by its authors.' });
 

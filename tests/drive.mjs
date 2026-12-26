@@ -24,7 +24,7 @@ export async function launch({ what = process.env.APP, args = [], visible = fals
     async shot(file, clip) { const r = await send('Page.captureScreenshot', { format: file.endsWith('jpg') ? 'jpeg' : 'png', ...(file.endsWith('jpg') ? { quality: 88 } : {}), ...(clip ? { clip: { ...clip, scale: 1 } } : {}) }); writeFileSync(file, Buffer.from(r.data, 'base64')); },
     async close() { ws.close(); const gone = new Promise((r) => p.once('exit', r)); p.kill('SIGTERM'); const late = setTimeout(() => p.kill('SIGKILL'), 4000); await gone; clearTimeout(late); end(); },
   };
-  await app.until(() => document.body.dataset.ready === '1'); return app;
+  await app.until(() => document.body.dataset.ready === '1', +process.env.PATIENCE || 60000).catch((e) => { throw new Error(`the window does not come up: ${e.message}\n${[...errors, log].join('\n')}`); }); return app;
 }
 
 /** For the page: `seen` lists every picture drawn, with the number painted into it (12 squares along its top edge, whichever way it is turned) and the times of the patches used. */

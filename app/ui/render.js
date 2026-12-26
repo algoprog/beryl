@@ -37,9 +37,9 @@ export class Renderer {
   #setup() {
     const gl = this.gl; this.pool = []; this.list = []; const program = (fs) => {
       const p = gl.createProgram(); for (const [type, src] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); }
-      gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); const at = (n) => gl.getUniformLocation(p, n); return { p, area: at('area'), turn: at('turn'), tex: at('tex'), mask: at('mask'), split: at('split') };
+      gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p)); const at = (n) => gl.getUniformLocation(p, n); return { p, area: at('area'), turn: at('turn'), tex: at('tex'), mask: at('mask'), split: at('split') };
     };
-    this.picture = program(PICTURE); this.patch = program(PATCH); gl.bindVertexArray(gl.createVertexArray()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE); this.video = this.#texture(); this.other = this.#texture(); this.ready = true; this.filled = this.compared = false;
+    this.picture = program(PICTURE); this.patch = program(PATCH); gl.bindVertexArray(gl.createVertexArray()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE); this.video = this.#texture(); this.other = this.#texture(); this.filled = this.compared = false; this.ready = !gl.isContextLost(); // lost again already: it comes back once more
   }
   #texture() { const gl = this.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; }
 
