@@ -215,7 +215,9 @@ jobs:
           if (Test-Path $env:APP) { Write-Error 'The uninstaller left the app'; exit 1 }
           for ($i = 0; $i -lt 20 -and (Knows); $i++) { Start-Sleep -Seconds 1 }
           if ((Test-Path 'HKCU:\Software\Classes\beryl') -or (Get-ItemProperty 'HKCU:\Software\Classes\.mkv\OpenWithProgids' -ErrorAction SilentlyContinue).'Beryl.Video') { Write-Error 'The uninstaller left entries of Beryl'; exit 1 }
+      # also when a test has failed, to look into it
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
           name: ${{ matrix.name }}
           path: |
