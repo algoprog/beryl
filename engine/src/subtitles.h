@@ -32,8 +32,9 @@ std::string plainText(const std::string& line);
 /// The contents of a file inside a video, such as a font.
 bool attachment(const std::string& path, int index, std::vector<uint8_t>& out);
 
-/// Puts the streams of several files into one, unchanged. `title`: what the file says it is.
-struct JoinOptions { std::vector<std::string> inputs; std::string output, title; };
-bool join(const JoinOptions& o, const std::function<void(double done)>& progress, const std::atomic<bool>& stop, std::string& err);
+/// Puts the streams of several files into one, unchanged. `title`: what the file says it is. `sound`: only the best sound of the first
+/// one, as .mp3 if it is that already and as .m4a otherwise; that ending is added to `output`.
+struct JoinOptions { std::vector<std::string> inputs; std::string output, title; bool sound = false; };
+bool join(JoinOptions& o, const std::function<void(double done)>& progress, const std::atomic<bool>& stop, std::string& err);
 
 }  // namespace lp

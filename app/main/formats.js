@@ -12,6 +12,7 @@ export function codecOf(name) {
 export function stepOf(width, height) { const long = width && height ? Math.max(width, height) : 0, short = width && height ? Math.min(width, height) : height || 0; if (!short) return 0; return (WIDE.find(([s, w]) => short <= s * 1.08 && long <= w * 1.08) || WIDE.at(-1))[0]; }
 const usable = (f) => f.url && !f.has_drm && f.ext !== 'mhtml' && /^(https?|m3u8(_native)?|http_dash_segments)$/.test(f.protocol || 'https') && !/storyboard/.test(f.format_note || '');
 const plain = (f) => /^https?$/.test(f.protocol || 'https') && !f.fragments, bytes = (f, length) => f ? f.filesize || f.filesize_approx || (f.tbr && length ? Math.round(f.tbr * 125 * length) : 0) : 0;
+const isSound = (f) => f.vcodec === 'none' || /^(m4a|mp3|aac|opus|ogg|oga|weba|wav|flac)$/.test(f.ext || ''), bestSound = (sounds, near) => best(sounds, (x) => x.language_preference ?? -1, (x) => /drc/i.test(`${x.format_id} ${x.format_note || ''}`) ? 0 : 1, (x) => (x.audio_channels || 2) <= 2 ? 1 : 0, (x) => ({ aac: 3, unknown: 2, mp3: 2, opus: 1 })[codecOf(x.acodec)] ?? 0, (x) => !near || plain(x) === plain(near) ? 1 : 0);
 const best = (list, ...by) => list.reduce((a, b) => { for (const f of by) { const x = f(a), y = f(b); if (x !== y) return y > x ? b : a; } return b; }); // the later one where all is equal: yt-dlp puts the better ones last
 
 /**
@@ -19,15 +20,23 @@ const best = (list, ...by) => list.reduce((a, b) => { for (const f of by) { cons
  * is null where it is in the same file, or where there is none.
  */
 export function qualities(info) {
-  const all = (info.formats || (info.url ? [info] : [])).filter(usable), length = info.duration || 0, pictures = all.filter((f) => f.vcodec !== 'none' && !/^(m4a|mp3|aac|opus|ogg|oga|weba|wav|flac)$/.test(f.ext || '')), sounds = all.filter((f) => f.vcodec === 'none' && f.acodec !== 'none'), sizes = new Map();
+  const all = (info.formats || (info.url ? [info] : [])).filter(usable), length = info.duration || 0, pictures = all.filter((f) => !isSound(f)), sounds = all.filter((f) => f.vcodec === 'none' && f.acodec !== 'none'), sizes = new Map();
   for (const f of pictures) { const s = stepOf(f.width, f.height), k = s || `? ${f.format_note || f.format || f.format_id}`; sizes.set(k, [...(sizes.get(k) || []), f]); }
   const out = [...sizes.values()].map((l) => {
     const f = best(l, (x) => x.dynamic_range && x.dynamic_range !== 'SDR' ? 0 : 1, (x) => (x.language_preference ?? -1) >= 0 ? 1 : 0, (x) => (x.fps || 30) > 40 ? 1 : 0, (x) => CODECS[codecOf(x.vcodec)] ?? 0, (x) => plain(x) ? 1 : 0, (x) => x.acodec !== 'none' ? 1 : 0);
-    const sound = f.acodec === 'none' && sounds.length ? best(sounds, (x) => x.language_preference ?? -1, (x) => /drc/i.test(`${x.format_id} ${x.format_note || ''}`) ? 0 : 1, (x) => (x.audio_channels || 2) <= 2 ? 1 : 0, (x) => ({ aac: 3, unknown: 2, mp3: 2, opus: 1 })[codecOf(x.acodec)] ?? 0, (x) => plain(x) === plain(f) ? 1 : 0) : null;
+    const sound = f.acodec === 'none' && sounds.length ? bestSound(sounds, f) : null;
     const step = stepOf(f.width, f.height), fast = (f.fps || 0) > 40, hdr = f.dynamic_range && f.dynamic_range !== 'SDR', size = bytes(f, length) + (sound ? bytes(sound, length) : 0);
     return { id: [f, sound].filter(Boolean).map((x) => x.format_id).join('+'), label: step ? `${step}p${fast ? Math.round(f.fps) : ''}${hdr ? ' HDR' : ''}` : '', step, width: f.width || 0, height: f.height || 0, fps: f.fps || 0, bytes: size, picture: f, sound };
   }).sort((a, b) => b.step - a.step || b.bytes - a.bytes);
   const good = out.filter((q) => q.step >= 240 || !q.step); return good.length > 2 ? good : out;
+}
+/**
+ * Only the sound: { id: "sound", label, step: 0, bytes, sound, only: true }, or null when nothing says that there is any. Where a website
+ * has none by itself, it is taken out of a small video; `bytes` is 0 then, because nobody knows what will be left of that.
+ */
+export function soundOf(info) {
+  const all = (info.formats || (info.url ? [info] : [])).filter(usable).filter((f) => f.acodec !== 'none'), sounds = all.filter(isSound), low = all.filter((f) => stepOf(f.width, f.height) <= 480); if (!all.length) return null;
+  const f = sounds.length ? bestSound(sounds) : low.length ? best(low, (x) => x.height || 0) : best(all, (x) => -(x.height || 0)); return { id: 'sound', label: 'Sound', step: 0, bytes: sounds.length ? bytes(f, info.duration || 0) : 0, sound: f, only: true };
 }
 /** What a downloaded video is put into. */
 export const containerOf = (q) => FITS_MP4.test(codecOf(q.picture.vcodec)) && FITS_MP4.test(codecOf(q.picture.acodec)) && (!q.sound || FITS_MP4.test(codecOf(q.sound.acodec))) ? 'mp4' : 'mkv';

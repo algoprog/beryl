@@ -36,7 +36,7 @@ export default {
     },
   },
   dmg: { title: 'Beryl', contents: [{ x: 150, y: 200 }, { x: 390, y: 200, type: 'link', path: '/Applications' }], window: { width: 540, height: 380 } },
-  win: { target: ['nsis'], icon: 'assets/icon.ico' },
+  win: { target: ['nsis'], icon: 'assets/icon.ico', extraResources: [{ from: 'assets/icon.ico', to: 'icon.ico' }] /* for the icon next to the clock */ },
   // it is installed for one user, so it needs no program that asks for the administrator. What Windows is told about it: assets/installer.nsh
   nsis: { oneClick: true, perMachine: false, deleteAppDataOnUninstall: false, packElevateHelper: false },
   // the older AppImage needs a library that new systems no longer have, and always runs without Chromium's sandbox; this one leaves the

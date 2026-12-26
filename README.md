@@ -1,6 +1,6 @@
 # Beryl
 
-A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it.
+A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links, one or a whole list. It finds the next episode, and knows chapters. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it.
 
 This is an unofficial app, not made or endorsed by the authors of Lada. Until version 1.1 it was called Lada Player.
 
@@ -26,6 +26,8 @@ There is no version to download yet. The first one will be on the [releases page
 
 **Compare:** press `C` and drag the divider: the original on the left, the improved picture on the right. `O` shows only the original.
 
+**What comes next:** the button next to Play goes to the next video. For an episode of a series or a part of a course that is the next one in the same folder. When a video ends, the next one is offered; nothing starts by itself. See [below](#playlist-chapters-and-speed).
+
 **Subtitles:** the button with "cc" opens the panel for them. A video that has none can get some: "Make Subtitles…" writes down what is said and translates it. See [below](#subtitles).
 
 **Convert:** use the convert button at the bottom right of a video, or drop several videos at once. Choose there which of the three it gets. The original is never changed; the copy is called "… (restored)". Sound tracks, subtitles, chapters and titles come along. Super-resolution makes the copy twice as wide and high, at most 4K.
@@ -44,28 +46,48 @@ There is no version to download yet. The first one will be on the [releases page
 | `Space` | Play or pause | `C` | Compare with the original |
 | `←` `→` | 5 seconds back or forward | `O` | Show the original |
 | `J` `L` | 10 seconds back or forward | `R` `S` `H` | Restoring, super-resolution, 60 fps |
-| `,` `.` | One picture back or forward | `F` | Full screen |
-| `0` to `9` | Jump to 0% to 90% | `M` | Mute |
-| `⌘O` | Open a video | `↑` `↓` | Volume |
-| `⌘U` | Open a link | `Esc` | Leave full screen, or close the video |
-| `⌘J` | Downloads and conversions | `Z` `X` | Subtitles 0.1 s earlier or later |
-| `V` | Subtitles on or off | `⌘T` | Choose subtitles |
-| `?` | This list | | |
+| `0` to `9` | Jump to 0% to 90% | `F` | Full screen |
+| `,` `.` | One picture back or forward | `Esc` | Leave full screen, or close the video |
+| `<` `>` | Slower or faster | `V` | Subtitles on or off |
+| `A` `B` | Repeat from here, to here | `Z` `X` | Subtitles 0.1 s earlier or later |
+| `Page ↑` `Page ↓` | The chapter before or after | `⌘O` `⌘U` | Open a video, open a link |
+| `P` `N` | The video before or after | `⌘T` `⌘P` `⌘L` | The panel: subtitles, playback, playlist |
+| `↑` `↓` | Volume | `⌘J` | Downloads and conversions |
+| `M` | Mute | `?` | This list |
 
-On Windows and Linux it is `Ctrl` instead of `⌘`.
+On Windows and Linux it is `Ctrl` instead of `⌘`. On a Mac's keyboard without `Page ↑` and `Page ↓`, they are `fn` with `↑` and `↓`.
+
+## Playlist, chapters and speed
+
+Two buttons at the bottom right open the panel for these.
+
+**Playlist** shows what comes before and after this video.
+
+- **It makes itself** from the folder the video is in: the episodes of a series in their order, the parts of a course, the clips of one day. Other films in the same folder stay out.
+- **Put your own together** with "+", or drop videos and folders on the open list. Drag a row to move it. Such a list stays until you clear it, and the first page offers to go on with it.
+- **Shuffle** mixes the order. **Repeat** lets Next go from the last one to the first.
+- Nothing starts by itself. At the end of a video a card offers the next one, and the Next button lights up.
+
+**Playback** has the rest:
+
+- **Speed** from 0.25× to 4×; voices keep their pitch. It stays for the videos after this one, until you change it or quit. With super-resolution or 60 fps, more than 1× needs a computer that keeps up: else the picture has to wait now and then.
+- **Repeat** this video, or only a part of it: "From here" and "To here", or the keys `A` and `B`. The part is marked on the bar at the bottom. A click outside it lets you go on.
+- **Chapters,** if the video has some. They are marked on the bar too, with their names when the mouse is over it.
 
 ## Videos from links
 
 "Open Link…" (`⌘U`, on the first page and in the File menu) takes the address of a page with a video, or of a video itself. You can also paste an address or drop it on the window. After a few seconds you see what was found and in which qualities, with their sizes. Then:
 
 - **Play** shows it here, with everything a file has: the three switches, jumps, comparing, subtitles made from what is said. It is in the list of recent videos too and goes on where you were.
-- **Download** saves it in your Downloads folder, as the website has it: MP4, or MKV where the format asks for it. The list behind the button at the top right shows how far it is; there it can be stopped and go on later. Two are downloaded at a time.
+- **Download** saves it in your Downloads folder, as the website has it: MP4, or MKV where the format asks for it. **Only the sound** makes a sound file of it: M4A, or MP3 where the website has that. The list behind the button at the top right shows how far it is; there it can be stopped and go on later. Two are downloaded at a time.
 
 The same button is in the player, for a video you are watching from a link.
 
+**A whole list:** the address of a playlist, a channel or a page with several videos shows all of them (up to 500). Choose one, or take them all: **Play All** makes them your playlist, and **Download All** fetches them one after the other, up to the quality you choose, or only their sound. "Cancel waiting" in the list of downloads stops what has not begun.
+
 - **Websites:** YouTube and most others with videos. The work is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp), a free program that knows well over a thousand of them. Beryl downloads it the first time (55 MB) and brings it up to date by itself, because websites change often. Only what its makers have signed is used.
 - **Not possible:** copy-protected videos (Netflix, Disney+ and the like), and live streams until they are over.
-- **Videos that only show when you are signed in:** open their page in Chrome and use the download button there, see [below](#the-download-button).
+- **Videos that only show when you are signed in:** open their page in Chrome and use the button there, see [below](#the-button-on-videos).
 - **Who gets to know what:** the website, that somebody at your internet address watches the video, as with any browser. GitHub, once a day or when a website does not work, that somebody asks for the newest version of yt-dlp.
 
 Only download what you have the right to.
@@ -115,7 +137,7 @@ Setting it up takes about a minute, once. "Set Up…" next to "Videos in Chrome"
 
 From then on you turn it on and off with the switch in the app, or with the app's button in Chrome (behind the puzzle piece, where it can be pinned). That button also has the three switches for the picture and says what is happening in the page.
 
-- **The app has to be open.** Its window may be closed.
+- **The app has to be open.** Its window may be closed: on Windows a small icon next to the clock shows then that Beryl is still there, and has a menu to quit it. On Linux the window has to stay open.
 - **A video starts as it is**; the improved picture follows after about two seconds. If the computer can not keep up for a moment, you see the website's own picture.
 - **One video at a time:** the one that plays, with sound before a silent one, else the largest. Small ones (previews) are left alone.
 - **Pages that were open before** you switched it on may have to be loaded again. The button says so.
@@ -124,11 +146,17 @@ From then on you turn it on and off with the switch in the app, or with the app'
 - Chrome warns that the extension can read and change your data on all websites. It needs that to find a video on any page, and to use your sign-in for a download when you ask for it. Its scripts run in pages only while the app is open and the switch is on, and they talk to nobody but the app on this computer.
 - Edge, Brave and other browsers built like Chrome should work the same way. Only Chrome was tried.
 
-### The download button
+### The button on videos
 
-While the app is open and the switch is on, a round button appears at the top right of a video when the mouse is over it. It shows the qualities there are; a click on one downloads it into your Downloads folder. Beryl's window in Chrome's bar has the same under "Download Video…", also for videos where the button finds no place. The button on the videos can be switched off there.
+While the app is open and the switch is on, a round button appears at the top right of a video when the mouse is over it. It offers:
 
-- **Your sign-in** at a website is used only when you press the button on its page, only if the video can't be had without, and only for that website. Beryl forgets it after a quarter of an hour, or when it is closed. A download with it counts for the website as if you had watched the video yourself.
+- **To download it:** a click on one of the qualities, or on "Only the sound", saves it in your Downloads folder.
+- **To open it in Beryl:** it goes on there, in a window of its own, from where it was on the page, with the playlist, subtitles made from what is said, and everything else. The page's video is paused.
+
+Beryl's window in Chrome's bar has the same two, also for videos where the button finds no place. The button on the videos can be switched off there.
+
+- **Your sign-in** at a website is used only when you press the button on its page, only if the video can't be had without, and only for that website. Beryl forgets it after a quarter of an hour, or when it is closed. For the website it counts as if you had watched the video yourself.
+- **From a private window** nothing is remembered: a video opened in Beryl from there comes neither into the list of recent videos nor into your playlist.
 - Short loops, cameras and copy-protected videos get no button.
 
 To remove the extension: `chrome://extensions` › Beryl › Remove, and turn the switch in the app off.

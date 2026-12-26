@@ -72,7 +72,7 @@ export class Online {
    * What the website's own page says is better than what was seen in it, and that better than a guess: but only if it is as long.
    */
   async onPage({ page, frame, lists, file, length, title, cookies }, signal) {
-    const own = [...new Set([frame, page].filter(isWeb))], seen = await this.#streams([...new Set((Array.isArray(lists) ? lists : []).filter(isWeb))].slice(0, 12), length, frame, signal), jar = typeof cookies === 'string' && cookies.length < 3e5 ? cookies : '', name = String(title || '').slice(0, 300), stop = new AbortController(), both = AbortSignal.any([signal, stop.signal]), fits = (a) => a.kind === 'video' && (!(length > 0) || !a.length || Math.abs(a.length - length) < Math.max(3, length * 0.02));
+    const own = [...new Set([frame, page].filter(isWeb))], seen = await this.#streams([...new Set((Array.isArray(lists) ? lists : []).filter(isWeb))].slice(0, 12), length, frame, signal), jar = typeof cookies === 'string' && cookies.length < 3e5 ? cookies : '', name = String(title || '').slice(0, 300), stop = new AbortController(), both = AbortSignal.any([signal, stop.signal]), fits = (a) => a.kind === 'video' && a.qualities.length > 0 && (!(length > 0) || !a.length || Math.abs(a.length - length) < Math.max(3, length * 0.02));
     const at = (address, o) => this.look.at(address, { cookies: jar, signal: both, ...o }), pages = own.map((a) => at(a, { only: true })), streams = seen.map((a) => at(a, { referer: frame, title: name })), files = isWeb(file || '') ? [at(file, { referer: frame, title: name })] : []; let why = null, near = null; for (const p of [...pages, ...streams, ...files]) p.catch(() => {});
     const first = async (list) => { let best = null; for (const p of list) try { const a = await p; if (!fits(a)) near ||= a; else if (!best || a.qualities.length > best.qualities.length) best = a; if (best && list !== streams) break; } catch (e) { if (!why || (e.code !== 'none' && why.code === 'none')) why = e; } return best; };
     try {
@@ -88,13 +88,14 @@ export class Online {
   }
   /**
    * Opens a video for the engine. `how`: { id, quality } from a look-up, or { step, item } as the history has it: then it is looked up first.
+   * `unkept`: nothing of it is to be remembered, because it comes from a private window of the browser.
    * Resolves to { name, web }, and `path(address)` is what the engine is given from then on.
    */
   async open(address, how = {}) {
     this.leave(); const c = this.#opening = new AbortController(), { signal } = c; let id = how.id; try { this.look.get(id); } catch { id = ''; }
     if (!id) { let a = await this.look.at(address, { signal }); if (a.kind === 'list') { const n = this.look.get(a.id).info.entries.findIndex((e) => e.id === how.item); if (n < 0) throw new Error('There are several videos at this address now. Open the link again and choose one.'); a = await this.look.entry(a.id, n, { signal }); } id = a.id; }
-    const f = this.look.get(id), l = f.qualities, q = l.find((x) => x.id === how.quality) || l.find((x) => x.step && x.step <= (how.step || 1080)) || l.at(-1), v = await this.#open(f, id, q); if (signal.aborted) { this.web.close(v.id); throw new Error('Closed.'); }
-    this.now = { address, id, video: v.id, path: v.path }; return { name: f.info.title || address, web: { ...this.look.about(id), quality: q.id, step: q.step, label: q.label, item: f.info.id || '' } };
+    const f = this.look.get(id), l = f.qualities, q = l.find((x) => x.id === how.quality) || l.find((x) => x.step && x.step <= (how.step || 1080)) || l.at(-1); if (!q) throw new Error('There is only sound at this address, no video.'); const v = await this.#open(f, id, q); if (signal.aborted) { this.web.close(v.id); throw new Error('Closed.'); }
+    this.now = { address, id, video: v.id, path: v.path, unkept: !!how.unkept }; return { name: f.info.title || address, web: { ...this.look.about(id), quality: q.id, step: q.step, label: q.label, item: f.info.id || '', unkept: !!how.unkept } };
   }
   /** What the engine reads for a path the window gives. */
   path(p) { if (!isWeb(p)) return p; if (this.now?.address !== p) throw new Error('This video is not open any more.'); return this.now.path; }
@@ -105,8 +106,12 @@ export class Online {
 
   // ---- pictures for the history ----
   /** Keeps one of the open video. */
-  async keepPicture(address, id, time) { if (!this.kept()) return; const b = await this.look.picture(id).catch(() => null) || await this.engine.request('thumb', { path: this.path(address), time, width: 400 }).catch(() => null); if (!b || !this.kept()) return; await mkdir(this.pictures, { recursive: true }); await writeFile(path.join(this.pictures, nameOf(address)), b, { mode: 0o600 }); }
+  async keepPicture(address, id, time) { if (!this.kept() || this.now?.unkept) return; const b = await this.look.picture(id).catch(() => null) || await this.engine.request('thumb', { path: this.path(address), time, width: 400 }).catch(() => null); if (!b || !this.kept()) return; await mkdir(this.pictures, { recursive: true }); await writeFile(path.join(this.pictures, nameOf(address)), b, { mode: 0o600 }); }
   picture(address) { return readFile(path.join(this.pictures, nameOf(address))); }
+  /** The one a website shows for a video of a list that was not opened yet. */
+  async pictureAt(url, page) {
+    const r = await this.#request(url, { headers: isWeb(page) ? { Referer: page } : {}, signal: AbortSignal.timeout(12000) }), b = r.ok && /^image\//.test(r.headers.get('content-type') || 'image/') ? Buffer.from(await r.arrayBuffer()) : null; if (!b?.length || b.length > 8e6) throw new Error('There is no picture.'); return b;
+  }
   forget(address) { return rm(address ? path.join(this.pictures, nameOf(address)) : this.pictures, { recursive: true, force: true }).catch(() => {}); }
 
   stop() { this.giveUp(); this.leave(); this.downloads.stop(); try { rmSync(this.temp, { recursive: true, force: true }); } catch { /* the system empties it some day */ } }

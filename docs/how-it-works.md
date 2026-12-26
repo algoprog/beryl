@@ -53,7 +53,14 @@ Changing a switch starts again from the picture on screen, which stays until the
 - Every picture the browser presents carries its time. The page draws it with WebGL, together with the patches of exactly that time. So the two always belong together, whatever the browser's own timing does.
 - The engine always works at least 15 seconds in front of the playhead. Beyond that the reserve counts patches, not seconds: a part without mosaics costs none, so the engine passes through it at many times real time and restores the next mosaics long before they are due, up to 5 minutes ahead. When the reserve is full, the engine rests until a tenth of it is used.
 - The page keeps the finished patches in memory, 115 KB each. It uses a twentieth of the computer's memory, between 384 MB and 1.5 GB: three quarters for what comes next, the rest for jumping back. With 16 GB that is about 5,600 patches in front, or three minutes of one mosaic at 30 pictures a second.
-- Playback starts when enough is finished, not when everything is. `#enough` in `player.js` compares the work per picture with the measured speed of the computer and counts how long ago the last part came. If playback ever has to wait, the next start asks for more.
+- Playback starts when enough is finished, not when everything is. `#enough` in `player.js` compares the work per picture with the measured speed of the computer and counts how long ago the last part came. If playback ever has to wait, the next start asks for more. Played faster, every second of video is due sooner, so all these numbers grow with the speed.
+
+### What comes next
+
+- **Which files belong together** (`app/main/series.js`). From each name in the folder it takes away what only says how the file was made (1080p, x265, [Group], a year in brackets). What is left has words and numbers: names with the same words before the first number are a series, in the order of their numbers. A name that begins with a number belongs to the next one only when there is hardly a gap: "01 Welcome" and "02 Basics", but not "300" and "2001".
+- **The list** (`playlist.js` in `app/ui`) is made anew for every video from its folder, until the person adds something; from then on it is theirs, is kept in the settings file, and a video that is opened goes in after the current one. It starts nothing by itself. What tells two entries apart is the path, and for websites the number of the video on its page (`keyOf`).
+- **A part again and again** is `player.loop({ from, to })`. It only holds the playhead that is inside: whoever jumps out of the part is let go. It jumps back a moment before the end, on the clock of the pictures.
+- **Tabs of the panel:** `panel-playlist.js` and `panel-playback.js`.
 
 ## Subtitles
 
@@ -104,13 +111,15 @@ The engine reads them all with FFmpeg (`subtitles.cpp`), because a browser knows
 | `look.js` | Asks it what there is at an address; keeps the last answers; says in plain words what went wrong |
 | `formats.js` | Makes one quality for each size of the dozens of versions a website offers |
 | `web.js` | Lets the engine read a video while it is being fetched |
-| `downloads.js` | Downloads: yt-dlp fetches picture and sound, the engine puts them into one file |
+| `downloads.js` | Downloads: yt-dlp fetches picture and sound, the engine puts them into one file, or takes only the sound out |
 | `online.js` | All of it together, for the window (`links.js` in `app/ui`) and for Chrome |
 
 - **Only what its makers signed is started.** Each version of yt-dlp comes with a list of SHA-256 sums and an OpenPGP signature for it. `program.js` checks the signature with the key it carries, in 5 lines of Node's own cryptography, and the sum of what it downloaded. A new version is tried once ("--version") before it takes the place of the old one.
 - **Up to date by itself.** It looks for a new version once a day. When a website does not work, it looks at once, also among the daily builds, and tries again. Most breakages are repaired there within days.
 - **YouTube's JavaScript.** YouTube gives out its videos only to those who can work something out with its own code, a new one every few days. yt-dlp needs a program for that. `beryl-script` runs it in macOS's own JavaScript engine, after giving up the network, the person's files and starting programs. It answers like QuickJS, which yt-dlp knows how to ask. The whole look-up takes as long as with Node (3 seconds), and half as long as with the real QuickJS. Electron itself could do it as Node, but only with a switch that lets any program on the computer use this app's permissions; `package.sh` turns that off.
 - **Which version.** For each size the one that plays everywhere (H.264 before HEVC, VP9 and AV1), with 60 pictures a second before 30, ordinary colours before HDR, and the sound in the video's own language.
+- **Whole lists.** yt-dlp names the videos of a list without looking at each (`--flat-playlist`, up to 500). `Look.all` gives them out as things that can be looked up later, and `downloads.js` does so only when it is their turn: addresses run out, and a website that is asked 500 things at once shuts the door.
+- **Only the sound.** `soundOf` chooses the website's own sound file, or a small video where there is none. The engine takes the sound out of it (`join` with `sound`): AAC and MP3 as they are, all else is made into AAC, because players for sound know little else.
 - **Watching is reading a file.** `web.js` is a small server on 127.0.0.1 whose addresses carry a secret; the engine reads from it with FFmpeg as if it were a file. What it asks for is fetched in pieces of 2 MB, up to six at a time, 20 seconds in advance, and stays on disk until the video is closed. So nothing is loaded twice, however many read it: the player, the look ahead for what has to be restored, the original for comparing, the previews on the time bar, the program that listens. Picture and sound that are apart on the website (nearly always, from 720p on) are read side by side.
 - **Lists of small files** (HLS, and DASH as yt-dlp unpacks it) are rewritten so that each piece has an address of this server. Encrypted HLS is left to FFmpeg, with the key fetched the same way. Copy-protected video (DRM) is refused.
 - **Addresses run out** after some hours on many websites. When one is refused, the video is looked up again and goes on with the new ones. When that does not help, the picture says so and offers "Try Again"; what was fetched can still be watched.
@@ -128,7 +137,7 @@ A page's video is not a file the app could open. The extension hands over the sa
 | `up.html` | An invisible frame. Carries the pieces to the app; for a plain video file it fetches the parts the app asks for |
 | `screen.html` | The frame over the video. Plays what the app sends back |
 | `popup.html` | The window under the button in Chrome's bar |
-| `video.js`, `offer.js`, `button.js` | For downloading: which video a page has and which streams it has loaded; what can be had of it, and how far that is; the button on the video |
+| `video.js`, `offer.js`, `button.js` | For downloading, and for opening in the app: which video a page has and which streams it has loaded; what can be done with it, and how far that is; the button on the video |
 
 - **The page's video goes on playing below**, with its sound. The frame can only be seen while it has the right picture. So the worst that can happen is that one sees the video as it is.
 - **In step.** `screen.js` compares its clock with the page's ten times a second. It makes up small differences by playing a little faster or slower, and jumps when they are large.
@@ -140,6 +149,7 @@ A page's video is not a file the app could open. The extension hands over the sa
 - **The engine for web video is a second process, locked in** (`lock.mm`): before it reads anything it gives up the network, the person's files and starting programs. Video from any website goes into a decoder there, and a file made to break one gets nowhere. It starts with the first video and stops five minutes after the last page with a video is gone.
 - **One video at a time:** one that plays goes before one that is paused, one with sound before a silent one, a large one before a small one. Another one takes over when it is clearly ahead in this.
 - **Downloading.** `video.js` tells the app the address of the page, of the frame, what the video says it plays, and the lists of streams it has loaded (`.m3u8`, `.mpd`, from the browser's own record of what a page fetched). `onPage` in `online.js` goes through them: what yt-dlp knows about the website first, then the streams, then a guess at the page, and takes only what is as long as the video on the page. The button lies in a closed shadow root and reacts only to real clicks, so a page can not press it.
+- **Open in Beryl.** The video is looked up in the same way. Then the page's video is paused, and the app opens what was found from the same second on (`watch` in `offer.js`, and in `link.js`), but only if both are equally long: else it was an advertisement that was playing. From a private window it comes with `unkept`: no history, no picture, no place in the playlist.
 - **The sign-in** (`signIn` in `worker.js`) is read only after such a click, and only when a try without it failed for a reason a sign-in could change. It holds the cookies Chrome itself would send from that page, goes to yt-dlp in a file that is deleted as soon as it has been read, and is forgotten after 15 minutes.
 - **New versions.** The app copies the extension into its own folder in the library at each start. The extension notices another version number and loads itself again.
 
@@ -194,7 +204,7 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 | `subtitles`, `subtitlesStop` | `track`, `path`, `own`, `index`, `from`, `fps` | read subtitles: stream `index` of a video, or (`own`) a file of their own. `track` is a number the app makes up |
 | `attachment` | `path`, `index` | a file inside a video, such as a font |
 | `fonts` | `name` | the files of a font on this computer |
-| `join`, `joinStop` | `job`, `inputs`, `output`, `title` | put the streams of several files into one, unchanged |
+| `join`, `joinStop` | `job`, `inputs`, `output`, `title`, `sound` | put the streams of several files into one, unchanged. `sound`: only the best sound of the first one; the answer says which ending `output` got |
 | `convert` | `job`, `input`, `output`, `codec`, `quality`, `start`, `end`, `restore`, `upscale`, `smooth` | |
 | `pause`, `resume`, `cancel` | `job` | |
 | `settings` | `detector` | `fast` or `accurate` |
@@ -339,10 +349,11 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `seek` | Does a jump land on the right picture? Do single steps, the end and starting over work? |
 | `watch` | How long does a jump take? Is any picture missed, does playback have to wait? |
 | `queue` | Do the conversion queue, settings, history, broken files and a crash of the engine behave? |
+| `playlist` | Which files belong together? Is the right one next, does nothing start by itself, does a part repeat, is the speed right, is the list there the next time? |
 | `subtitles` | Are the right subtitles chosen, shown at their time, two at once, in their own style, and remembered? |
 | `making` | Are the right subtitles made from speech, at the right times, translated and kept? |
-| `links` | Are videos on a website found, played, downloaded and opened again, also when their addresses run out or the website stops? |
-| `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? |
+| `links` | Are videos on a website found, played, downloaded and opened again, alone, all at once or only their sound, also when their addresses run out or the website stops? |
+| `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? Does the button on it save the sound, and open the video in the app where it was? |
 
 Four more run on every system, and on GitHub's computers with each app that is built there: `tests/packed.mjs` (is everything in a packed app, and does it run?), `tests/tour.mjs` (does the tour point at the right things, and is all as before when it is over?), `tests/locked.mjs` (is the engine for web video locked in, and does it work there?) and `tests/update.mjs` (does the app put a new version in its place, and keep the old one when that does not work?).
 

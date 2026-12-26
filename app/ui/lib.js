@@ -34,6 +34,10 @@ export const bytes = (b) => (b >= 9.95e8 ? `${(b / 1e9).toFixed(1)} GB` : `${Mat
 export const errorText = (e) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 export const fileName = (p) => p.split(/[\\/]/).pop();
 
+const pictures = new Map();
+/** The address of a small picture of a video, once it is made; `site`: where a website has one, for a video that was never opened. */
+export function picture(path, time, site = '') { const key = `${path}\n${site}`; let p = pictures.get(key); if (!p) { p = lada.thumb(path, time, 400).catch((e) => { if (!site) throw e; return lada.pictureAt(site, path); }).then((b) => URL.createObjectURL(new Blob([b], { type: 'image/jpeg' }))); p.catch(() => pictures.delete(key)); pictures.set(key, p); } return p; }
+
 const line = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const shapes = {
   play: '<path d="M7.5 5.2v13.6a.6.6 0 0 0 .92.5l10.6-6.8a.6.6 0 0 0 0-1L8.42 4.7a.6.6 0 0 0-.92.5Z" fill="currentColor"/>',
@@ -52,6 +56,11 @@ const shapes = {
   full: '<path d="M8.5 4H6a2 2 0 0 0-2 2v2.5M20 8.5V6a2 2 0 0 0-2-2h-2.5M4 15.5V18a2 2 0 0 0 2 2h2.5M15.5 20H18a2 2 0 0 0 2-2v-2.5"/>',
   window: '<path d="M8.5 4v2.5a2 2 0 0 1-2 2H4M20 8.5h-2.5a2 2 0 0 1-2-2V4M4 15.5h2.5a2 2 0 0 1 2 2V20M15.5 20v-2.5a2 2 0 0 1 2-2H20"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.500c2.600 2.400 3.900 5.200 3.900 8.500s-1.300 6.100-3.900 8.500c-2.600-2.400-3.900-5.200-3.900-8.500s1.300-6.100 3.900-8.500Z"/>',
+  next: '<path d="M6 5.500v13l10-6.500Z" fill="currentColor"/><path d="M18.500 5.500v13"/>',
+  tune: '<path d="M6 4v8M6 17v3M12 4v3M12 12v8M18 4v9M18 18v2"/><circle cx="6" cy="14.500" r="2.200"/><circle cx="12" cy="9.500" r="2.200"/><circle cx="18" cy="15.500" r="2.200"/>',
+  list: '<path d="M4 6.500h16M4 11.500h10M4 16.500h8"/><path d="M16 13.200v6.200l5-3.100Z" fill="currentColor"/>',
+  shuffle: '<path d="M4 7h3.500l9 10H20M4 17h3.500l2.500-2.800M13.500 9.800 16.500 7H20"/><path d="m17.500 4.500 2.500 2.500-2.500 2.500M17.500 14.500 20 17l-2.500 2.500"/>',
+  repeat: '<path d="M4 11V9.500A2.500 2.500 0 0 1 6.500 7H19M20 13v1.500a2.500 2.500 0 0 1-2.500 2.500H5"/><path d="m16.500 4.500 2.500 2.500-2.500 2.500M7.500 14.500 5 17l2.500 2.500"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   close: '<path d="M17.5 6.5l-11 11M6.5 6.5l11 11"/>', left: '<path d="m14.5 18-6-6 6-6"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   folder: '<path d="M4 19h16a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 20 7h-7.4L10.8 5H4a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 4 19Z"/>',
   alert: '<path d="M12 9v4M12 16.6v.1M10.4 4.4 2.6 17.8A1.8 1.8 0 0 0 4.2 20.5h15.6a1.8 1.8 0 0 0 1.6-2.7L13.6 4.4a1.8 1.8 0 0 0-3.2 0Z"/>',

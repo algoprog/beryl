@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
-// Downloads videos from websites: yt-dlp fetches the picture and the sound (program.js), the engine puts them into one file.
+// Downloads videos from websites, or only their sound: yt-dlp fetches the picture and the sound (program.js), the engine puts them into one file.
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
@@ -23,24 +23,30 @@ export class Downloads {
   busy() { return this.list.some((d) => OPEN.includes(d.state)); }
   working() { return this.list.filter((d) => d.state === 'working'); }
 
-  /** `id`, `quality`: what look.js found. Returns the new entry. */
+  /** `id`, `quality`: what look.js found; "sound" is only its sound. Returns the new entry. */
   add(id, quality) {
-    const f = this.look.get(id), q = f.qualities.find((x) => x.id === quality); if (!q) throw new Error('This quality is not there.'); const again = this.list.find((d) => d.address === f.address && d.quality === q.id && OPEN.includes(d.state)); if (again) return again;
-    const d = { id: `d${this.#next++}`, kind: 'download', name: f.info.title || 'Video', address: f.address, quality: q.id, label: q.label, output: '', state: 'waiting', done: 0, bytes: q.bytes, left: 0, speed: 0, error: '' }; Object.defineProperty(d, 'of', { value: { found: f, q, at: Date.now() } }); this.list.push(d); this.#pump(); return d;
+    const f = this.look.get(id), q = quality === 'sound' ? f.sound : f.qualities.find((x) => x.id === quality); if (!q) throw new Error('This quality is not there.'); const again = this.list.find((d) => d.address === f.address && d.item === (f.info.id || '') && d.quality === q.id && OPEN.includes(d.state)); if (again) return again;
+    const d = this.#entry(f.info.title || 'Video'); this.#choose(d, f, q); this.#pump(); return d;
   }
+  /** All of a list, each in the best quality up to `step`, or only the sound. What each of them is made of is looked up when it is its turn. */
+  addAll(id, { step, sound }) { for (const x of this.look.all(id)) { const d = this.#entry(x.title); d.label = sound ? 'Sound' : ''; d.later = { ...x, pick: (f) => sound ? f.sound : f.qualities.find((q) => q.step && q.step <= step) || f.qualities.at(-1) }; } this.#pump(); }
+  #entry(name) { const d = { id: `d${this.#next++}`, kind: 'download', name, address: '', item: '', quality: '', label: '', output: '', state: 'waiting', done: 0, bytes: 0, left: 0, speed: 0, error: '' }; for (const k of ['of', 'later']) Object.defineProperty(d, k, { value: null, writable: true }); /* these two are not for the window */ this.list.push(d); return d; }
+  #choose(d, f, q) { Object.assign(d, { name: f.info.title || d.name, address: f.address, item: f.info.id || '', quality: q.id, label: q.label, bytes: q.bytes }); d.of = { found: f, q, at: Date.now() }; }
   #pump() { while (this.#running.size < AT_ONCE) { const d = this.list.find((x) => x.state === 'waiting'); if (!d) break; this.#start(d); } this.changed(); }
   #say(d, now = false) { const t = Date.now(); if (now || t - (this.said || 0) > 200) { this.said = t; this.changed(); } }
 
   async #start(d) {
-    const stop = new AbortController(), { found, q } = d.of, dir = path.join(this.temp, d.id), parts = [q.picture, q.sound].filter(Boolean); this.#running.set(d.id, stop); Object.assign(d, { state: 'working', error: '', joining: false, began: Date.now(), left: 0, speed: 0 }); const from = d.done;
+    const stop = new AbortController(), dir = path.join(this.temp, d.id); this.#running.set(d.id, stop); Object.assign(d, { state: 'working', error: '', joining: false, began: Date.now(), left: 0, speed: 0 }); const from = d.done;
     try {
+      if (!d.of) { const a = await d.later.get({ signal: stop.signal }); stop.signal.throwIfAborted(); if (a.kind !== 'video') throw new Error('There are several videos at this address. Open its link to choose one.'); const f = this.look.get(a.id), q = d.later.pick(f); if (!q) throw new Error(a.sound ? 'There is only sound at this address, no video.' : 'This video has no sound.'); this.#choose(d, f, q); this.#say(d, true); } const { q } = d.of, parts = [q.picture, q.sound].filter(Boolean);
       await this.clean; await mkdir(dir, { recursive: true }); const to = this.folder(); await mkdir(to, { recursive: true }); const { bavail, bsize } = await statfs(to), need = d.bytes * (this.#alone(q) ? 1 : 2); if (need && bavail * bsize < need + 2e8) throw new Error(`There is not enough free space on this disk. ${((need + 2e8) / 1e9).toFixed(1)} GB are needed.`);
       await this.#fetch(d, dir, parts, stop.signal); const files = await readdir(dir), inputs = parts.map((f) => files.find((n) => n.startsWith(`${f.format_id}.`) && !/\.(part|ytdl|txt|json)$/.test(n))).map((n) => { if (!n) throw new Error('The website sent nothing.'); return path.join(dir, n); });
-      d.left = 0; if (this.#alone(q)) { d.output = this.#free(to, d.name, path.extname(inputs[0]).slice(1) || 'mp4'); await rename(inputs[0], d.output).catch(async (e) => { if (e.code !== 'EXDEV') throw e; await copyFile(inputs[0], d.output); }); } else await this.#join(d, inputs, to, containerOf(q), stop.signal);
+      d.left = 0; if (q.only) await this.#sound(d, inputs[0], dir, to, stop.signal); else if (this.#alone(q)) { await this.#move(d, inputs[0], to, path.extname(inputs[0]).slice(1) || 'mp4'); } else await this.#join(d, inputs, to, containerOf(q), stop.signal);
       Object.assign(d, { state: 'done', done: 1, took: (Date.now() - d.began) / 1000 }); await rm(dir, { recursive: true, force: true });
     } catch (e) { d.speed = d.left = 0; if (stop.signal.aborted) { d.state = stop.signal.reason === 'pause' ? 'paused' : 'cancelled'; if (d.state === 'paused') d.done = Math.max(from, d.done); else { d.done = 0; await rm(dir, { recursive: true, force: true }).catch(() => {}); } } else Object.assign(d, { state: 'failed', error: e.said === undefined ? e.message : explain(e.said).message }); }
     this.#running.delete(d.id); if (d.state === 'done' || d.state === 'failed') this.finished(d); this.#pump();
   }
+  async #move(d, file, to, ext) { d.output = this.#free(to, d.name, ext); await rename(file, d.output).catch(async (e) => { if (e.code !== 'EXDEV') throw e; await copyFile(file, d.output); }); }
   /** One file with everything in it stays as the website has it. */
   #alone(q) { return !q.sound && PLAIN.test(q.picture.protocol || 'https') && !q.picture.fragments; }
   async #fetch(d, dir, parts, signal) {
@@ -57,14 +63,18 @@ export class Downloads {
       catch (e) { signal.throwIfAborted(); if (!found.ask) throw e; const again = () => this.program.start(args(['--', found.ask]), { signal, line }); try { await again(); } catch (x) { signal.throwIfAborted(); if (!await this.program.newer(true).catch(() => false)) throw x; await again(); } }
     } finally { await rm(jar, { force: true }); await rm(info, { force: true }); }
   }
-  async #join(d, inputs, to, ext, signal) {
+  /** The engine writes the last file. */
+  async #engine(d, signal, run) {
     if (this.engine.state.phase === 'off') this.engine.start(this.engine.detector); d.joining = true; this.#say(d, true); const quit = () => this.engine.send('joinStop', { job: d.id }); signal.addEventListener('abort', quit, { once: true });
-    try { for (const e of [...new Set([ext, 'mkv'])]) { d.output = this.#free(to, d.name, e); try { await this.engine.request('join', { inputs, output: d.output, title: d.name, job: d.id }); return; } catch (x) { signal.throwIfAborted(); if (e === 'mkv') throw x; } } } finally { signal.removeEventListener('abort', quit); }
+    try { await run((more) => this.engine.request('join', { title: d.name, job: d.id, ...more })); } finally { signal.removeEventListener('abort', quit); }
   }
+  #join(d, inputs, to, ext, signal) { return this.#engine(d, signal, async (join) => { for (const e of [...new Set([ext, 'mkv'])]) { d.output = this.#free(to, d.name, e); try { await join({ inputs, output: d.output }); return; } catch (x) { signal.throwIfAborted(); if (e === 'mkv') throw x; } } }); }
+  /** A sound file that plays everywhere: .m4a, or .mp3 where the website has that. */
+  #sound(d, input, dir, to, signal) { return this.#engine(d, signal, async (join) => { const { output } = await join({ inputs: [input], output: path.join(dir, 'only the sound'), sound: true }); await this.#move(d, output, to, path.extname(output).slice(1)); }); }
   #free(dir, title, ext) { const base = nameOf(title); let f = path.join(dir, `${base}.${ext}`); for (let i = 2; existsSync(f) || this.list.some((x) => x.output === f && x.state === 'working' && x.joining); i++) f = path.join(dir, `${base} ${i}.${ext}`); return f; }
 
   act(id, what) {
-    const d = this.list.find((x) => x.id === id), run = d && this.#running.get(id); if (what === 'clear') { for (const x of this.list) if (!OPEN.includes(x.state)) this.#drop(x); this.list = this.list.filter((x) => OPEN.includes(x.state)); } else if (!d) return;
+    const d = this.list.find((x) => x.id === id), run = d && this.#running.get(id); if (what === 'clear') { for (const x of this.list) if (!OPEN.includes(x.state)) this.#drop(x); this.list = this.list.filter((x) => OPEN.includes(x.state)); } else if (what === 'halt') this.list = this.list.filter((x) => x.state !== 'waiting' || x.done > 0); else if (!d) return;
     else if (what === 'cancel') { if (run) run.abort('cancel'); else { d.state = 'cancelled'; d.done = 0; this.#drop(d); } } else if (what === 'pause' && run) run.abort('pause'); else if ((what === 'resume' && d.state === 'paused') || (what === 'retry' && /failed|cancelled/.test(d.state))) { d.state = 'waiting'; d.error = ''; this.#pump(); return; }
     else if (what === 'remove' && !run) { this.#drop(d); this.list = this.list.filter((x) => x !== d); } this.changed();
   }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "subtitles.h"
+#include "exporter.h"
 #include "system.h"
 #include <algorithm>
 #include <fstream>
@@ -115,16 +116,20 @@ bool attachment(const std::string& path, int index, std::vector<uint8_t>& out) {
   std::string err; Input in; if (!in.open(path, false, {}, err) || index < 0 || index >= (int)in.f->nb_streams) return false; const AVCodecParameters* q = in.f->streams[index]->codecpar; if (q->codec_type != AVMEDIA_TYPE_ATTACHMENT || q->extradata_size <= 0) return false; out.assign(q->extradata, q->extradata + q->extradata_size); return true;
 }
 
-bool join(const JoinOptions& o, const std::function<void(double)>& progress, const std::atomic<bool>& stop, std::string& err) {
+bool join(JoinOptions& o, const std::function<void(double)>& progress, const std::atomic<bool>& stop, std::string& err) {
+  if (o.sound) { Input in; if (o.inputs.empty() || !in.open(o.inputs[0], false, {}, err)) return false; avformat_find_stream_info(in.f, nullptr); const int i = av_find_best_stream(in.f, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0); if (i < 0) { err = "This video has no sound."; return false; } o.output += in.f->streams[i]->codecpar->codec_id == AV_CODEC_ID_MP3 ? ".mp3" : ".m4a"; }
   const std::string ext = extension(o.output), part = o.output + ".part." + ext; AVFormatContext* out = nullptr; int r = avformat_alloc_output_context2(&out, nullptr, ext == "mkv" ? "matroska" : ext == "mov" ? "mov" : ext == "m4a" ? "ipod" : ext == "webm" ? "webm" : ext == "mp3" ? "mp3" : "mp4", part.c_str()); if (r < 0) { err = "Can't make this kind of file."; return false; }
-  struct Source { AVFormatContext* f = nullptr; std::vector<int> to; AVPacket* p = nullptr; bool over = false; double base = 0; }; std::vector<Source> in; bool header = false;
+  struct Source { AVFormatContext* f = nullptr; std::vector<int> to; AVPacket* p = nullptr; bool over = false; double base = 0; }; std::vector<Source> in; bool header = false; std::unique_ptr<AudioTranscoder> again; // for sound that such a file can't hold
   auto done = [&](bool ok) { for (auto& x : in) { avformat_close_input(&x.f); av_packet_free(&x.p); } if (out->pb) avio_closep(&out->pb); avformat_free_context(out); if (ok && !replaceFile(part, o.output)) { err = "Can't write the file."; ok = false; } if (!ok) removeFile(part); return ok; };
   auto fail = [&](const std::string& what) { err = what; return done(false); }; bool video = false; double length = 0;
   for (auto& path : o.inputs) {
     in.emplace_back(); Source& x = in.back(); x.p = av_packet_alloc(); if ((r = avformat_open_input(&x.f, path.c_str(), nullptr, nullptr)) < 0) { x.f = nullptr; return fail("Can't open the downloaded file: " + avErr(r)); } x.f->flags |= AVFMT_FLAG_GENPTS; if ((r = avformat_find_stream_info(x.f, nullptr)) < 0) return fail("Can't read the downloaded file: " + avErr(r));
     x.base = x.f->start_time != AV_NOPTS_VALUE ? x.f->start_time / (double)AV_TIME_BASE : 0; length = std::max(length, x.f->duration > 0 ? x.f->duration / (double)AV_TIME_BASE : 0); const int best = av_find_best_stream(x.f, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0); if (!o.title.empty()) av_dict_set(&out->metadata, "title", o.title.c_str(), 0);
     for (unsigned i = 0; i < x.f->nb_streams; i++) {
-      AVStream* s = x.f->streams[i]; const auto type = s->codecpar->codec_type; const bool cover = s->disposition & AV_DISPOSITION_ATTACHED_PIC; bool want = type == AVMEDIA_TYPE_AUDIO || (type == AVMEDIA_TYPE_VIDEO && (int)i == best && !video && !cover) || (type == AVMEDIA_TYPE_SUBTITLE && ext == "mkv"); if (ext == "m4a" || ext == "mp3") want = type == AVMEDIA_TYPE_AUDIO;
+      AVStream* s = x.f->streams[i]; const auto type = s->codecpar->codec_type; const bool cover = s->disposition & AV_DISPOSITION_ATTACHED_PIC; bool want = type == AVMEDIA_TYPE_AUDIO || (type == AVMEDIA_TYPE_VIDEO && (int)i == best && !video && !cover) || (type == AVMEDIA_TYPE_SUBTITLE && ext == "mkv"); if (o.sound) want = type == AVMEDIA_TYPE_AUDIO && (int)i == av_find_best_stream(x.f, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+      if (want && o.sound && s->codecpar->codec_id != AV_CODEC_ID_MP3 && s->codecpar->codec_id != AV_CODEC_ID_AAC && s->codecpar->codec_id != AV_CODEC_ID_ALAC) {
+        again = std::make_unique<AudioTranscoder>(); std::string e; if (!again->open(s, out->oformat->flags & AVFMT_GLOBALHEADER, e)) return fail("The sound can't be taken out: " + e + "."); AVStream* t = avformat_new_stream(out, nullptr); avcodec_parameters_from_context(t->codecpar, again->encoder()); t->time_base = again->encoder()->time_base; av_dict_copy(&t->metadata, s->metadata, 0); x.to.push_back(t->index); continue;
+      }
       if (want && avformat_query_codec(out->oformat, s->codecpar->codec_id, FF_COMPLIANCE_EXPERIMENTAL) == 0) return fail(std::string("A ") + (ext == "mp4" ? "MP4" : ext) + " file can't hold " + avcodec_get_name(s->codecpar->codec_id) + "."); x.to.push_back(want ? (int)out->nb_streams : -1); if (!want) { s->discard = AVDISCARD_ALL; continue; }
       if (type == AVMEDIA_TYPE_VIDEO) video = true; AVStream* t = avformat_new_stream(out, nullptr); avcodec_parameters_copy(t->codecpar, s->codecpar); t->codecpar->codec_tag = ext != "mkv" && s->codecpar->codec_id == AV_CODEC_ID_HEVC ? MKTAG('h', 'v', 'c', '1') : 0; t->time_base = s->time_base; t->avg_frame_rate = s->avg_frame_rate; t->sample_aspect_ratio = s->sample_aspect_ratio; t->disposition = s->disposition; av_dict_copy(&t->metadata, s->metadata, 0);
     }
@@ -132,10 +137,13 @@ bool join(const JoinOptions& o, const std::function<void(double)>& progress, con
   if (!out->nb_streams) return fail("There is neither video nor sound in it."); if ((r = avio_open(&out->pb, part.c_str(), AVIO_FLAG_WRITE)) < 0) return fail("Can't create the file: " + avErr(r));
   AVDictionary* m = nullptr; if (ext == "mp4" || ext == "mov" || ext == "m4a") av_dict_set(&m, "movflags", "+faststart", 0); r = avformat_write_header(out, &m); av_dict_free(&m); if (r < 0) return fail("These streams don't fit into one file: " + avErr(r)); header = true;
   auto next = [&](Source& x) { while (true) { av_packet_unref(x.p); if (av_read_frame(x.f, x.p) < 0) { x.over = true; return; } if ((size_t)x.p->stream_index < x.to.size() && x.to[(size_t)x.p->stream_index] >= 0) return; } }; for (auto& x : in) next(x);
+  auto encoded = [&](AVStream* t) { return [&, t](AVPacket* q) { av_packet_rescale_ts(q, again->encoder()->time_base, t->time_base); q->stream_index = t->index; if (const int e = av_interleaved_write_frame(out, q); e < 0) r = e; }; };
   auto when = [](const Source& x) { const int64_t t = x.p->dts != AV_NOPTS_VALUE ? x.p->dts : x.p->pts; return t == AV_NOPTS_VALUE ? -1e9 : t * av_q2d(x.f->streams[x.p->stream_index]->time_base) - x.base; }; double said = 0;
   while (!stop) {
     Source* x = nullptr; for (auto& y : in) if (!y.over && (!x || when(y) < when(*x))) x = &y; if (!x) break; const double at = when(*x); AVStream *s = x->f->streams[x->p->stream_index], *t = out->streams[x->to[(size_t)x->p->stream_index]];
-    const int64_t base = (int64_t)std::llround(x->base / av_q2d(s->time_base)); if (x->p->pts != AV_NOPTS_VALUE) x->p->pts -= base; if (x->p->dts != AV_NOPTS_VALUE) x->p->dts -= base; av_packet_rescale_ts(x->p, s->time_base, t->time_base); x->p->stream_index = t->index; x->p->pos = -1;
+    const int64_t base = (int64_t)std::llround(x->base / av_q2d(s->time_base)); if (x->p->pts != AV_NOPTS_VALUE) x->p->pts -= base; if (x->p->dts != AV_NOPTS_VALUE) x->p->dts -= base;
+    if (again) { again->feed(x->p, encoded(t)); if (r < 0) return fail("Can't write the file: " + avErr(r)); if (now() - said > 0.25 && length > 0) { said = now(); progress(clampv(at / length, 0., 1.)); } next(*x); if (x->over) again->feed(nullptr, encoded(t)); continue; }
+    av_packet_rescale_ts(x->p, s->time_base, t->time_base); x->p->stream_index = t->index; x->p->pos = -1;
     if ((r = av_interleaved_write_frame(out, x->p)) < 0) return fail("Can't write the file: " + avErr(r)); if (now() - said > 0.25 && length > 0) { said = now(); progress(clampv(at / length, 0., 1.)); } next(*x);
   }
   if (stop) return fail("Stopped."); if (header && (r = av_write_trailer(out)) < 0) return fail("Can't finish the file: " + avErr(r)); return done(true);

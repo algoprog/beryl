@@ -28,7 +28,7 @@ export class Jobs {
   }
   act(id, what) {
     const j = this.list.find((x) => x.id === id);
-    if (what === 'clear') this.list = this.list.filter((x) => ['waiting', 'working', 'paused'].includes(x.state));
+    if (what === 'clear') this.list = this.list.filter((x) => ['waiting', 'working', 'paused'].includes(x.state)); else if (what === 'halt') this.list = this.list.filter((x) => x.state !== 'waiting');
     else if (!j) return;
     else if (what === 'cancel') { if (j.state === 'waiting') j.state = 'cancelled'; else this.engine.send('cancel', { job: id }); }
     else if (what === 'pause' && j.state === 'working') { j.state = 'paused'; this.engine.send('pause', { job: id }); }
