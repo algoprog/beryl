@@ -15,7 +15,7 @@ case $(uname -s) in
   *) CF+=(-DLADA_VULKAN "-I$D/ncnn/include" -ffunction-sections -fdata-sections); src+=(src/vulkan/*.cpp); hdr+=(src/vulkan/*.h); [ "$(uname -m)" != x86_64 ] || CF+=(-march=x86-64-v2 -mtune=generic) # any processor since 2009
     net=("-L$D/ncnn/lib" -Wl,--start-group -lncnn -lglslang -lSPIRV -lMachineIndependent -lGenericCodeGen -lOSDependent -lglslang-default-resource-limits -Wl,--end-group)
     case $(uname -s) in
-      Linux) sys=linux; CXX=g++; CF+=(-fPIE); LF=("${AV[@]}" -lx264 -lx265 -l:libz.a -l:libbz2.a -pie -Wl,--gc-sections -ldl -lpthread -lm); thin() { strip "$1"; };;
+      Linux) sys=linux; CXX=g++; CF+=(-fPIE -Wno-misleading-indentation); LF=("${AV[@]}" -lx264 -lx265 -l:libz.a -l:libbz2.a -pie -Wl,--gc-sections -ldl -lpthread -lm); thin() { strip "$1"; };;
       *) sys=windows; exe=.exe; CXX=clang++; CF+=(-DWIN32_LEAN_AND_MEAN= -DNOMINMAX -D_WIN32_WINNT=0x0A00); LF=("${AV[@]}" -lx264 -lx265 -lz -lbz2 -static -Wl,--gc-sections -lmfplat -lmfuuid -lstrmiids -lole32 -luuid -lws2_32 -lbcrypt -lsecur32 -luser32 -ladvapi32 -lshell32 -lpsapi -luserenv); thin() { llvm-strip "$1"; };;
     esac;;
 esac

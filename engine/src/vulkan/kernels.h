@@ -7,18 +7,16 @@ namespace lp {
 
 /// A picture in memory (NV12 or P010, brightness and colour each from a buffer of its own) read like a texture: bilinear, its edge goes on.
 /// `src`, `col` and `p` come from the program around it. p.how: 1 brightness has 16 bits, 2 colour has 16 bits, 4 BGR, 8 a strong reduction.
-#define LP_COLOUR R"(
-vec2 lp_c(ivec2 q) { q = clamp(q, ivec2(0), ivec2(p.cw, p.ch) - 1); int deep = (p.how >> 1) & 1, at = p.chroma + q.y * p.cstride + (q.x << (1 + deep)); uint u = col[at >> 2] >> ((at & 3) * 8); return deep == 0 ? vec2(u & 255u, (u >> 8) & 255u) / 255.f : vec2(u & 65535u, u >> 16) / 65535.f; }
-vec2 lp_chroma(vec2 q) { q -= 0.5f; vec2 b = floor(q), t = q - b; ivec2 i = ivec2(b); return mix(mix(lp_c(i), lp_c(i + ivec2(1, 0)), t.x), mix(lp_c(i + ivec2(0, 1)), lp_c(i + 1), t.x), t.y); }
-)"
-#define LP_PICTURE LP_COLOUR R"(
-float lp_y(ivec2 q) { q = clamp(q, ivec2(0), ivec2(p.lw, p.lh) - 1); int deep = p.how & 1, at = q.y * p.stride + (q.x << deep); uint u = src[at >> 2] >> ((at & 3) * 8); return deep == 0 ? float(u & 255u) / 255.f : float(u & 65535u) / 65535.f; }
-float lp_luma(vec2 q) { q -= 0.5f; vec2 b = floor(q), t = q - b; ivec2 i = ivec2(b); return mix(mix(lp_y(i), lp_y(i + ivec2(1, 0)), t.x), mix(lp_y(i + ivec2(0, 1)), lp_y(i + 1), t.x), t.y); }
-vec3 lp_rgb(vec2 q) {
-  float y = lp_luma(q) * p.r0 + p.r1; vec2 c = lp_chroma(q * vec2(p.mx, p.my) + vec2(p.ax, p.ay)) * p.r2 + p.r3;
-  return clamp(vec3(y + p.c0 * c.y, y - p.c1 * c.x - p.c2 * c.y, y + p.c3 * c.x), 0.f, 1.f);
-}
-)"
+#define LP_COLOUR \
+  "vec2 lp_c(ivec2 q) { q = clamp(q, ivec2(0), ivec2(p.cw, p.ch) - 1); int deep = (p.how >> 1) & 1, at = p.chroma + q.y * p.cstride + (q.x << (1 + deep)); uint u = col[at >> 2] >> ((at & 3) * 8); return deep == 0 ? vec2(u & 255u, (u >> 8) & 255u) / 255.f : vec2(u & 65535u, u >> 16) / 65535.f; }\n" \
+  "vec2 lp_chroma(vec2 q) { q -= 0.5f; vec2 b = floor(q), t = q - b; ivec2 i = ivec2(b); return mix(mix(lp_c(i), lp_c(i + ivec2(1, 0)), t.x), mix(lp_c(i + ivec2(0, 1)), lp_c(i + 1), t.x), t.y); }\n"
+#define LP_PICTURE LP_COLOUR \
+  "float lp_y(ivec2 q) { q = clamp(q, ivec2(0), ivec2(p.lw, p.lh) - 1); int deep = p.how & 1, at = q.y * p.stride + (q.x << deep); uint u = src[at >> 2] >> ((at & 3) * 8); return deep == 0 ? float(u & 255u) / 255.f : float(u & 65535u) / 65535.f; }\n" \
+  "float lp_luma(vec2 q) { q -= 0.5f; vec2 b = floor(q), t = q - b; ivec2 i = ivec2(b); return mix(mix(lp_y(i), lp_y(i + ivec2(1, 0)), t.x), mix(lp_y(i + ivec2(0, 1)), lp_y(i + 1), t.x), t.y); }\n" \
+  "vec3 lp_rgb(vec2 q) {\n" \
+  "  float y = lp_luma(q) * p.r0 + p.r1; vec2 c = lp_chroma(q * vec2(p.mx, p.my) + vec2(p.ax, p.ay)) * p.r2 + p.r3;\n" \
+  "  return clamp(vec3(y + p.c0 * c.y, y - p.c1 * c.x - p.c2 * c.y, y + p.c3 * c.x), 0.f, 1.f);\n" \
+  "}\n"
 
 /// Any part of a picture -> RGB or BGR in [0,1], bilinear like the networks were trained with. Strong reductions average four places.
 /// (Every program gets its settings as single numbers, because that is how ncnn counts them.)
@@ -178,15 +176,13 @@ void main() {
 )";
 
 /// Reading the working pictures (p.W by p.H) between their pixels.
-#define LP_WORKING R"(
-ivec4 lp_near(vec2 q, out vec2 t) { q -= 0.5f; vec2 b = floor(q); t = q - b; ivec2 s = ivec2(p.W, p.H) - 1, i = ivec2(b), lo = clamp(i, ivec2(0), s), hi = clamp(i + 1, ivec2(0), s); return ivec4(lo.y * p.W + lo.x, lo.y * p.W + hi.x, hi.y * p.W + lo.x, hi.y * p.W + hi.x); }
-#define LP_MIX(buf, n, t) mix(mix(vec4(buffer_ld4(buf, n.x)), vec4(buffer_ld4(buf, n.y)), t.x), mix(vec4(buffer_ld4(buf, n.z)), vec4(buffer_ld4(buf, n.w)), t.x), t.y)
-)"
+#define LP_WORKING \
+  "ivec4 lp_near(vec2 q, out vec2 t) { q -= 0.5f; vec2 b = floor(q); t = q - b; ivec2 s = ivec2(p.W, p.H) - 1, i = ivec2(b), lo = clamp(i, ivec2(0), s), hi = clamp(i + 1, ivec2(0), s); return ivec4(lo.y * p.W + lo.x, lo.y * p.W + hi.x, hi.y * p.W + lo.x, hi.y * p.W + hi.x); }\n" \
+  "#define LP_MIX(buf, n, t) mix(mix(vec4(buffer_ld4(buf, n.x)), vec4(buffer_ld4(buf, n.y)), t.x), mix(vec4(buffer_ld4(buf, n.z)), vec4(buffer_ld4(buf, n.w)), t.x), t.y)\n"
 /// The result of a look, `seen`: for each quarter of its cells the motion and eight features, then the blend of all four quarters.
-#define LP_SEEN R"(
-int lp_cell(ivec2 q, out int quarter) { q = clamp(q, ivec2(0), ivec2(p.cw, p.ch) - 1); quarter = (q.y & 1) * 2 + (q.x & 1); return (q.y >> 1) * p.pw + (q.x >> 1); }
-float lp_share(int j, vec2 t) { return ((j & 1) == 1 ? t.x : 1.f - t.x) * (j > 1 ? t.y : 1.f - t.y); }
-)"
+#define LP_SEEN \
+  "int lp_cell(ivec2 q, out int quarter) { q = clamp(q, ivec2(0), ivec2(p.cw, p.ch) - 1); quarter = (q.y & 1) * 2 + (q.x & 1); return (q.y >> 1) * p.pw + (q.x >> 1); }\n" \
+  "float lp_share(int j, vec2 t) { return ((j & 1) == 1 ? t.x : 1.f - t.x) * (j > 1 ? t.y : 1.f - t.y); }\n"
 
 /// What the first look sees: both pictures and their features, one cell for every 32x32 pixels, and the moment asked for.
 inline const char* const kMotionFirst = R"(#version 450
