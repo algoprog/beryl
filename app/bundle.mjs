@@ -10,7 +10,7 @@ import { videoExtensions } from './main/files.js';
 const root = fileURLToPath(new URL('..', import.meta.url)), at = (...p) => path.join(root, ...p), to = at('build', 'bundle'), wanted = (f) => !/(^|[\\/])(\.DS_Store|__pycache__)$/.test(f);
 const exe = process.platform === 'win32' ? '.exe' : '', made = at('engine', 'dist'); rmSync(to, { recursive: true, force: true }); mkdirSync(path.join(to, 'licenses'), { recursive: true });
 if (!existsSync(path.join(made, `lada-engine${exe}`))) throw new Error('The engine is not built yet: engine/build.sh');
-for (const f of [`lada-engine${exe}`, 'listen', 'translate', 'script']) if (existsSync(path.join(made, f))) cpSync(path.join(made, f), path.join(to, 'engine', f), { recursive: true, filter: wanted });
+for (const f of [`lada-engine${exe}`, 'libMoltenVK.dylib' /* on Macs with Intel chips */, 'listen', 'translate', 'script']) if (existsSync(path.join(made, f))) cpSync(path.join(made, f), path.join(to, 'engine', f), { recursive: true, filter: wanted });
 cpSync(at('engine', 'resources'), path.join(to, 'engine', 'resources'), { recursive: true, filter: wanted });
 for (const f of ['LICENSE.md', 'CREDITS.md', ...readdirSync(at('licenses')).filter(wanted).map((f) => `licenses/${f}`)]) cpSync(at(f), path.join(to, 'licenses', path.basename(f)));
 writeFileSync(path.join(to, 'types.nsh'), `!macro berylTypes what\n${videoExtensions.map((e) => `  !insertmacro \${what} "${e}"\n`).join('')}!macroend\n`); // for the installer on Windows (assets/installer.nsh)

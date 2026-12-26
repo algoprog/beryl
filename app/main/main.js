@@ -76,7 +76,7 @@ async function set(s) {
 
 // ---- new versions ----
 const elsewhere = /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.BERYL_UPDATES || '') ? process.env.BERYL_UPDATES : ''; // to try an update with a server on this computer, and nowhere else
-const updates = new Updates(own('updates'), app.getVersion(), placed({ packed: app.isPackaged }), { fetch: (url, o) => net.fetch(url, o), ...(elsewhere && { from: elsewhere }), automatic: () => store.data.settings.update }); updates.on('state', () => tell('update', updateState()));
+const updates = new Updates(own('updates'), app.getVersion(), placed({ packed: app.isPackaged, ...(mac && app.runningUnderARM64Translation && { arch: 'arm64' }) /* the version for Intel chips on a Mac with an Apple chip: the next one is the right one */ }), { fetch: (url, o) => net.fetch(url, o), ...(elsewhere && { from: elsewhere }), automatic: () => store.data.settings.update }); updates.on('state', () => tell('update', updateState()));
 const renewed = windows && process.argv.includes('--updated') ? updates.state.last : null; if (renewed?.how === 'quiet') quietly = true; // Windows has opened it after an update, and tells it nothing more
 let handing = null /* how the new version goes in once Beryl has ended */, leaving = false /* the computer is being shut down */, there = false;
 /** Opened only to see whether it comes up, nobody is there to be told anything. */

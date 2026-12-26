@@ -18,6 +18,8 @@ scripts/package.sh --install     # the same, and a copy in /Applications
 
 Quit the installed app before `--install`.
 
+On a Mac with an Intel chip these scripts do not work, but the way for Linux does: only the command line tools are needed, `engine/build.sh` takes about half an hour the first time, and then `npm` does the rest.
+
 ## On Linux
 
 Ubuntu 22.04 or newer, or another Linux of that age. Node 24 or later, and:
@@ -53,7 +55,7 @@ npm run dist                                      # an installer in dist/
 
 ## What is fetched
 
-The first build fetches what it needs and checks each part against a fixed SHA-256 sum: FFmpeg 9.1, dav1d 1.5.5, whisper.cpp 1.9.6 and llama.cpp 1.2.0 as source code (compiled into `engine/deps`, about 5 minutes on a Mac), the converted models (into `engine/resources`, 75 MB) and Electron 45.8.2 (into `build/`, about 110 MB). For Windows and Linux also ncnn, x264, x265 and a compiler for programs that run on graphics chips; there it takes about half an hour. Packing adds electron-builder (into `app/node_modules`). Later builds need no internet connection. `engine/deps`, `engine/resources`, `engine/build*`, `engine/dist*`, `app/node_modules`, `build/` and `dist/` can be deleted at any time; they are made again when needed.
+The first build fetches what it needs and checks each part against a fixed SHA-256 sum: FFmpeg 9.1, dav1d 1.5.5, whisper.cpp 1.9.6 and llama.cpp 1.2.0 as source code (compiled into `engine/deps`, about 5 minutes on a Mac), the converted models (into `engine/resources`, 75 MB) and Electron 45.8.2 (into `build/`, about 110 MB). For all but Apple's chips also ncnn, x264 and x265, for Windows and Linux a compiler for programs that run on graphics chips, and for Intel Macs MoltenVK; there it takes about half an hour. Packing adds electron-builder (into `app/node_modules`). Later builds need no internet connection. `engine/deps`, `engine/resources`, `engine/build*`, `engine/dist*`, `app/node_modules`, `build/` and `dist/` can be deleted at any time; they are made again when needed.
 
 The settings, the history and all that the app fetches later live in one folder and survive an update:
 
@@ -82,7 +84,7 @@ The extension for Chrome needs no building. The app carries `extension/` along a
 | `LADA_ENGINE=folder` | Use the engine in that folder (only when run from the source, never in the packaged app) |
 | `BERYL_MODELS=folder` | Where the models for making subtitles are, or are downloaded to |
 | `BERYL_PROGRAM=folder` | The same for yt-dlp. Tests take one that is there already, instead of 55 MB for each |
-| `BERYL_GPU=n`, `BERYL_VULKAN=file` | Which graphics chip and which driver to use, on Windows and Linux |
+| `BERYL_GPU=n`, `BERYL_VULKAN=file` | Which graphics chip and which driver to use, on Windows, Linux and Intel Macs |
 | `LADA_TRACE=1`, `LADA_VT_FAIL=n` | Test build of the engine only: a time line of its work; let VideoToolbox fail at packet n |
 
 ## Tests
@@ -135,7 +137,7 @@ Super-resolution and 60 fps use three more:
 v/bin/python engine/models/convert_enhancer.py quicksrnet_small_2x_checkpoint_float32.pth.tar quicksrnet_medium_2x_checkpoint_float32.pth.tar flownet_v4.25.lite.pkl engine/resources/models
 ```
 
-The ones for Windows and Linux are made from the same six files. They take the place of the Mac's in this folder; both have the name of their kind and a number in its file `version` (`core-ml-1`, `vulkan-1`):
+The ones for Windows, Linux and Intel Macs are made from the same six files. They take the place of the Mac's in this folder; both have the name of their kind and a number in its file `version` (`core-ml-1`, `vulkan-1`):
 
 ```sh
 v/bin/python engine/models/convert_vulkan.py FOLDER-WITH-THE-SIX-FILES engine/resources/models

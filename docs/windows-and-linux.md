@@ -1,10 +1,10 @@
-# Beryl on Windows and Linux
+# Beryl on Windows, Linux and Macs with Intel chips
 
-The app, the extension, the protocol and most of the engine are the same on every system. This page is about what is not, and about what has been tried and what has not.
+The app, the extension, the protocol and most of the engine are the same on every system. This page is about what is not, and about what has been tried and what has not. A Mac with an Intel chip has the engine of the third column: see [below](#macs-with-intel-chips).
 
 ## What is different
 
-| | On a Mac | On Windows and Linux |
+| | On a Mac with an Apple chip | On Windows and Linux |
 |---|---|---|
 | The networks | Core ML on the Neural Engine, Metal on the graphics chip | [ncnn](https://github.com/Tencent/ncnn) on any graphics chip with Vulkan |
 | Reading video | VideoToolbox, else FFmpeg | FFmpeg, on the processor |
@@ -24,6 +24,19 @@ The second column is `engine/src/apple`, the third `engine/src/vulkan` and the p
 - Windows 10 (version 1903) or newer, or a Linux from 2022 or newer (glibc 2.35), on a processor from the last fifteen years (x86-64-v2). On Linux also ARM with 64 bits.
 - A graphics chip with a Vulkan driver, for restoring, super-resolution and 60 fps. Without one the app says so, and everything else works: playing, subtitles, links, downloads, converting to another format.
 - "Videos in Chrome" on Linux needs version 5.13 or newer of the kernel with Landlock switched on, which most systems have. Where the engine can not be locked in, it does not start for the browser at all.
+
+## Macs with Intel chips
+
+Core ML and Metal are there too, but what the Mac's own engine asks of them is made for Apple's chips. So these Macs get the engine for Windows and Linux.
+
+- **Vulkan:** macOS has none. [MoltenVK](https://github.com/KhronosGroup/MoltenVK), a library beside the engine, passes everything on to Metal.
+- **Writing video:** VideoToolbox, when it passes the test below, else x264 and x265.
+- **Subtitles from what is said** are worked out on the processor, because whisper.cpp's and llama.cpp's programs for Metal are made for Apple's chips too. That takes several times as long.
+- **Text, languages, fonts, the lock, `beryl-script` and updates** are the same as on other Macs (`engine/src/apple/system.mm` and `lock.mm`).
+- **It needs** macOS 15 or newer, which Intel Macs from about 2018 to 2020 can have.
+- Somebody who took the version for Intel chips on a Mac with an Apple chip gets the right one with the next update.
+
+To build it on a Mac with an Apple chip, use a copy of the project of its own, Python for Intel first in the `PATH`, and `arch -x86_64 /bin/bash engine/build.sh`. What comes out runs there through Rosetta.
 
 ## The networks
 
@@ -51,8 +64,8 @@ Chromium plays HEVC on Windows and Linux only with a chip that can. The page tel
 ## What was tried, and what was not
 
 - **The pictures are the same.** The networks were compared with the original ones in PyTorch, and whole films with the Mac's engine: on average 50 to 55 dB apart, which nobody can see.
-- **Every app is tried on GitHub's computers** with Windows and Linux, as it was packed and as it is installed. These have no graphics chip, so the networks run in a program that does the work of one, for a few pictures.
-- **No real graphics chip on Windows or Linux has been tried yet**, only Apple's, through MoltenVK. So nothing is known about speed. On an M2 Pro this backend restores about 20 pictures a second, a sixth of what the Mac's own does. Watching needs 30. A graphics card for games should be well above that, a small chip inside a processor will not be. Converting works at any speed.
+- **Every app is tried on GitHub's computers** with Windows, Linux and Intel Macs, as it was packed and as it is installed. These have no graphics chip of use, so the networks run in a program that does the work of one, for a few pictures.
+- **No real graphics chip by Intel, AMD or NVIDIA has been tried yet**, only Apple's, through MoltenVK. So nothing is known about speed. On an M2 Pro this backend restores about 20 pictures a second, a sixth of what the Mac's own does. Watching needs 30. A graphics card for games should be well above that, a small chip inside a processor will not be. Converting works at any speed.
 - The same holds for encoders in graphics chips, for subtitles through Vulkan, and for the lock together with real drivers.
 
 `lada-engine bench VIDEO` says how fast watching would run, and `LADA_LOG=1` shows what the engine says, with the results of its tests.

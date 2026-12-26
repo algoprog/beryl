@@ -6,7 +6,21 @@ This is an unofficial app, not made or endorsed by the authors of Lada. Until ve
 
 ## Get it
 
-There is no version to download yet. The first one will be on the [releases page](https://github.com/algoprog/beryl/releases), for Macs with Apple silicon, for Windows and for Linux. Until then you can [build it yourself](docs/building.md): that takes a few minutes on a Mac, and about half an hour elsewhere.
+| For | |
+|---|---|
+| A Mac with an Apple chip (M1 or newer) | [Beryl-mac-arm64.dmg](https://github.com/algoprog/beryl/releases/latest/download/Beryl-mac-arm64.dmg) |
+| A Mac with an Intel chip | [Beryl-mac-x64.dmg](https://github.com/algoprog/beryl/releases/latest/download/Beryl-mac-x64.dmg) |
+| Windows | [Beryl-win-x64.exe](https://github.com/algoprog/beryl/releases/latest/download/Beryl-win-x64.exe) |
+| Linux, Intel or AMD | [Beryl-linux-x86_64.AppImage](https://github.com/algoprog/beryl/releases/latest/download/Beryl-linux-x86_64.AppImage) or [Beryl-linux-amd64.deb](https://github.com/algoprog/beryl/releases/latest/download/Beryl-linux-amd64.deb) |
+| Linux, ARM | [Beryl-linux-arm64.AppImage](https://github.com/algoprog/beryl/releases/latest/download/Beryl-linux-arm64.AppImage) or [Beryl-linux-arm64.deb](https://github.com/algoprog/beryl/releases/latest/download/Beryl-linux-arm64.deb) |
+
+- **On a Mac** (macOS 15 or newer) open the file and drag Beryl to Applications. The Apple menu › About This Mac says which chip it has.
+- **On Windows** (10 or newer) Windows asks the first time whether to trust the installer, because it is not signed: "More info", then "Run anyway".
+- **On Linux** (from 2022 or newer) allow the AppImage to be run as a program, or install the package: `sudo apt install ./Beryl-linux-amd64.deb`.
+
+Once it is there, Beryl [updates itself](#new-versions). What is new in each version is on the [releases page](https://github.com/algoprog/beryl/releases). You can also [build it yourself](docs/building.md).
+
+To improve pictures while you watch, it needs a fast graphics chip, like those in Macs with Apple chips. The versions for Windows, Linux and Macs with Intel chips are new, and were not yet tried with a real graphics chip: [what is known](docs/windows-and-linux.md).
 
 ## Using it
 
@@ -181,10 +195,10 @@ Beryl looks for a new version by itself and fetches it. It goes in when you quit
 - **HDR** videos are shown with ordinary colours in the player. Converted to HEVC or ProRes they stay HDR.
 - **Interlaced** video (old camcorders, some DVDs and TV recordings) is not deinterlaced: moving edges can show fine lines.
 - The first start takes longer, on a Mac about six seconds, because the models are prepared for the chip. After that it is about one second there. Switching on super-resolution or 60 fps for the very first time can take a few seconds too.
-- **On a Mac** it needs macOS 15 or later and Apple silicon. It was made and tested on one computer, a MacBook Pro with M2 Pro and 16 GB.
-- **On Windows and Linux** it needs Windows 10 or a Linux from 2022, or newer. Restoring, super-resolution and 60 fps need a graphics chip with a Vulkan driver, and to do it while you watch, a fast one; converting works at any speed. These versions are new and were not yet tried with a real graphics chip: [what is known](docs/windows-and-linux.md).
+- **On a Mac with an Apple chip** it was made, and tested on one computer: a MacBook Pro with M2 Pro and 16 GB.
+- **On Windows, on Linux and on Macs with Intel chips** restoring, super-resolution and 60 fps need a graphics chip with a Vulkan driver (a Mac has what is needed), and to do it while you watch, a fast one; converting works at any speed. These versions are new and were not yet tried with a real graphics chip: [what is known](docs/windows-and-linux.md).
 
-## Speed on the Mac
+## Speed on a Mac with an Apple chip
 
 Measured on the MacBook Pro with M2 Pro. 1080p video with a pixelated area in every single picture, which is the hardest case. Restoring alone:
 
@@ -213,7 +227,7 @@ Making subtitles: 3 minutes 20 seconds of a film in Japanese were written down a
 
 ## From the source
 
-On a Mac:
+On a Mac with an Apple chip:
 
 ```sh
 scripts/run.sh video.mp4         # run the app from this folder
@@ -223,7 +237,7 @@ scripts/test.sh some-video.mp4   # make neutral test clips from any video and ru
 
 - [How it works](docs/how-it-works.md): the parts, the measurements, and what was tried and dropped
 - [Building](docs/building.md): what is needed, the tests, the models
-- [Windows and Linux](docs/windows-and-linux.md): what is different there, and what has been tried
+- [Windows, Linux and Macs with Intel chips](docs/windows-and-linux.md): what is different there, and what has been tried
 - [Making a version](docs/releasing.md): how the apps are built, tried, signed and published
 
 The engine also works by itself: `engine/dist/lada-engine convert in.mp4 out.mp4 --upscale 1 --smooth 1`.

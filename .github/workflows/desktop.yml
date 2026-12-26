@@ -1,6 +1,6 @@
 # The desktop apps, built on GitHub's own computers and published on the repository's Releases page when a version tag
 # (v1.2.3) is pushed:
-#   macOS    Apple chips: Beryl-<version>-mac-arm64.dmg, and .zip
+#   macOS    Apple chips and Intel chips: Beryl-<version>-mac-<arch>.dmg, and .zip
 #   Windows  x64: Beryl-<version>-win-x64.exe, an installer for one's own account
 #   Linux    x64 and ARM: Beryl-<version>-linux-<arch>.AppImage and .deb
 # Each release also has copies under names without the version, for links to the newest (releases/latest/download/…), and
@@ -12,12 +12,12 @@
 # with its subtitles, improve it, convert it, find and download one from a website, and start all of its small programs: as
 # it was packed, and also as it is installed (from the Windows installer, the AppImage and the .deb). Then it has to put a
 # made-up next version in its own place, and to stay as it was when that one does not work. GitHub's computers
-# with Windows and Linux have no graphics chip. There the app has to say so and do the rest, and the networks run in a
-# program that does the work of such a chip, for a few pictures. The same is done for a pull request.
+# with Windows, Linux and Intel chips have no graphics chip of use. There the app has to say so and do the rest, and the
+# networks run in a program that does the work of such a chip, for a few pictures. The same is done for a pull request.
 #
-# What the engine is made with takes ten minutes to compile on a Mac, and half an hour elsewhere. It is kept, and found
-# again by later runs and by releases, but only when a run on main has kept it. So run it by hand on main before you push
-# a tag.
+# What the engine is made with takes ten minutes to compile on a Mac with an Apple chip, and half an hour or more elsewhere.
+# It is kept, and found again by later runs and by releases, but only when a run on main has kept it. So run it by hand on
+# main before you push a tag.
 #
 # The Mac app is signed with a Developer ID and looked at by Apple (notarized) when the repository has these secrets:
 #   MAC_CERTIFICATE              a Developer ID Application certificate with its key, as a .p12, base64-encoded
@@ -38,7 +38,7 @@ on:
       systems:
         description: For which systems
         type: choice
-        options: [all, mac-arm64, windows-x64, linux, linux-x64, linux-arm64]
+        options: [all, mac, mac-arm64, mac-x64, windows-x64, linux, linux-x64, linux-arm64]
         default: all
 
 permissions:
@@ -61,6 +61,7 @@ jobs:
           these=$(jq -c --arg wanted "$WANTED" 'map(select($wanted == "all" or (.name | startswith($wanted))))' <<'END'
           [
             { "name": "mac-arm64", "runner": "macos-26", "program": "mac-arm64/Beryl.app/Contents/MacOS/Beryl" },
+            { "name": "mac-x64", "runner": "macos-26-intel", "program": "mac/Beryl.app/Contents/MacOS/Beryl" },
             { "name": "windows-x64", "runner": "windows-2025", "program": "win-unpacked/Beryl.exe" },
             { "name": "linux-x64", "runner": "ubuntu-22.04", "program": "linux-unpacked/beryl" },
             { "name": "linux-arm64", "runner": "ubuntu-22.04-arm", "program": "linux-arm64-unpacked/beryl" }
@@ -92,7 +93,7 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - name: The compiler for the graphics chip
-        if: runner.os == 'macOS'
+        if: matrix.name == 'mac-arm64'
         run: xcrun metal --version || { xcodebuild -downloadComponent MetalToolchain && xcrun metal --version; }
       # Ubuntu 22.04: what is built there runs on every Linux that is newer. xvfb is a screen to open the app on, and
       # Mesa's drivers include one that does the work of a graphics chip
@@ -154,16 +155,18 @@ jobs:
           [ -n "$CSC_LINK" ] || unset CSC_LINK CSC_KEY_PASSWORD
           npm run dist
       # macOS warns of an app for Apple chips that has code for Intel in it
-      - name: The Mac app holds code for its own processor only, and its signature holds
+      - name: The Mac app holds code for its own processor only and needs nothing that other Macs lack, and its signature holds
         if: runner.os == 'macOS'
         env:
           SIGNED: ${{ secrets.MAC_CERTIFICATE != '' }}
         run: |
-          app="$(echo dist/mac*/Beryl.app)" bad=0
+          app="$(echo dist/mac*/Beryl.app)" bad=0 own="$(uname -m)"
           while IFS= read -r -d '' f; do
             case "$(file -b "$f")" in *Mach-O*) ;; *) continue ;; esac
             has="$(lipo -archs "$f")"
-            [ "$has" = arm64 ] || { echo "$f: $has"; bad=1; }
+            [ "$has" = "$own" ] || { echo "$f: $has"; bad=1; }
+            from="$(otool -L "$f" | awk 'NR > 1 { print $1 }' | grep -vE '^(/System/Library/|/usr/lib/|@)' || true)"
+            [ -z "$from" ] || { echo "$f needs $from"; bad=1; }
           done < <(find "$app" -type f -print0)
           codesign --verify --deep --strict --verbose=2 "$app"
           if [ "$SIGNED" = true ]; then
@@ -184,10 +187,13 @@ jobs:
       - name: The engine for videos from web pages is locked in, and all networks give the right pictures
         timeout-minutes: 30
         run: |
-          case $RUNNER_OS in
-            macOS) export ENGINE="$PWD/dist/mac-arm64/Beryl.app/Contents/Resources/engine" ;;
-            Linux) export BERYL_GPU=0 ENGINE="$(echo "$PWD"/dist/linux*unpacked/resources/engine)" ;;
-            Windows) export BERYL_GPU=0 ENGINE=dist/win-unpacked/resources/engine BERYL_VULKAN="$(cygpath -m "$PWD/dist/win-unpacked/vk_swiftshader.dll")" ;;
+          case ${{ matrix.name }} in
+            mac-arm64) export ENGINE="$PWD/dist/mac-arm64/Beryl.app/Contents/Resources/engine" ;;
+            mac-x64) # from a folder that the locked engine can read
+              cp "dist/mac/Beryl.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libvk_swiftshader.dylib" "$TMPDIR/"
+              export BERYL_GPU=0 ENGINE="$PWD/dist/mac/Beryl.app/Contents/Resources/engine" BERYL_VULKAN="$TMPDIR/libvk_swiftshader.dylib" ;;
+            linux-*) export BERYL_GPU=0 ENGINE="$(echo "$PWD"/dist/linux*unpacked/resources/engine)" ;;
+            windows-*) export BERYL_GPU=0 ENGINE=dist/win-unpacked/resources/engine BERYL_VULKAN="$(cygpath -m "$PWD/dist/win-unpacked/vk_swiftshader.dll")" ;;
           esac
           LADA_LOG=1 node tests/locked.mjs
       # signed like the other, but nobody gets it, so Apple need not see it

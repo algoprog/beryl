@@ -18,12 +18,14 @@ namespace lp {
 namespace {
 
 void say(const Json& j) { const std::string s = j.dump() + "\n"; fwrite(s.data(), 1, s.size(), stdout); fflush(stdout); }
+/// Without a graphics chip the processor does it all, with each of its cores.
+int hands() { return ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) || ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU) ? 4 : clampv((int)std::thread::hardware_concurrency() / 2, 4, 12); }
 
 class Translator {
  public:
   bool open(const std::string& path, int together, std::string& err) {
     llama_backend_init(); auto m = llama_model_default_params(); m.n_gpu_layers = 99; model_ = llama_model_load_from_file(path.c_str(), m); if (!model_) { err = "The translation model can’t be loaded."; return false; } vocab_ = llama_model_get_vocab(model_);
-    auto c = llama_context_default_params(); c.n_seq_max = (uint32_t)together; c.n_ctx = (uint32_t)(kRoom * together); c.n_batch = c.n_ubatch = 512; c.n_threads = c.n_threads_batch = 4; c.no_perf = true; ctx_ = llama_init_from_model(model_, c); if (!ctx_) { err = "There is not enough memory to translate."; return false; }
+    auto c = llama_context_default_params(); c.n_seq_max = (uint32_t)together; c.n_ctx = (uint32_t)(kRoom * together); c.n_batch = c.n_ubatch = 512; c.n_threads = c.n_threads_batch = hands(); c.no_perf = true; ctx_ = llama_init_from_model(model_, c); if (!ctx_) { err = "There is not enough memory to translate."; return false; }
     batch_ = llama_batch_ext_init(ctx_); lanes_.resize((size_t)together); auto s = llama_sampler_chain_default_params(); s.no_perf = true; pick_ = llama_sampler_chain_init(s); llama_sampler_chain_add(pick_, llama_sampler_init_greedy()); return true;
   }
   void tell(const Json& j) {

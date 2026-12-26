@@ -28,7 +28,7 @@ export default {
   mac: {
     category: 'public.app-category.video', target: ['dmg', 'zip'], icon: 'assets/icon.icns', minimumSystemVersion: '15.0', hardenedRuntime: true, entitlements: allowed, entitlementsInherit: allowed, ...(signed ? { notarize: !!process.env.APPLE_TEAM_ID } : { identity: '-', notarize: false }),
     extendInfo: {
-      LSArchitecturePriority: ['arm64'], CFBundleDevelopmentRegion: 'en', CFBundleURLTypes: [{ CFBundleURLName: 'Beryl', CFBundleTypeRole: 'Viewer', CFBundleURLSchemes: ['beryl', 'lada-player'] }],
+      LSArchitecturePriority: [process.arch === 'arm64' ? 'arm64' : 'x86_64'], CFBundleDevelopmentRegion: 'en', CFBundleURLTypes: [{ CFBundleURLName: 'Beryl', CFBundleTypeRole: 'Viewer', CFBundleURLSchemes: ['beryl', 'lada-player'] }],
       CFBundleDocumentTypes: [{ CFBundleTypeName: 'Video', LSItemContentTypes: ['public.movie', 'public.video'] }, { CFBundleTypeName: 'Video file', CFBundleTypeExtensions: videoExtensions }].map((t) => ({ CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Alternate', ...t })),
       ...Object.fromEntries(['DesktopFolder', 'DocumentsFolder', 'DownloadsFolder', 'RemovableVolumes', 'NetworkVolumes'].map((k) => [`NS${k}UsageDescription`, why])),
       // Electron asks for these by itself; Beryl never does

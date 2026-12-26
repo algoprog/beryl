@@ -97,6 +97,9 @@ bool whole(const std::string& s) { // no character of it is cut
   size_t i = s.size(); int n = 0; while (i > 0 && n < 4 && ((unsigned char)s[i - 1] & 0xC0) == 0x80) { i--; n++; } if (!i) return s.empty(); const unsigned char c = (unsigned char)s[i - 1]; return n == (c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0);
 }
 
+/// Without a graphics chip the processor does it all, with each of its cores.
+int hands() { return ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) || ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU) ? 4 : clampv((int)std::thread::hardware_concurrency() / 2, 4, 12); }
+
 class Listener {
  public:
   struct Options { std::string speech, voice, input, language, likely, known; int sound = -1, beam = 1; double from = 0; bool times = true; };
@@ -110,7 +113,7 @@ class Listener {
   void run() { double t; while ((t = place()) > -1e17) { begin(t); while (step()) {} } say(Json::object({{"event", "done"}})); }
 
  private:
-  Sound sound_; whisper_context* ctx_ = nullptr; whisper_state* state_ = nullptr; whisper_vad_context* voice_ = nullptr; int beam_ = 1;
+  Sound sound_; whisper_context* ctx_ = nullptr; whisper_state* state_ = nullptr; whisper_vad_context* voice_ = nullptr; int beam_ = 1; const int hands_ = hands();
   std::mutex m_; std::condition_variable cv_; double at_ = 0, rest_ = 0; std::vector<std::pair<double, double>> done_; // stretches that were listened to
   int language_ = -1, likely_ = -1, looked_ = 0; bool given_ = false; std::vector<double> sum_;
   // The stretch it is at: sound from sample `first_` on, and how likely somebody speaks in each step of it. `pos_`: steps of it that are done.
@@ -199,7 +202,7 @@ class Listener {
   }
   /// Has the model write down one piece. `empty`: nobody seems to speak in all of it. Then it is asked only once: what it is not sure of does not count.
   void read(const float* p, int n, int a, int b, int language, Heard& h, bool empty = false) {
-    auto w = whisper_full_default_params(beam_ > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY); w.n_threads = 4; w.print_progress = w.print_realtime = w.print_timestamps = false; w.no_context = true; w.suppress_nst = true; w.greedy.best_of = 2; w.beam_search.beam_size = beam_; w.temperature_inc = empty ? 0 : 0.4f; const std::string lang = whisper_lang_str(language); w.language = lang.c_str();
+    auto w = whisper_full_default_params(beam_ > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY); w.n_threads = hands_; w.print_progress = w.print_realtime = w.print_timestamps = false; w.no_context = true; w.suppress_nst = true; w.greedy.best_of = 2; w.beam_search.beam_size = beam_; w.temperature_inc = empty ? 0 : 0.4f; const std::string lang = whisper_lang_str(language); w.language = lang.c_str();
     int passes = 0; w.encoder_begin_callback = [](whisper_context*, whisper_state*, void* u) { return (*(int*)u)++ == 0; }; w.encoder_begin_callback_user_data = &passes; if (whisper_full_with_state(ctx_, state_, w, p, n)) return; // one pass; what it leaves out is in the next piece
     const double t0 = time(a), t1 = time(b); const bool close = unspaced(lang); struct Bit { double at; std::string text; float p; bool begins, voice; }; std::vector<Bit> bits; double sum = 0; int count = 0; h.upTo = t0;
     const int all = whisper_full_n_segments_from_state(state_); std::vector<std::string> said; for (int i = 0; i < all; i++) said.push_back(bare(whisper_full_get_segment_text_from_state(state_, i)));

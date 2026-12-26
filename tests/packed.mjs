@@ -10,7 +10,7 @@ import path from 'node:path';
 import { launch, sleep } from './drive.mjs';
 
 if (!process.env.APP) { console.error('Say which app: APP=.../Beryl.app/Contents/MacOS/Beryl'); process.exit(2); }
-const here = import.meta.dirname, mac = process.platform === 'darwin', own = path.dirname(realpathSync(process.env.APP)), engine = process.env.ENGINE || path.join(own, mac ? '../Resources' : 'resources', 'engine'), exe = process.platform === 'win32' ? '.exe' : '';
+const here = import.meta.dirname, mac = process.platform === 'darwin', apple = mac && process.arch === 'arm64', own = path.dirname(realpathSync(process.env.APP)), engine = process.env.ENGINE || path.join(own, mac ? '../Resources' : 'resources', 'engine'), exe = process.platform === 'win32' ? '.exe' : '';
 const dir = mkdtempSync(path.join(tmpdir(), 'lada-packed-')); process.once('exit', () => rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })); for (const f of ['sample.mp4', 'sample.en.srt']) copyFileSync(path.join(here, f), path.join(dir, f)); const film = path.join(dir, 'sample.mp4');
 let bad = 0; const began = Date.now(), check = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'BAD ', `${((Date.now() - began) / 1000).toFixed(1).padStart(5)} s `, what, more); }, part = async (name, fn) => { try { await fn(); } catch (e) { check(name, false, e.message.split('\n').slice(0, 3).join(' ')); } };
 
@@ -23,7 +23,7 @@ await part('beryl-script', () => { // it runs what YouTube wants to be worked ou
 
 // a window that can be seen on Linux, where Chromium draws a hidden one only once or twice a second
 const a = await launch({ visible: process.platform === 'linux' }), about = await a.run(() => lada.start()); check('the app opens', true, `version ${about.version}`); const wanted = JSON.parse(readFileSync(path.join(here, '..', 'app', 'package.json'), 'utf8')).version; check('it is the version it should be', about.version === wanted, wanted);
-let without = ''; await part('the engine', async () => { await a.until(() => /ready|failed/.test(test.player.engine.phase), 240000); const e = await a.run(() => test.player.engine); without = e.without || ''; check(without ? 'the engine runs, and knows that it has no graphics chip here' : 'the engine has loaded its models', e.phase === 'ready' && !(mac && without), e.device || without || `${e.error} ${e.detail || ''}`); });
+let without = ''; await part('the engine', async () => { await a.until(() => /ready|failed/.test(test.player.engine.phase), 240000); const e = await a.run(() => test.player.engine); without = e.without || ''; check(without ? 'the engine runs, and knows that it has no graphics chip here' : 'the engine has loaded its models', e.phase === 'ready' && !(apple && without), e.device || without || `${e.error} ${e.detail || ''}`); });
 await a.run(() => { test.player.video.muted = true; test.player.want({ restore: false, upscale: false, smooth: false }); });
 await part('watching', async () => {
   await a.run((f) => { test.play(f); }, film); await a.until(() => test.player.error || (test.player.time > 1.5 && !test.player.waiting), 60000); const p = await a.run(() => { const v = test.player.video; return { error: test.player.error, time: test.player.time, wide: v.videoWidth, high: v.videoHeight, sound: v.webkitAudioDecodedByteCount, line: document.querySelector('.subtitles, #subtitles')?.innerText || '' }; });
@@ -41,7 +41,7 @@ else await part('all three switches', async () => {
 });
 await a.run(() => test.leave());
 await part('converting', async () => {
-  for (const [name, o] of [['HEVC', { format: 'mp4', codec: 'hevc', restore: !without }], without ? ['H.264', { format: 'mkv', codec: 'h264', restore: false }] : ['H.264, twice as large', { format: 'mp4', codec: 'h264', upscale: true }], ...(mac ? [] : [['ProRes', { format: 'mov', codec: 'prores', restore: false }]])]) {
+  for (const [name, o] of [['HEVC', { format: 'mp4', codec: 'hevc', restore: !without }], without ? ['H.264', { format: 'mkv', codec: 'h264', restore: false }] : ['H.264, twice as large', { format: 'mp4', codec: 'h264', upscale: true }], ...(apple ? [] : [['ProRes', { format: 'mov', codec: 'prores', restore: false }]])]) {
     await a.run((f, o) => lada.convert([{ path: f }], { quality: 0.65, suffix: ' (made)', folder: '', ...o }), film, o); await a.until(() => /done|failed/.test(test.queue.jobs.at(-1)?.state), 180000); const j = await a.run(() => test.queue.jobs.at(-1)), made = j.state === 'done' && JSON.parse(execFileSync(path.join(engine, `lada-engine${exe}`), ['probe', j.output], { encoding: 'utf8' }));
     check(`converted to ${name}`, made && Math.abs(made.duration - 8) < 0.2 && made.videoCodec === o.codec && made.width === (o.upscale ? 1280 : 640) && made.audio.length === 1, made ? `${made.width}×${made.height}, ${made.duration.toFixed(1)} s, ${(statSync(j.output).size / 1e3).toFixed(0)} KB, in ${j.took?.toFixed(1)} s` : j.error);
   }
@@ -58,4 +58,8 @@ await part('a video on a website', async () => { // which needs yt-dlp: it is fe
 });
 await part('the window', async () => { const popped = await a.run(() => !!window.open('https://example.invalid/')); await a.run(() => { location.href = 'https://example.invalid/'; }); await sleep(300); const at = await a.run(() => location.href); check('the page opens no other window and goes nowhere else', !popped && at.startsWith('app://'), at); });
 await part('the extension', async () => { const folder = path.join(a.profile, 'Chrome extension'); await a.run(() => lada.browserFolder()); await sleep(300); check('the extension for Chrome is laid out', ['manifest.json', 'worker.js', 'stream.js'].every((f) => existsSync(path.join(folder, f)))); });
+if (process.platform === 'win32') await part('closing the window', async () => {
+  const shut = async (app, browser) => { await app.run((browser) => lada.setSettings({ browser }), browser); await app.run(() => { setTimeout(() => window.close(), 100); }); return Promise.race([app.closed.then(() => true), sleep(8000).then(() => false)]); };
+  check('it ends Beryl', await shut(await launch(), false)); check('but not while videos in Chrome are on', !await shut(a, true) && (await fetch('http://127.0.0.1:47815/')).status === 404);
+});
 const wrong = a.errors.filter((e) => !/404|416/.test(e)); check('no errors in the page', !wrong.length, wrong.join(' | ')); if (bad) console.log(a.log.split('\n').filter((l) => l && !/DevTools listening/.test(l)).slice(-30).join('\n')); await a.close(); console.log(bad ? `${bad} BAD` : 'All is well.'); process.exit(bad ? 1 : 0);

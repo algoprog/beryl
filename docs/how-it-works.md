@@ -2,7 +2,7 @@
 
 Lada finds mosaics with one neural network and fills them in with another. Lada's own program runs both through PyTorch. On this Mac that gives 49 pictures a second with one mosaic: fine for converting, too little to watch 60 pictures a second or several mosaics at once. This app keeps the models and replaces everything around them, so that there is room to restore while playing, and on top of that for super-resolution and 60 pictures a second.
 
-This page describes the Mac, for which it was written and on which everything was measured. What is different elsewhere: [Beryl on Windows and Linux](windows-and-linux.md).
+This page describes the Mac with an Apple chip, for which it was written and on which everything was measured. What is different elsewhere: [Beryl on Windows, Linux and Macs with Intel chips](windows-and-linux.md).
 
 ## The parts
 
@@ -13,7 +13,7 @@ This page describes the Mac, for which it was written and on which everything wa
 | `extension` | The extension for Chrome: finds the video in a page, shows the improved picture over it, and has the button for downloading |
 | `engine/src` | The engine (C++20): reading, tracking, windows, blending masks, finished video, writing files, the protocol |
 | `engine/src/apple` | Its Apple part: VideoToolbox, Core ML on the Neural Engine, Metal on the graphics chip |
-| `engine/src/vulkan` | Its part for Windows and Linux: ncnn on graphics chips with Vulkan |
+| `engine/src/vulkan` | Its part for Windows, Linux and Intel Macs: ncnn on graphics chips with Vulkan |
 | `engine/src/speech` | Two small programs of their own: `beryl-listen` writes down what is said, `beryl-translate` translates |
 | `engine/src/script` | A third one, `beryl-script`: runs the JavaScript some websites ask for, locked in |
 | `engine/resources` | The converted models, and on a Mac the compiled Metal code |
