@@ -119,7 +119,7 @@ export class Web extends EventEmitter {
       }
       x.state = 'done'; this.#bytes += x.have;
     } catch (e) {
-      x.state = 'none'; if (!signal.aborted) { x.error = e; setTimeout(() => { x.error = null; }, 3000).unref(); if (x.waiting.size) { console.error('from the web:', e.message); this.emit('trouble', { id: p.v.id, error: e.status ? `The website sends no more of this video (answer ${e.status}).` : 'The website sends no more of this video. Is this Mac online?' }); } }
+      x.state = 'none'; if (!signal.aborted) { x.error = e; setTimeout(() => { x.error = null; }, 3000).unref(); if (x.waiting.size) { console.error('from the web:', e.message); this.emit('trouble', { id: p.v.id, error: e.status ? `The website sends no more of this video (answer ${e.status}).` : 'The website sends no more of this video. Is this computer online?' }); } }
     } finally { first?.body?.cancel().catch(() => {}); await f?.close(); this.#loading.delete(l); this.#wake(x); if (this.#videos.has(p.v.id)) { this.#tidy(); this.#plan(); } }
   }
   /** Fetches what is still missing of a piece. */

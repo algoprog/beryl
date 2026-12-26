@@ -13,7 +13,7 @@ const WHY = [ // what the program says, and what it means
   [/not a bot|cookies|log[- ]?in|sign[- ]?in|logged[- ]in|members?[- ]only|subscri(be|ption)|private|premium|authenticat|your age|age[- ]restrict|registered|account/i, 'signIn', 'This video only shows to people who are signed in.'],
   [/(your|this|the) (country|region|location)|geo[- ]?(restrict|block)/i, 'country', 'The website doesn’t show this video in your country.'],
   [/\b(404|410)\b|removed|deleted|no longer|does not exist|terminated/i, 'gone', 'This video isn’t there any more.'], [/unavailable|not available/i, 'absent', 'The website says that this video isn’t available.'],
-  [/resolve|timed? ?out|connection|unreachable|temporary failure|certificate/i, 'offline', 'The website can’t be reached. Is this Mac online?'],
+  [/resolve|timed? ?out|connection|unreachable|temporary failure|certificate/i, 'offline', 'The website can’t be reached. Is this computer online?'],
   [/\b(401|403|429|503)\b|forbidden|anti-bot|captcha|cloudflare/i, 'refused', 'The website doesn’t let this app in.'],
 ];
 const problem = (message, code) => Object.assign(new Error(message), { code });

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0
-// How the app is packed. `bundle.mjs` has laid out the engine and the licences before. What is made lies in dist/.
+// How the app is packed, on the kind of computer it is for. `bundle.mjs` has laid out the engine and the licences before. What is made
+// lies in dist/.
 // A Mac build is signed when a certificate is given (CSC_LINK, CSC_KEY_PASSWORD), and looked at by Apple ("notarized") when
 // an Apple Account is too (APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID). Without them it runs on the computer that
 // made it, which is enough to use it there. Either way it runs under the same limits (Apple's hardened runtime).
@@ -21,8 +22,9 @@ export default {
   },
   electronLanguages: ['en', 'en-US'], // the app is in English
   npmRebuild: false, artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
-  // Electron's switches: this app can not be used as a plain Node with its permissions, nor be given other code to run
-  electronFuses: { runAsNode: false, enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false, enableEmbeddedAsarIntegrityValidation: true, onlyLoadAppFromAsar: true, grantFileProtocolExtraPrivileges: false },
+  // Electron's switches: this app can not be given other code to run. On a Mac it can't be used as a plain Node either, with its permissions;
+  // elsewhere yt-dlp needs one for YouTube (main/program.js)
+  electronFuses: { runAsNode: process.platform !== 'darwin', enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false, enableEmbeddedAsarIntegrityValidation: true, onlyLoadAppFromAsar: true, grantFileProtocolExtraPrivileges: false },
   mac: {
     category: 'public.app-category.video', target: ['dmg', 'zip'], icon: 'assets/icon.icns', minimumSystemVersion: '15.0', hardenedRuntime: true, entitlements: allowed, entitlementsInherit: allowed, ...(signed ? { notarize: !!process.env.APPLE_TEAM_ID } : { identity: '-', notarize: false }),
     extendInfo: {
@@ -34,4 +36,17 @@ export default {
     },
   },
   dmg: { title: 'Beryl', contents: [{ x: 150, y: 200 }, { x: 390, y: 200, type: 'link', path: '/Applications' }], window: { width: 540, height: 380 } },
+  win: { target: ['nsis'], icon: 'assets/icon.ico' },
+  // it is installed for one user, so it needs no program that asks for the administrator. What Windows is told about it: assets/installer.nsh
+  nsis: { oneClick: true, perMachine: false, deleteAppDataOnUninstall: false, packElevateHelper: false },
+  // the older AppImage needs a library that new systems no longer have, and always runs without Chromium's sandbox; this one leaves the
+  // sandbox out only where the system does not allow it
+  toolsets: { appimage: '1.0.3' },
+  linux: {
+    target: ['AppImage', 'deb'], icon: 'assets/icons', category: 'AudioVideo;Video;Player', synopsis: 'Plays videos, restored, sharper and smoother', maintainer: 'Beryl contributors', desktop: { entry: { Keywords: 'video;movie;film;player;subtitles;convert;download;' } },
+    mimeTypes: [...['mp4', 'x-matroska', 'webm', 'quicktime', 'x-msvideo', 'x-ms-wmv', 'x-ms-asf', 'x-flv', 'mp2t', 'mpeg', 'ogg', '3gpp', 'vnd.divx'].map((t) => `video/${t}`), 'application/mxf', 'application/vnd.rn-realmedia-vbr', 'x-scheme-handler/beryl' /* so that the extension can start it */],
+    extraResources: [{ from: 'assets/icons/256x256.png', to: 'icon.png' }], // for the windows themselves: an AppImage installs nothing that would tell the desktop which icon is theirs
+    syncDesktopName: true,
+  },
+  deb: { recommends: ['libvulkan1', 'mesa-vulkan-drivers'] }, // the way to the graphics chip; most have it
 };

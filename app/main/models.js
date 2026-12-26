@@ -30,7 +30,7 @@ export class Models {
       signal?.throwIfAborted(); let have = await size(part); progress(have);
       if (have < m.size) {
         let why = null; try { await this.#more(places[at] + m.file, part, have, m.size, progress, signal); } catch (e) { why = e; } signal?.throwIfAborted(); const now = await size(part); if (now > have) tries = 0; have = now;
-        if (have < m.size) { if (why?.gone && at + 1 < places.length) { at++; continue; } if (++tries > 5) throw new Error(why?.gone ? 'The models can’t be found where they should be.' : 'The download stopped. Is this Mac online? What there is already is kept.'); await wait(Math.min(15000, 700 * 2 ** tries), signal); continue; }
+        if (have < m.size) { if (why?.gone && at + 1 < places.length) { at++; continue; } if (++tries > 5) throw new Error(why?.gone ? 'The models can’t be found where they should be.' : 'The download stopped. Is this computer online? What there is already is kept.'); await wait(Math.min(15000, 700 * 2 ** tries), signal); continue; }
       }
       if (have === m.size && await digest(part, signal) === m.sha256) { await rename(part, file); return; } await rm(part, { force: true }); if (++bad > 1) throw new Error('What was downloaded is damaged. Try it again later.');
     }

@@ -78,7 +78,7 @@ void Server::endStream(const std::string& place) { auto it = media_.find(place);
 void Server::stream(const Json& j) {
   const int s = j["stream"].integer(); const std::string place = j["place"].str(); endStream(place); StreamOptions o; o.finished = j["finished"].boolean(); o.ahead = j["ahead"].num(30); o.stride = stride_;
   if (o.finished) { o.restore = j["restore"].boolean(true); o.extras = extrasOf(j); o.reach = j["reach"].num(0); o.reserve = (int)j["reserve"].integer(0); o.sound = j["sound"].boolean(true); o.exact = j["exact"].boolean(); }
-  o.audio = j["audio"].integer(-1); o.delay = clampv(j["delay"].num(), -8., 60.);
+  o.hevc = j["hevc"].boolean(true); o.audio = j["audio"].integer(-1); o.delay = clampv(j["delay"].num(), -8., 60.);
   if (const std::string p = j["path"].str(); p.rfind("feed:", 0) == 0) Feed::make(p.substr(5), [this](Json e) { say(e); }); // its data may still be on the way
   auto& m = media_[place]; m = std::make_shared<MediaStream>(be_, pool_, [this, s](const uint8_t* b, size_t n) { const uint32_t h = (uint32_t)s; send('M', &h, 4, b, n); return true; }, [this, s](const Json& i) { Json k = i; k.set("stream", s); say(k); });
   m->start(j["path"].str(), j["time"].num(), o); say(Json::object({{"id", j["id"]}, {"ok", true}}));

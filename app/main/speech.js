@@ -10,7 +10,7 @@ import { inEnglish } from '../ui/language.js';
 import { Helper } from './helper.js';
 import { lines, Pieces, piecesOf, srt, unwanted } from './lines.js';
 
-const LANES = 4, KEPT = 300; // how many pieces are translated at a time; for how many videos what was made is kept
+const EXE = process.platform === 'win32' ? '.exe' : '', LANES = 4, KEPT = 300; // how many pieces are translated at a time; for how many videos what was made is kept
 export const SPOKEN = '*'; // instead of a language: as it is spoken
 const NOBODY = 'Nobody speaks in this video', HEARD_AS = { jv: 'jw', fil: 'tl', nb: 'no' }; // what the speech model calls some languages
 const tag = (l) => Intl.getCanonicalLocales(l)[0], short = (l) => l.split('-')[0], same = (a, b) => !!a && !!b && short(a) === short(b);
@@ -114,7 +114,7 @@ export class Speech extends EventEmitter {
   #listen(j) {
     if (this.#job !== j) return; const s = j.set, code = (l) => HEARD_AS[short(l)] || short(l), args = ['--speech', this.models.path('speech'), '--voice', this.models.path('voice'), '--input', this.input(j.file), '--from', String(j.time), '--sound', String(s.sound)];
     if (s.language) args.push('--language', code(s.language)); else if (j.likely) args.push('--likely', code(j.likely)); if (s.known.length) args.push('--known', s.known.map((x) => x.join('-')).join());
-    const h = j.listener = new Helper(path.join(this.dir, 'listen', 'beryl-listen'), args); j.pieces = new Pieces(); if (j.rest) h.send({ cmd: 'rest', times: j.rest });
+    const h = j.listener = new Helper(path.join(this.dir, 'listen', `beryl-listen${EXE}`), args); j.pieces = new Pieces(); if (j.rest) h.send({ cmd: 'rest', times: j.rest });
     h.on('message', (m) => {
       if (m.event === 'failed') this.#failed(j, m.error); else if (m.event === 'ready') { if (!j.fetching) this.#state(j, { phase: 'listening' }); } else if (m.event === 'language') this.#language(j, tag(m.language), m.again);
       else if (m.event === 'said') { s.known = cover(s.known, m.from, m.to); j.heard = m.done; this.#take(j, j.pieces.add(m)); } else if (m.event === 'done') { this.#take(j, j.pieces.rest()); s.whole = true; h.stop(); j.listener = null; this.#look(j); }
@@ -133,7 +133,7 @@ export class Speech extends EventEmitter {
   async #translate(j) {
     const s = j.set; if (j.translating || own(s, j.into) || (s.whole ? !s.pieces.length : !s.language)) return; j.translating = true; s.into[j.into] ??= {}; if (s.whole && s.pieces.every((p) => key(p) in s.into[j.into])) return;
     try { await this.#fetch(j, ['translate']); } catch (e) { this.#failed(j, e); return; } if (this.#job !== j) return; if (own(s, j.into)) { j.translating = false; return; }
-    const h = j.translator = new Helper(path.join(this.dir, 'translate', 'beryl-translate'), ['--model', this.models.path('translate'), '--together', String(LANES)]); if (j.rest) h.send({ cmd: 'rest', times: j.rest });
+    const h = j.translator = new Helper(path.join(this.dir, 'translate', `beryl-translate${EXE}`), ['--model', this.models.path('translate'), '--together', String(LANES)]); if (j.rest) h.send({ cmd: 'rest', times: j.rest });
     h.on('message', (m) => {
       if (m.event === 'failed') { this.#failed(j, m.error); return; } if (m.event === 'ready') { this.#more(j); return; } const p = j.asking.get(m.id); if (!p) return; j.asking.delete(m.id);
       if ((m.cut || m.error) && !j.alone.has(p)) j.alone.add(p); /* it did not come to an end, or was too long: once more, without the ones before */ else { s.into[j.into][key(p)] = m.error || m.cut ? '' : cleaned(m.text, p.text); this.#show(j, p, true); } this.#more(j); this.#look(j);

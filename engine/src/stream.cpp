@@ -51,9 +51,9 @@ bool MediaStream::run(const std::string& path, double t, std::string& err) {
   }
   Reader rd; if (!rd.open(path, be_, err, false, std::max(0., start), [this] { return stop_.load(); })) return false; AVFormatContext* in = rd.format(); AVStream* v = rd.video(); const AVCodecParameters* vp = v->codecpar; const AVPixFmtDescriptor* pd = av_pix_fmt_desc_get((AVPixelFormat)vp->format);
   const bool plain = pd && pd->log2_chroma_w == 1 && pd->log2_chroma_h == 1; // copy what the player decodes itself, encode the rest
-  const Target target = o_.finished ? targetFor(o_.extras, rd.decoder()->width, rd.decoder()->height, rd.fps(), rotationOf(v)) : Target(); const bool deep = o_.finished && pd && pd->comp[0].depth > 8; // finished video keeps 10 bits
+  const Target target = o_.finished ? targetFor(o_.extras, rd.decoder()->width, rd.decoder()->height, rd.fps(), rotationOf(v)) : Target(); const bool deep = o_.finished && o_.hevc && pd && pd->comp[0].depth > 8; // finished video keeps 10 bits, where that can be shown
   if (o_.finished && !o_.restore && !target.any()) { err = "This video is already as sharp and smooth as this screen can show."; return false; }
-  const bool copyVideo = !o_.finished && plain && ((vp->codec_id == AV_CODEC_ID_H264 && pd->comp[0].depth == 8 && vp->field_order <= AV_FIELD_PROGRESSIVE) || vp->codec_id == AV_CODEC_ID_HEVC || vp->codec_id == AV_CODEC_ID_VP9 || vp->codec_id == AV_CODEC_ID_AV1);
+  const bool copyVideo = !o_.finished && plain && ((vp->codec_id == AV_CODEC_ID_H264 && pd->comp[0].depth == 8 && vp->field_order <= AV_FIELD_PROGRESSIVE) || (vp->codec_id == AV_CODEC_ID_HEVC && o_.hevc) || vp->codec_id == AV_CODEC_ID_VP9 || vp->codec_id == AV_CODEC_ID_AV1);
   const bool named = o_.audio >= 0 && o_.audio < (int)in->nb_streams && in->streams[o_.audio]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO; std::unique_ptr<OtherSound> other; if (o_.sound && soundOf(path) != path) { other = std::make_unique<OtherSound>(); if (!other->open(soundOf(path), [this] { return stop_.load(); }, err)) return false; }
   const int ai = other || !o_.sound ? -1 : named ? o_.audio : av_find_best_stream(in, AVMEDIA_TYPE_AUDIO, -1, rd.video()->index, nullptr, 0); AVStream* a = other ? other->stream() : ai >= 0 ? in->streams[ai] : nullptr; const bool copyAudio = a && (a->codecpar->codec_id == AV_CODEC_ID_AAC || a->codecpar->codec_id == AV_CODEC_ID_OPUS || a->codecpar->codec_id == AV_CODEC_ID_FLAC);
 
@@ -67,7 +67,7 @@ bool MediaStream::run(const std::string& path, double t, std::string& err) {
     vo = avformat_new_stream(out, nullptr);
     if (copyVideo) { avcodec_parameters_copy(vo->codecpar, vp); vo->codecpar->codec_tag = vp->codec_id == AV_CODEC_ID_HEVC ? MKTAG('h', 'v', 'c', '1') : 0; vo->time_base = v->time_base; }
     else {
-      enc = openEncoder(be_, o_.finished ? "hevc" : "h264", deep ? 10 : 8, o_.finished ? kFinishedQuality : 0.8, true, [&](AVCodecContext* e) {
+      enc = openEncoder(be_, o_.finished && o_.hevc ? "hevc" : "h264", deep ? 10 : 8, o_.finished ? kFinishedQuality : 0.8, true, [&](AVCodecContext* e) {
       e->width = o_.finished ? target.width : f->width; e->height = o_.finished ? target.height : f->height;
       if (target.smooth) { e->time_base = {1, Target::kClock}; e->framerate = {Target::kClock, target.step}; } else { e->time_base = v->time_base; e->framerate = av_d2q(rd.fps(), 100000); } e->gop_size = std::max(12, (int)av_q2d(e->framerate)); if (o_.finished) av_opt_set_int(e->priv_data, "prio_speed", 1, 0); e->max_b_frames = 0; e->sample_aspect_ratio = av_guess_sample_aspect_ratio(in, v, nullptr);
       e->color_range = f->color.full ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG; e->colorspace = f->color.matrix == 709 ? AVCOL_SPC_BT709 : f->color.matrix == 2020 ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_SMPTE170M; e->color_primaries = rd.decoder()->color_primaries; e->color_trc = rd.decoder()->color_trc; e->flags |= AV_CODEC_FLAG_GLOBAL_HEADER; av_opt_set_int(e->priv_data, "realtime", 1, 0);

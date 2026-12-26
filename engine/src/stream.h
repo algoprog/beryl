@@ -12,6 +12,7 @@ struct StreamOptions {
   double reach = 0; int reserve = 0, stride = 1;        // how much may be restored ahead of time, as in PipelineOptions
   int audio = -1; double delay = 0;                     // which sound track (-1: the best one), and seconds it comes later than in the file
   bool sound = true, exact = false;                     // exact: with the first picture at or after the given time, not the one on screen then
+  bool hevc = true;                                     // the player understands HEVC, also with 10 bits; everyone understands H.264
 };
 
 class MediaStream {

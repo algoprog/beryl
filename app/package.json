@@ -10,6 +10,7 @@
   "private": true,
   "type": "module",
   "main": "main/main.js",
+  "desktopName": "com.hydor.beryl.desktop",
   "scripts": {
     "start": "electron .",
     "pack": "node bundle.mjs && electron-builder --config electron-builder.config.mjs --dir --publish never",

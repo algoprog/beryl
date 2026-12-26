@@ -7,7 +7,7 @@
 import { Beside } from './beside.js';
 import { clamp, errorText, lada, screenSize } from './lib.js';
 import { Renderer } from './render.js';
-import { StreamSource } from './stream.js';
+import { hevc, StreamSource } from './stream.js';
 
 const AHEAD = 15, REACH = 300, PATCH = 114736, HOLD = 0.07; // seconds always restored in advance; how far on it looks for the next mosaics; bytes of a patch; pause when less than this is left
 const FINISHED = 24, FIRST = [0.4, 1.5, 3, 5]; // seconds of finished video in advance (up to 7 MB each); how much of it has to be there to begin, and after each time it ran out
@@ -36,11 +36,11 @@ export class Player extends EventTarget {
     this.close(); const ticket = this.ticket = {}; this.loading = true; this.file = { path, name: how?.name || path.split(/[\\/]/).pop() }; this.start = time; this.wantPlay = true; this.waiting = true; if (how) this.again = () => this.open(path, time, how); this.#changed();
     try {
       const file = await lada.open(path, true, screenSize(), how); if (ticket !== this.ticket) return; this.file = file; if (file.web) this.again = () => this.open(path, this.time, { ...file.web, name: file.name }); const i = file.info, plain = !file.web && i.chroma === '420' && (i.bits === 8 || i.videoCodec !== 'h264') && /mp4|matroska|webm/.test(i.container);
-      this.view.size(i.width, i.height, i.rotation / 90); this.view.full = i.full; this.playable = plain && VIDEO.has(i.videoCodec) && i.audio.every((a, n) => n > 0 || AUDIO.has(a.codec)); this.#load(clamp(time, 0, Math.max(0, i.duration - 1))); this.dispatchEvent(new Event('opened'));
+      this.view.size(i.width, i.height, i.rotation / 90); this.view.full = i.full; this.playable = plain && VIDEO.has(i.videoCodec) && (i.videoCodec !== 'hevc' || hevc()) && i.audio.every((a, n) => n > 0 || AUDIO.has(a.codec)); this.#load(clamp(time, 0, Math.max(0, i.duration - 1))); this.dispatchEvent(new Event('opened'));
     } catch (e) { if (ticket === this.ticket) { this.loading = false; this.error = errorText(e); this.wantPlay = false; this.#changed(); } }
   }
   /** What is switched on and changes something about this video. */
-  #plan() { const w = this.wants, { can } = this.file.info, more = !this.broken && this.engine.phase !== 'failed'; return { restore: w.restore, upscale: more && w.upscale && can.upscale, smooth: more && w.smooth && can.smooth }; }
+  #plan() { const w = this.wants, { can } = this.file.info, { phase, without } = this.engine, more = !this.broken && !without && phase !== 'failed'; return { restore: w.restore && !without, upscale: more && w.upscale && can.upscale, smooth: more && w.smooth && can.smooth }; }
   /** Shows the file from `t` on, in the way `#plan` needs. The last picture stays until there is a new one. */
   #load(t) {
     const { video, file: { info, path, url } } = this, first = info.startTime || 0, plan = this.#plan(), old = this.stream; this.stream = null; old?.close(); this.beside.close(); this.plan = plan; this.start = t; this.marks = []; this.speed = 0; this.stalls = 0; this.frame = 1 / (info.fps || 30);
@@ -65,8 +65,9 @@ export class Player extends EventTarget {
   get time() { return this.video.readyState || this.stream ? this.video.currentTime : this.start || 0; }
   get duration() { const d = this.video.duration; return Number.isFinite(d) && d > 0 ? d : this.file?.info?.duration || 0; }
   get playing() { return this.wantPlay; }
+  get restores() { return this.wants.restore && this.engine.phase !== 'failed' && !this.engine.without; }
   /** Seconds of finished video in front of the playhead. */
-  get lead() { const r = this.range, t = this.time; if (this.finished) return this.stream.complete(t) ? Infinity : this.stream.end(t) - t; if (this.engine.phase === 'failed' || this.unrestored || !this.wants.restore) return Infinity; if (!r || t < r.from - 1e-3) return 0; return r.done ? Infinity : r.to - t; }
+  get lead() { const r = this.range, t = this.time; if (this.finished) return this.stream.complete(t) ? Infinity : this.stream.end(t) - t; if (this.unrestored || !this.restores) return Infinity; if (!r || t < r.from - 1e-3) return 0; return r.done ? Infinity : r.to - t; }
   /** Seconds of a video on a website that are here already. */
   get stock() { const { stream, file } = this; if (!file?.web || !stream || this.finished) return Infinity; const t = this.time; return stream.complete(t) ? Infinity : stream.end(t) - t; }
   /** For how many seconds from here on the engine can do with less of the graphics chip. */
@@ -86,9 +87,9 @@ export class Player extends EventTarget {
     if (settle) this.aim(); this.#settle();
   }
   /** Go on working from here. While the seek bar is dragged this waits until the pointer rests. */
-  aim() { const t = this.time, r = this.range; if (this.finished) { this.stalls = 0; const to = this.stream.seek(t); if (to !== t) this.video.currentTime = to; this.#playhead(); return; } if (this.engine.phase === 'failed' || !this.wants.restore) return; if (r && t >= r.from - 1e-3 && (r.done || t <= r.to + 0.5)) this.#playhead(); else this.#watch(t); }
+  aim() { const t = this.time, r = this.range; if (this.finished) { this.stalls = 0; const to = this.stream.seek(t); if (to !== t) this.video.currentTime = to; this.#playhead(); return; } if (!this.restores) return; if (r && t >= r.from - 1e-3 && (r.done || t <= r.to + 0.5)) this.#playhead(); else this.#watch(t); }
   /** Restore again from here, with new settings. */
-  redo() { if (this.file?.info && !this.error && this.engine.phase === 'ready' && this.wants.restore) { if (this.finished) this.stream.start(this.time); else this.#watch(this.time); if (this.wantPlay) this.waiting = true; this.#settle(); } }
+  redo() { if (this.file?.info && !this.error && this.engine.phase === 'ready' && this.restores) { if (this.finished) this.stream.start(this.time); else this.#watch(this.time); if (this.wantPlay) this.waiting = true; this.#settle(); } }
   step(n) { this.pause(); const from = this.shown >= 0 ? this.shown : this.time; this.seek(Math.max(0, from + (n + 0.5) * this.frame)); if (n > 0) this.stepFrom = from; }
   /** After a jump. A picture may be shown for longer than usual (phones do that in the dark): it began before the engine did, or a step has not reached the next one yet. */
   #arrived() {
@@ -111,8 +112,8 @@ export class Player extends EventTarget {
   }
   #playhead() { const time = this.time + this.offset; lada.engine('playhead', { time }).catch(() => {}); if (this.beside.stream) lada.engine('playhead', { time, place: 'beside' }).catch(() => {}); }
   engineState(s) {
-    const before = this.engine.phase, open = this.file?.info && !this.error; this.engine = s; if (open && s.phase === 'ready' && before !== 'ready' && this.restarted) { if (!this.finished && this.wants.restore) this.#watch(this.time); this.stream?.again(); this.beside.stream?.again(); }
-    if (open && s.phase === 'failed' && this.finished) this.#load(this.time); this.restarted = s.phase !== 'ready' && before === 'ready' ? true : s.phase === 'ready' ? false : this.restarted; this.#settle();
+    const before = this.engine.phase, open = this.file?.info && !this.error; this.engine = s; if (open && s.phase === 'ready' && before !== 'ready' && this.restarted) { if (!this.finished && this.restores) this.#watch(this.time); this.stream?.again(); this.beside.stream?.again(); }
+    if (open && s.without && before !== 'ready') this.want({}); if (open && s.phase === 'failed' && this.finished) this.#load(this.time); this.restarted = s.phase !== 'ready' && before === 'ready' ? true : s.phase === 'ready' ? false : this.restarted; this.#settle();
   }
   #event(m) {
     if (m.event.startsWith('stream')) { this.stream?.event(m); this.beside.stream?.event(m); return; } if (m.event === 'webLost') { this.lost = m.error; if (this.range) this.range.done = false; this.#settle(); return; } if (m.gen !== this.gen || !this.range) return;

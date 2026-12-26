@@ -109,21 +109,32 @@ bool proven(const Maker& m, int bits) {
 
 }  // namespace
 
+std::shared_ptr<VulkanFrame> Waves::picture(int w, int h, double along, IRect c) {
+  constexpr int k = 20; auto f = std::make_shared<VulkanFrame>(); f->width = w; f->height = h; f->at = Layout::of(w, h, 8); f->px = {(uint8_t*)av_malloc(f->at.bytes() + 64), [](uint8_t* p) { av_free(p); }};
+  auto is = [&](int part, double x, double y) { if (x >= c.x && y >= c.y && x < c.x + c.w && y < c.y + c.h) { x = c.x + std::floor((x - c.x) / k) * k + k / 2; y = c.y + std::floor((y - c.y) / k) * k + k / 2; } return (uint8_t)std::lround(Waves::at(part, x - along, y)); };
+  for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) f->px.get()[(size_t)y * f->at.stride + x] = is(0, x, y);
+  for (int y = 0; y < f->at.ch(); y++) for (int x = 0; x < f->at.cw(); x++) for (int i = 0; i < 2; i++) f->px.get()[f->at.chroma() + (size_t)y * f->at.stride + 2 * x + i] = is(1 + i, 2 * x, 2 * y + 0.5); return f;
+}
+
 // ---- backend ----------------------------------------------------------------------------------------------------------
 
 class VulkanBackend : public Backend {
  public:
   explicit VulkanBackend(BackendOptions o) : opt_(std::move(o)), recorders_(gpu_), store_(std::make_shared<Store>()) {}
-  std::string name() const override { return gpu_.name + " (Vulkan)"; }
+  std::string name() const override { return why_.empty() ? gpu_.name + " (Vulkan)" : ""; }
+  std::string without() const override { return why_; }
 
   bool load(std::string& err, const std::function<void(double, const char*)>& progress) override {
-    if (!gpu_.load(err)) return false; enhance_ = std::make_shared<EnhanceModels>(gpu_, models()); restorer_ = std::make_unique<Restorer>(gpu_, opt_.lanes); std::atomic<int> done{0}; const double total = 9;
-    std::string e1, e2; bool ok1 = false, ok2 = false; std::thread a([&] { ok1 = restorer_->load(models(), e1, [&](const char* w) { progress(++done / total, w); }); }), b([&] { ok2 = setDetector(opt_.detector, e2); progress(++done / total, "detector"); });
-    a.join(); b.join(); if (!ok1) err = e1; else if (!ok2) err = e2; if (ok1 && ok2) warmUp(); return ok1 && ok2;
+    for (bool exact : {false, true}) { // the second time without short numbers, with which some drivers have trouble
+      if (!gpu_.load(why_, exact)) return true; recorders_.clear(); enhance_ = std::make_shared<EnhanceModels>(gpu_, models()); restorer_ = std::make_unique<Restorer>(gpu_, opt_.lanes); std::atomic<int> done{0}; const double total = 9;
+      std::string e1, e2; bool ok1 = false, ok2 = false; std::thread a([&] { ok1 = restorer_->load(models(), e1, [&](const char* w) { progress(++done / total, w); }); }), b([&] { ok2 = setDetector(opt_.detector, e2); progress(++done / total, "detector"); });
+      a.join(); b.join(); if (!ok1 || !ok2) { err = ok1 ? e2 : e1; return false; } if (right()) return true; if (!gpu_.half) break;
+    }
+    why_ = "The driver of this computer's graphics chip calculates wrongly. Installing its newest version usually helps."; enhance_.reset(); restorer_.reset(); det_.reset(); return true;
   }
 
   bool setDetector(const std::string& which, std::string& err) override {
-    auto d = std::make_shared<Network>(); if (!d->load(gpu_, models() + "/detector_" + which + ".param", models() + "/detector_" + which + ".bin", err)) return false; std::lock_guard<std::mutex> l(m_); det_ = d; return true;
+    if (!why_.empty()) return true; auto d = std::make_shared<Network>(); if (!d->load(gpu_, models() + "/detector_" + which + ".param", models() + "/detector_" + which + ".bin", err)) return false; std::lock_guard<std::mutex> l(m_); det_ = d; return true;
   }
 
   const AVCodec* findDecoder(int id) override { if (id == AV_CODEC_ID_AV1) if (auto* c = avcodec_find_decoder_by_name("libdav1d")) return c; return avcodec_find_decoder((AVCodecID)id); }
@@ -169,7 +180,7 @@ class VulkanBackend : public Backend {
     return o;
   }
 
-  std::unique_ptr<PictureMaker> makePictures(const EnhanceOptions& o, std::string& err) override { if (!enhance_->load(o.upscale, o.between, err)) return nullptr; return makeVulkanMaker(enhance_, o); }
+  std::unique_ptr<PictureMaker> makePictures(const EnhanceOptions& o, std::string& err) override { if (!enhance_) { err = why_; return nullptr; } if (!enhance_->load(o.upscale, o.between, err)) return nullptr; return makeVulkanMaker(enhance_, o); }
   void warm(bool upscale, bool between) override {
     EnhanceOptions o; o.width = 2560; o.height = 1440; o.upscale = upscale; o.between = between; o.rate = 30; std::string err; auto maker = makePictures(o, err); if (!maker) return; EnhancedPtr last; for (int i = 0; i < 2; i++) { auto e = maker->prepare(grey(1280, 720)); if (!e) return; if (between && last) maker->between(*last, *e, 0.5f); else maker->finish(*e); last = e; }
   }
@@ -190,12 +201,19 @@ class VulkanBackend : public Backend {
   Restorer& restorer() { return *restorer_; }
 
  private:
-  BackendOptions opt_; Gpu gpu_; Recorders recorders_; std::shared_ptr<Store> store_; std::unique_ptr<Restorer> restorer_; std::shared_ptr<EnhanceModels> enhance_; std::mutex m_, tryM_; std::shared_ptr<Network> det_; std::map<std::pair<std::string, int>, bool> tried_;
+  BackendOptions opt_; Gpu gpu_; std::string why_; Recorders recorders_; std::shared_ptr<Store> store_; std::unique_ptr<Restorer> restorer_; std::shared_ptr<EnhanceModels> enhance_; std::mutex m_, tryM_; std::shared_ptr<Network> det_; std::map<std::pair<std::string, int>, bool> tried_;
   std::string models() const { return opt_.resources + "/models"; }
   FramePtr grey(int w, int h) { auto f = std::make_shared<VulkanFrame>(); f->width = w; f->height = h; f->at = Layout::of(w, h, 8); f->px = store_->get(f->at.bytes()); memset(f->px.get(), 128, f->at.bytes()); return f; }
-  /// The first use of everything takes several times as long as the second, so let it not be the person's first video.
-  void warmUp() {
-    auto f = grey(1280, 720); analyse(*f, 0.06f); Window w; w.count = 5; for (int i = 0; i < 5; i++) { WindowFrame q; q.index = i; q.crop = {400, 200, 300, 300}; q.cap = capture(*f, q.crop); w.frames.push_back(std::move(q)); } restorer_->restore(w, [](int, std::vector<uint8_t>&&) {}, std::atomic<bool>{false});
+  /// The first use of everything takes several times as long as the second, so let it not be the person's first video. And what it gives is known,
+  /// as there are drivers that calculate wrongly: the mosaic has to be found in its place, and the waves behind it have to come back.
+  bool right() {
+    const IRect at{440, 220, 240, 240}, crop{400, 180, 320, 320}; Window w; w.count = 5; std::vector<uint8_t> made; Analysis a; constexpr int S = kModelSize; const double k = (double)crop.w / S; double off[2] = {99, 99};
+    for (int i = 0; i < 5; i++) { auto f = Waves::picture(1280, 720, 3 * i, at); if (!i) a = analyse(*f, 0.5f); WindowFrame q; q.index = i; q.crop = crop; q.cap = capture(*f, crop); w.frames.push_back(std::move(q)); }
+    if (restorer_->restore(w, [&](int i, std::vector<uint8_t>&& v) { if (i == 3) made = std::move(v); }, std::atomic<bool>{false}) && !made.empty()) for (int part = 0; part < 3; part++) {
+      const int n = part ? S / 2 : S, s = S / n; const uint8_t* p = made.data() + (part ? S * S + (part - 1) * n * n : 0); double sum = 0; for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) sum += std::fabs(p[y * n + x] - Waves::at(part, crop.x + (x + 0.5) * s * k - 0.5 - 3 * 3, crop.y + (y + 0.5) * s * k - 0.5)); off[part > 0] = part == 2 ? std::max(off[1], sum / n / n) : sum / n / n;
+    }
+    const bool found = a.found.size() == 1 && a.found[0].cls == 0 && std::fabs(a.found[0].box.l - at.x) + std::fabs(a.found[0].box.t - at.y) + std::fabs(a.found[0].box.r - at.x - at.w) + std::fabs(a.found[0].box.b - at.y - at.h) < 40, good = found && off[0] < 8 && off[1] < 8;
+    logf("known picture: %s, %.1f and %.1f off%s", found ? "found" : "not found", off[0], off[1], good ? "" : ", which is wrong"); return good;
   }
   /// Part of a plane, each number the mean of k x k; beyond the picture its edge goes on.
   template <class T> static void cut(const uint8_t* src, int ss, int sw, int sh, uint8_t* dst, int ds, int w, int h, int x0, int y0, int k, int parts) {

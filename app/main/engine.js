@@ -13,7 +13,7 @@ export class Engine extends EventEmitter {
   start(detector = 'fast') {
     this.detector = detector; this.stopping = false; this.set({ phase: 'loading', done: 0 });
     if (!existsSync(this.binary)) { this.set({ phase: 'failed', error: 'The restoration engine is missing from this copy of the app.' }); return; }
-    const p = this.proc = spawn(this.binary, ['serve', '--detector', detector, '--resources', path.join(this.dir, 'resources'), ...this.extra], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const p = this.proc = spawn(this.binary, ['serve', '--detector', detector, '--resources', path.join(this.dir, 'resources'), ...this.extra], { stdio: ['pipe', 'pipe', 'pipe'], cwd: this.dir, windowsHide: true });
     let head = Buffer.alloc(5), headFill = 0, body = null, fill = 0, kind = 0;
     p.stdout.on('data', (chunk) => { // u32 length | u8 kind | payload
       let i = 0;
@@ -28,13 +28,14 @@ export class Engine extends EventEmitter {
     });
     let log = ''; p.stderr.on('data', (d) => { log = (log + d).slice(-4000); if (process.env.LADA_LOG) process.stderr.write(d); });
     p.stdin.on('error', () => {});
-    p.on('error', (e) => this.ended(p, e.message)); p.on('exit', (code, signal) => this.ended(p, `${signal || 'code ' + code}\n${log}`));
+    p.on('error', (e) => this.ended(p, e.message)); p.on('close', (code, signal) => this.ended(p, `${signal || 'code ' + code}\n${log}`, code === 3 ? log.trim().split('\n').pop() : ''));
   }
 
-  ended(p, why) {
+  /** `never`: why trying again will not help. */
+  ended(p, why, never) {
     if (p !== this.proc) return; this.proc = null; for (const w of this.waiting.values()) w.reject(new Error('The engine stopped.')); this.waiting.clear(); if (this.stopping) return;
     this.emit('crash', why); this.crashes++; if (this.stopping) return; // someone had enough of it
-    if (this.state.phase === 'loading' || this.crashes > 3) this.set({ phase: 'failed', error: this.state.error || 'The restoration engine stopped working.', detail: why });
+    if (never) this.set({ phase: 'failed', error: never }); else if (this.state.phase === 'loading' || this.crashes > 3) this.set({ phase: 'failed', error: this.state.error || 'The restoration engine stopped working.', detail: why });
     else { this.set({ phase: 'loading', done: 0 }); setTimeout(() => { if (!this.stopping && !this.proc) this.start(this.detector); }, 400 * this.crashes); }
   }
 
@@ -44,7 +45,7 @@ export class Engine extends EventEmitter {
     if (kind !== 'J') { if (kind === 'T') { const id = b.readUInt32LE(0), w = this.waiting.get(id); this.waiting.delete(id); w?.resolve(b.subarray(4)); } else this.emit({ P: 'patch', S: 'subtitle' }[kind] || 'media', b.buffer); return; }
     const m = JSON.parse(b.toString('utf8'));
     if (m.event) {
-      if (m.event === 'loading') this.set({ phase: 'loading', done: m.done }); else if (m.event === 'ready') { this.set({ phase: 'ready', done: 1, device: m.device, error: '' }); setTimeout(() => { this.crashes = 0; }, 30000).unref?.(); }
+      if (m.event === 'loading') this.set({ phase: 'loading', done: m.done }); else if (m.event === 'ready') { this.set({ phase: 'ready', done: 1, device: m.device, error: '', without: m.without || '' /* why it can not improve pictures here */ }); setTimeout(() => { this.crashes = 0; }, 30000).unref?.(); }
       else if (m.event === 'fatal') this.set({ phase: 'failed', error: m.error }); else this.emit('event', m);
       return;
     }

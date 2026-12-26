@@ -2,12 +2,14 @@
 // Feeds a <video> element with a stream the engine makes: finished video, and files the browser cannot open itself (AVI, WMV,
 // AC-3 sound...). The app's player and the extension for Chrome both use it.
 let next = Math.floor(Math.random() * 2e7) * 100; // numbers of streams, different everywhere
+/** Whether HEVC plays here, also with 10 bits. Outside of Macs that takes a graphics chip that can; where it does not, the engine makes H.264. */
+export const hevc = () => MediaSource.isTypeSupported('video/mp4; codecs="hvc1.2.4.L153.B0"');
 export class StreamSource {
   /** `of`: { engine(command, arguments), path, offset: container time of the video's second 0, duration, place: which of the engine's streams, options: what else it is asked for }. `on`: { failed(error), info(stream), grown(), cut(): whether the end that came is none }. */
   constructor(video, of, on) { Object.assign(this, { video, offset: 0, place: '', options: {}, ...of, on, chunks: [], id: 0, ended: false, sb: null, closed: false }); this.ms = new MediaSource(); this.url = URL.createObjectURL(this.ms); this.opened = new Promise((r) => this.ms.addEventListener('sourceopen', r, { once: true })); video.src = this.url; }
   /** Has the video from `t` on made. `keep`: what is there stays, until something newer comes for the same time. `exact`: not with the picture that is on screen at `t`, but with the first one from there on. */
   start(t, keep = false, exact = false) { this.#begin(t, keep, exact).catch((e) => { if (!this.closed) this.on.failed(e); }); }
-  async #begin(t, keep, exact) { if (!keep) { this.from = t; this.chunks = []; this.fresh = true; } this.keep = keep; this.ended = false; this.id = ++next; const id = this.id; await this.opened; if (!this.closed && id === this.id) await this.engine('stream', { path: this.path, time: t + this.offset, stream: id, place: this.place, exact, ...this.options }); }
+  async #begin(t, keep, exact) { if (!keep) { this.from = t; this.chunks = []; this.fresh = true; } this.keep = keep; this.ended = false; this.id = ++next; const id = this.id; await this.opened; if (!this.closed && id === this.id) await this.engine('stream', { path: this.path, time: t + this.offset, stream: id, place: this.place, exact, hevc: hevc(), ...this.options }); }
   /** The part around `t` that is there without a gap: [from, to]. */
   span(t) { if (!this.fresh) { const b = this.video.buffered; for (let i = 0; i < b.length; i++) if (t >= b.start(i) - 1e-3 && t < b.end(i)) return [b.start(i), b.end(i)]; } return [t, t]; }
   end(t) { return this.span(t)[1]; }

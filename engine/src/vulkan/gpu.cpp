@@ -4,14 +4,15 @@
 
 namespace lp {
 
-bool Gpu::load(std::string& err) {
+bool Gpu::load(std::string& err, bool exact) {
   static std::once_flag once; static bool ok = false;
   std::call_once(once, [] { const char* driver = getenv("BERYL_VULKAN"); ok = !ncnn::create_gpu_instance(driver && *driver ? driver : nullptr) && ncnn::get_gpu_count() > 0; }); // (a driver of one's own, for tests)
-  if (!ok) { err = "No graphics chip with Vulkan was found. Updating the driver of the graphics card usually helps."; return false; }
+  if (!ok) { err = "No graphics chip with Vulkan was found. Installing the newest driver of the graphics card usually helps."; return false; }
   const char* want = getenv("BERYL_GPU"); const int i = want && *want ? clampv(atoi(want), 0, ncnn::get_gpu_count() - 1) : ncnn::get_default_gpu_index(); dev = ncnn::get_gpu_device(i);
   if (!dev || !dev->is_valid()) { err = "The graphics chip could not be used."; return false; }
+  if (dev->info.type() == 3 && !(want && *want)) { err = "No graphics chip with Vulkan was found, only a program that does its work, which is far too slow. Installing the driver of the graphics card usually helps."; return false; }
   auto& d = dev->info; name = d.device_name(); opt.num_threads = 1; opt.vulkan_device_index = i; opt.use_vulkan_compute = true; opt.use_bf16_packed = opt.use_bf16_storage = false;
-  opt.use_fp16_packed = d.support_fp16_packed(); opt.use_fp16_storage = d.support_fp16_storage(); opt.use_fp16_arithmetic = d.support_fp16_arithmetic() && (opt.use_fp16_packed || opt.use_fp16_storage); opt.use_fp16_uniform = d.support_fp16_uniform() && opt.use_fp16_arithmetic;
+  opt.use_fp16_packed = !exact && d.support_fp16_packed(); opt.use_fp16_storage = !exact && d.support_fp16_storage(); opt.use_fp16_arithmetic = d.support_fp16_arithmetic() && (opt.use_fp16_packed || opt.use_fp16_storage); opt.use_fp16_uniform = d.support_fp16_uniform() && opt.use_fp16_arithmetic;
   opt.use_cooperative_matrix = d.support_cooperative_matrix(); opt.use_subgroup_ops = d.support_subgroup_ops(); opt.use_shader_local_memory = d.prefer_shader_local_memory(); half = opt.use_fp16_packed || opt.use_fp16_storage;
   if (toPlanar.make(*this, kToPlanar) && signature.make(*this, kSignature)) return true; err = "The graphics chip does not take Beryl's programs."; return false;
 }

@@ -27,13 +27,13 @@ int main(int argc, char** argv) {
 
   BackendOptions bo; bo.detector = get("detector", "fast"); bo.lanes = clampv(atoi(get("lanes", kLanes).c_str()), 1, 8); bo.resources = get("resources", "");
   if (bo.resources.empty()) for (std::string p : {programFolder() + "/resources", programFolder() + "/../resources"}) if (isFolder(p + "/models")) { bo.resources = p; break; }
-  const bool serve = cmd == "serve"; std::string err; if (serve && get("locked", "0") == "1" && !lockDown(bo.resources, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
+  const bool serve = cmd == "serve"; std::string err; if (serve && get("locked", "0") == "1" && !lockDown(bo.resources, err)) { fprintf(stderr, "%s\n", err.c_str()); return 3; } // (3: trying again will not help)
   int fd = 1; if (serve) fd = takeOutput(); // nothing but the protocol may reach the app
   auto be = makeBackend(bo); const double t0 = now();
   if (serve) { // questions about files are answered while the models load, which takes a while the first time
     Server server(*be, bo.lanes, fd, bo.detector);
     std::thread loader([&] { std::string e; const bool ok = be->load(e, [&](double d, const char* w) { server.say(Json::object({{"event", "loading"}, {"done", d}, {"what", w}})); }); if (!ok) { server.say(Json::object({{"event", "fatal"}, {"error", e}})); return; }
-      logf("%s, ready in %.2f s", be->name().c_str(), now() - t0); server.say(Json::object({{"event", "ready"}, {"device", be->name()}, {"seconds", now() - t0}})); server.loaded(); });
+      logf("%s, ready in %.2f s", be->name().c_str(), now() - t0); server.say(Json::object({{"event", "ready"}, {"device", be->name()}, {"seconds", now() - t0}, {"without", be->without()}})); server.loaded(); });
     server.run(); fflush(nullptr); _exit(0); // everything is written; a model that is still compiling can not be waited for
   }
   if (!be->load(err, [](double, const char*) {})) { fprintf(stderr, "%s\n", err.c_str()); return 1; } logf("%s, ready in %.2f s", be->name().c_str(), now() - t0);

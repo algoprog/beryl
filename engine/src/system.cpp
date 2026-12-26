@@ -26,7 +26,7 @@ namespace lp {
 static std::wstring wide(const std::string& s) { std::wstring w((size_t)MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0), 0); MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), w.data(), (int)w.size()); return w; }
 static std::string narrow(const std::wstring& w) { std::string s((size_t)WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr), 0); WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), (int)s.size(), nullptr, nullptr); return s; }
 
-void startProgram(bool behind) { for (int fd : {0, 1, 2}) _setmode(fd, _O_BINARY); SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX); if (behind) SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS); }
+void startProgram(bool behind) { for (int fd : {0, 1, 2}) _setmode(fd, _O_BINARY); SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX); SetDllDirectoryW(L""); /* nothing is loaded from the folder it is started in */ if (behind) SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS); }
 std::string programFolder() { std::wstring b(32768, 0); b.resize(GetModuleFileNameW(nullptr, b.data(), (DWORD)b.size())); std::string s = narrow(b); std::replace(s.begin(), s.end(), '\\', '/'); return s.substr(0, s.rfind('/')); }
 bool replaceFile(const std::string& from, const std::string& to) { return MoveFileExW(wide(from).c_str(), wide(to).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED); }
 void removeFile(const std::string& path) { DeleteFileW(wide(path).c_str()); }

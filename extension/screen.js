@@ -19,7 +19,7 @@ greeted((first, [port]) => {
     },
     closed() { stop(); port.postMessage({ gone: true }); },
   });
-  const engine = (cmd, a) => { app.send(cmd === 'stream' ? { op: 'stream', source, place, stream: a.stream, time: a.time, exact: a.exact, less: fast, area, paused: at.paused, loud: at.loud, width: size()[0], height: size()[1] } : { op: 'streamStop', place }); return Promise.resolve(); };
+  const engine = (cmd, a) => { app.send(cmd === 'stream' ? { op: 'stream', source, place, stream: a.stream, time: a.time, exact: a.exact, hevc: a.hevc, less: fast, area, paused: at.paused, loud: at.loud, width: size()[0], height: size()[1] } : { op: 'streamStop', place }); return Promise.resolve(); };
   const size = () => { const [w, h] = first.screen, k = Math.min(1, (parts.smooth && !fast ? 3200 : 3840) / Math.max(w, h)); return [Math.round(w * k), Math.round(h * k)]; };
 
   /** Seconds in front of a playing video the work begins, so that it is there in time: more after each time it was not. */

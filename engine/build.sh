@@ -16,7 +16,7 @@ case $(uname -s) in
     net=("-L$D/ncnn/lib" -Wl,--start-group -lncnn -lglslang -lSPIRV -lMachineIndependent -lGenericCodeGen -lOSDependent -lglslang-default-resource-limits -Wl,--end-group)
     case $(uname -s) in
       Linux) sys=linux; CXX=g++; CF+=(-fPIE); LF=("${AV[@]}" -lx264 -lx265 -l:libz.a -l:libbz2.a -pie -Wl,--gc-sections -ldl -lpthread -lm); thin() { strip "$1"; };;
-      *) sys=windows; exe=.exe; CXX=clang++; CF+=(-DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_WIN32_WINNT=0x0A00); LF=("${AV[@]}" -lx264 -lx265 -lz -lbz2 -static -Wl,--gc-sections -lmfplat -lmfuuid -lstrmiids -lole32 -luuid -lws2_32 -lbcrypt -lsecur32 -luser32 -ladvapi32 -lshell32 -lpsapi -luserenv); thin() { llvm-strip "$1"; };;
+      *) sys=windows; exe=.exe; CXX=clang++; CF+=(-DWIN32_LEAN_AND_MEAN= -DNOMINMAX -D_WIN32_WINNT=0x0A00); LF=("${AV[@]}" -lx264 -lx265 -lz -lbz2 -static -Wl,--gc-sections -lmfplat -lmfuuid -lstrmiids -lole32 -luuid -lws2_32 -lbcrypt -lsecur32 -luser32 -ladvapi32 -lshell32 -lpsapi -luserenv); thin() { llvm-strip "$1"; };;
     esac;;
 esac
 ./deps.sh # what it is made with, the first time

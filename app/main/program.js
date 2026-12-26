@@ -7,10 +7,11 @@ import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import { chmod, mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { unzip } from './zip.js';
 // (YouTube's videos can only be had by working something out with its own JavaScript: engine/src/script does that.)
 
 const STABLE = 'yt-dlp/yt-dlp', DAILY = 'yt-dlp/yt-dlp-nightly-builds', DAY = 864e5; // the daily one is looked at when a website does not work with the other
-const [ASSET, FILE] = { win32: ['yt-dlp_win.zip', 'yt-dlp.exe'], linux: ['yt-dlp_linux.zip', 'yt-dlp_linux'] }[process.platform] || ['yt-dlp_macos.zip', 'yt-dlp_macos'];
+const windows = process.platform === 'win32', [ASSET, FILE] = { win32: ['yt-dlp_win.zip', 'yt-dlp.exe'], linux: process.arch === 'arm64' ? ['yt-dlp_linux_aarch64.zip', 'yt-dlp_linux_aarch64'] : ['yt-dlp_linux.zip', 'yt-dlp_linux'] }[process.platform] || ['yt-dlp_macos.zip', 'yt-dlp_macos'];
 // The key its versions are signed with: AC0C BBE6 848D 6A87 3464 AF4E 57CF 6593 3B5A 7581, from public.key in its repository.
 const KEY = createPublicKey({ format: 'jwk', key: { kty: 'RSA', e: 'AQAB', n: '9Kxfc4xjwLdLYZbeQtXm83HAFV-zW9b_nqkI5PlhGXUxE1QoN1gDOZ4AK5R3Zv32as1IDvqQGKwetBinoO331A3_ktFxShGXXkS2HgGqqioUom1WpQ47zgTs7bt1utOxyxE0AKgO8Ez7iLdlqpqS-tDSHMq9uy8apoHTd5jb2doizvmz9Jykfwvj4BPR-MrcsA2tdszMej5mQp1Tjjrul2RBZnVMcXUPXxQ6nfS3ASmNiwznEmKNbGmNGFomVh7c1aGbtZDs450uRY6v8gRySyJgx-6TcR5u7Pz52rq6ZkBbQxa7pLftpYQ56SlJhq_yP9yB6h_1_vZz6EuLoqkOR6W5QfASvuFn6WohIO-S577jj32SDymMl2v9AO0KIzMIDqw_PKM0_lQpCpJCfoo12e4BzY5nAWlHSiu3wyBDmCOty8nOkFpBkE4oBX30lF1hwwjvWlzYT93o6hVoBjLQlLK25HCZFrlmO6uQEcv9OR20jNyuA1PXqrZ8ZoldVkPJ17iPSYCUEb4eT05J8uS7cas3Jqr1jvU4xwW67NeATxDvX3F8Si_whQW81w0r7wIAK3aqpTKJ3EP8onE5Xy-qsyfBChYqlteEDE3QJ-krrmU6HVwk4iJ8KE-1o47hTyinb3x9Rj-G56nc058y8QkgyBLX8nz7CF_vRiOyZJP82Y0' } });
 
@@ -24,7 +25,8 @@ export function signed(data, sig, key = KEY) {
 }
 /** Whether version `a` ("2026.12.12", or with a time behind it) is later than `b`. */
 export function later(a, b) { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; }
-const run = (file, args, options = {}) => new Promise((ok, no) => execFile(file, args, { timeout: 120000, ...options }, (e, out) => e ? no(e) : ok(out)));
+const some = (...names) => Object.fromEntries(names.filter((n) => process.env[n]).map((n) => [n, process.env[n]])); // it gets nothing else of what other programs left in the environment
+const run = (file, args, options = {}) => new Promise((ok, no) => execFile(file, args, { timeout: 120000, windowsHide: true, ...options }, (e, out) => e ? no(e) : ok(out)));
 
 /** Tells "state": { phase: "" | "fetching" | "ready", got, all, version }. */
 export class Program extends EventEmitter {
@@ -53,12 +55,12 @@ export class Program extends EventEmitter {
   async #latest(from) { const r = await this.fetch(`https://api.github.com/repos/${from}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error(`answer ${r.status}`); const t = String((await r.json()).tag_name || ''); if (!/^\d+(\.\d+)+$/.test(t)) throw new Error('no version'); return t; }
   /** `quiet`: there is one already, and nobody waits for this one. */
   async #install(from, tag, quiet = false) {
-    const at = `https://github.com/${from}/releases/${tag ? `download/${tag}` : 'latest/download'}/`, fresh = path.join(this.dir, 'new'), offline = (e) => { throw Object.assign(new Error('The program that finds videos could not be fetched. Is this Mac online?'), { cause: e, code: 'offline' }); }; if (!quiet) this.#set({ phase: 'fetching', got: 0, all: 0 });
+    const at = `https://github.com/${from}/releases/${tag ? `download/${tag}` : 'latest/download'}/`, fresh = path.join(this.dir, 'new'), offline = (e) => { throw Object.assign(new Error('The program that finds videos could not be fetched. Is this computer online?'), { cause: e, code: 'offline' }); }; if (!quiet) this.#set({ phase: 'fetching', got: 0, all: 0 });
     try {
       const get = async (name) => { const r = await this.fetch(at + name, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`answer ${r.status}`); return Buffer.from(await r.arrayBuffer()); }, [sums, sig] = await Promise.all([get('SHA2-256SUMS'), get('SHA2-256SUMS.sig')]).catch(offline);
       const want = sums.toString().split('\n').map((l) => l.trim().split(/\s+\*?/)).find(([, name]) => name === ASSET)?.[0]; if (!signed(sums, sig) || !/^[0-9a-f]{64}$/.test(want || '')) throw new Error('The program that finds videos did not pass its check, so it was not used.');
       await rm(fresh, { recursive: true, force: true }); await mkdir(fresh, { recursive: true }); const zip = path.join(fresh, 'zip'), h = createHash('sha256'); await this.#load(at + ASSET, zip, h, quiet).catch(offline); if (h.digest('hex') !== want) throw new Error('What was downloaded is damaged. Try it again later.');
-      const out = path.join(fresh, 'out'); await mkdir(out); if (process.platform === 'darwin') await run('/usr/bin/ditto', ['-xk', zip, out]); else await run('tar', ['-xf', zip, '-C', out]); await rm(zip); await chmod(path.join(out, FILE), 0o755);
+      const out = path.join(fresh, 'out'); await mkdir(out); if (process.platform === 'darwin') await run('/usr/bin/ditto', ['-xk', zip, out]); else await unzip(zip, out); await rm(zip); await chmod(path.join(out, FILE), 0o755);
       const version = (await run(path.join(out, FILE), ['--ignore-config', '--version'])).trim(); if (!/^\d+(\.\d+)+$/.test(version)) throw new Error('The program that finds videos does not start on this computer.'); // the first start takes ten seconds, because the system looks through it
       await rm(path.join(this.dir, version), { recursive: true, force: true }); await rename(out, path.join(this.dir, version)); this.looked = Date.now(); this.#set({ phase: 'ready', version }); await this.#note(); await this.#tidy();
     } catch (e) { if (!quiet) this.#set({ phase: '', got: 0, all: 0 }); throw e; } finally { await rm(fresh, { recursive: true, force: true }); }
@@ -84,7 +86,7 @@ export class Program extends EventEmitter {
    */
   async start(args, { signal, line } = {}) {
     await this.ready(); signal?.throwIfAborted(); this.#busy++;
-    const p = spawn(this.#file(this.version), ['--ignore-config', '--no-plugin-dirs', '--color', 'never', '--cache-dir', path.join(this.dir, 'cache'), '--socket-timeout', '20', '--no-js-runtimes', '--js-runtimes', this.script ? `quickjs:${this.script}` : `node:${process.execPath}`, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin', HOME: process.env.HOME || '', TMPDIR: process.env.TMPDIR || '', LANG: 'en_US.UTF-8', ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP }), ...(!this.script && { ELECTRON_RUN_AS_NODE: '1' }) } });
+    const p = spawn(this.#file(this.version), ['--ignore-config', '--no-plugin-dirs', '--color', 'never', '--cache-dir', path.join(this.dir, 'cache'), '--socket-timeout', '20', ...(windows ? ['--encoding', 'utf-8'] : []), '--no-js-runtimes', '--js-runtimes', this.script ? `quickjs:${this.script}` : `node:${process.execPath}`, ...args], { stdio: ['ignore', 'pipe', 'pipe'], cwd: this.dir, windowsHide: true, env: { ...(windows ? { ...some('SystemRoot', 'ComSpec', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'), PATH: `${process.env.SystemRoot}\\System32`, PYTHONUTF8: '1' } : { ...some('HOME', 'TMPDIR'), PATH: '/usr/bin:/bin', LANG: process.platform === 'linux' ? 'C.UTF-8' : 'en_US.UTF-8' }), ...(!this.script && { ELECTRON_RUN_AS_NODE: '1' }) } });
     const quit = () => { p.kill('SIGTERM'); setTimeout(() => p.kill('SIGKILL'), 2000).unref(); }; signal?.addEventListener('abort', quit, { once: true }); let out = '', rest = '', said = ''; p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
     p.stdout.on('data', (d) => { if (!line) { out += d; return; } const l = (rest + d).split(/[\r\n]+/); rest = l.pop(); for (const x of l) line(x); }); p.stderr.on('data', (d) => { said = (said + d).slice(-20000); });
     try { const why = await new Promise((ok) => { p.on('error', (e) => ok(e.message)); p.on('close', (code, sig) => ok(code || sig ? sig || `code ${code}` : '')); }); signal?.throwIfAborted(); if (line && rest) line(rest); if (why) throw Object.assign(new Error('It did not work.'), { said: said || why }); return out; } finally { signal?.removeEventListener('abort', quit); if (!--this.#busy) this.#tidy(); }

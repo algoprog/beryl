@@ -11,7 +11,7 @@ const AT_ONCE = 2, OPEN = ['waiting', 'working', 'paused'], PLAIN = /^https?$/; 
 const LINE = '@%(info.format_id)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.fragment_index)s|%(progress.fragment_count)s';
 
 /** A title as the name of a file. */
-export function nameOf(title) { let t = String(title).normalize('NFC').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e]/g, '').replace(/\s*[:/\\|]\s*/g, ' - ').replace(/[?*"<>]/g, '').replace(/\s+/g, ' ').replace(/^[.\s-]+|[.\s]+$/g, ''); while (Buffer.byteLength(t) > 200) t = t.slice(0, -1).trimEnd(); return t || 'Video'; }
+export function nameOf(title) { let t = String(title).normalize('NFC').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e]/g, '').replace(/\s*[:/\\|]\s*/g, ' - ').replace(/[?*"<>]/g, '').replace(/\s+/g, ' ').replace(/^[.\s-]+|[.\s]+$/g, ''); while (Buffer.byteLength(t) > 200) t = t.slice(0, -1).trimEnd(); return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(t) ? `${t.replace(/\./g, ' ')} video` : t || 'Video'; } // (the first ones Windows keeps for itself)
 
 export class Downloads {
   #running = new Map(); #next = 1;

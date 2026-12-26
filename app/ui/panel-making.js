@@ -17,7 +17,7 @@ export function makingPart(subs, { kept }) {
   /** What there is to say before it begins: how much has to be fetched once, and that nothing leaves this computer. */
   async function tell() {
     const others = from !== SPEECH, known = others ? '' : spoken || subs.sound, never = into === SPOKEN || same(known, into), sure = others || !!known, key = asked = [from, known, into].join(), need = async (l) => (await lada.modelsMissing(l)).bytes, first = others ? 0 : await need(['voice', 'speech']), more = never ? 0 : await need(['translate']); if (asked !== key) return;
-    const now = first + (sure ? more : 0), then = sure ? 0 : more; hint.textContent = [now && `First, ${size(now)} are downloaded, only once${then ? `, and ${size(then)} more if another language is spoken` : ''}.`, !now && then && `If another language is spoken, ${size(then)} are downloaded first, only once.`, 'The subtitles are made on this Mac; nothing is uploaded.', !kept() && 'They are not kept, because the history is switched off.'].filter(Boolean).join(' ');
+    const now = first + (sure ? more : 0), then = sure ? 0 : more; hint.textContent = [now && `First, ${size(now)} are downloaded, only once${then ? `, and ${size(then)} more if another language is spoken` : ''}.`, !now && then && `If another language is spoken, ${size(then)} are downloaded first, only once.`, 'The subtitles are made on this computer; nothing is uploaded.', !kept() && 'They are not kept, because the history is switched off.'].filter(Boolean).join(' ');
   }
   /** How far it is, in words. */
   function said(m) {

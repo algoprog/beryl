@@ -92,7 +92,7 @@ export class Link extends EventEmitter {
         for (const [k, x] of this.streams) if (x.socket === s && x.place === place) this.streams.delete(k); else if (this.#before(x, mine)) { this.waiting.add(s); s.send({ event: 'streamFailed', stream, busy: true, error: 'Another video is being improved.' }); return; } else { this.engine.send('streamStop', { place: x.place }); this.waiting.add(x.socket); this.#end(k, { busy: true, error: 'Another video is being improved.' }); }
         this.#wake(); if (this.engine.state.phase !== 'ready') { this.waiting.add(s); s.send({ event: 'streamFailed', stream, busy: true, soon: true, error: '' }); return; } // where the video is by then, the page knows best
         this.streams.set(stream, mine); this.#rest();
-        this.engine.request('stream', { path: 'feed:' + id, place, stream, time: +m.time || 0, exact: !!m.exact, finished: true, sound: false, restore, upscale, smooth: smooth && !m.less, width: m.width | 0, height: m.height | 0, ahead: 14, reach: 60, reserve: 2000 }).catch((e) => this.#end(stream, { error: e.message }));
+        this.engine.request('stream', { path: 'feed:' + id, place, stream, time: +m.time || 0, exact: !!m.exact, hevc: m.hevc !== false, finished: true, sound: false, restore, upscale, smooth: smooth && !m.less, width: m.width | 0, height: m.height | 0, ahead: 14, reach: 60, reserve: 2000 }).catch((e) => this.#end(stream, { error: e.message }));
       }
     });
   }

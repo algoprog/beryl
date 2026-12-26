@@ -44,7 +44,7 @@ class Kernel {
 /// The graphics chip that is used, and the programs everyone needs.
 struct Gpu {
   ncnn::VulkanDevice* dev = nullptr; ncnn::Option opt; bool half = false; /* numbers of 16 bits */ std::string name; Kernel toPlanar, signature;
-  bool load(std::string& err);
+  bool load(std::string& err, bool exact /* without numbers of 16 bits */);
 };
 
 /// One thread's way to the chip. What is recorded runs in order, and not before go().
@@ -75,6 +75,7 @@ class Recorders {
     return {r.release(), [this](Recorder* q) { std::lock_guard<std::mutex> l(m_); idle_.emplace_back(q); }};
   }
   void trim() { std::lock_guard<std::mutex> l(m_); for (auto& r : idle_) r->trim(); }
+  void clear() { std::lock_guard<std::mutex> l(m_); idle_.clear(); }
  private:
   Gpu& gpu_; std::mutex m_; std::vector<std::unique_ptr<Recorder>> idle_;
 };
@@ -98,11 +99,17 @@ struct ToPlanar { float scale[2], offset[2], chromaMul[2], chromaAdd[2], coef[4]
 enum { kDeepLuma = 1, kDeepChroma = 2, kBgr = 4, kStrong = 8 };
 ToPlanar viewOf(const Layout& at, const ColorInfo& c, const float* shift);
 
+/// A picture that can be worked out, to see whether a chip calculates as it should: waves that have moved `along` to the right, and a square of coarse pixels.
+struct Waves {
+  static double at(int part /* brightness, blue, red */, double x, double y) { return part == 0 ? 126 + 46 * std::sin(x / 31) * std::cos(y / 23) + 24 * std::sin((x + 1.7 * y) / 13) : part == 1 ? 128 + 30 * std::sin((x - y) / 41) : 128 + 30 * std::cos((x + y) / 53); }
+  static std::shared_ptr<VulkanFrame> picture(int w, int h, double along, IRect coarse = {});
+};
+
 /// The networks for super-resolution and pictures in between; loaded with the first use.
 struct EnhanceModels {
   EnhanceModels(Gpu& g, std::string dir) : gpu(g), dir_(std::move(dir)), recorders(g) {}
   bool load(bool upscale, bool between, std::string& err);
-  Gpu& gpu; private: std::string dir_; std::mutex m_; bool up_ = false, motion_ = false; public:
+  Gpu& gpu; private: std::string dir_, wrong_; std::mutex m_; bool up_ = false, motion_ = false; bool right(bool upscale, bool between); public:
   Network up[2] /* fast, better */, head, look[5]; Kernel placeTile, motionFirst, motionAdd, motionNext, finish; double pixels = 0; /* the better one makes this many of in a second */ Recorders recorders;
 };
 std::unique_ptr<PictureMaker> makeVulkanMaker(std::shared_ptr<EnhanceModels> m, const EnhanceOptions& o);

@@ -11,17 +11,6 @@ constexpr int kTileW = 640, kTileH = 360, kEdge = 8, kLooks = 5, kCell[kLooks] =
 struct VulkanEnhanced : Enhanced { VkMat px, big /* its brightness enlarged: rows of 16-bit numbers without gaps. Empty: as it was */, rgb, feat; int w = 0, h = 0; /* of the brightness */ bool tall = false; float covers[2] = {0, 0}; };
 }  // namespace
 
-bool EnhanceModels::load(bool upscale, bool between, std::string& err) {
-  std::lock_guard<std::mutex> l(m_); auto get = [&](Network& n, const std::string& f) { return n.load(gpu, dir_ + "/" + f + ".param", dir_ + "/" + f + ".bin", err); };
-  if (!up_ && !motion_ && (!finish.make(gpu, kFinish) || !placeTile.make(gpu, kPlaceTile) || !motionFirst.make(gpu, kMotionFirst) || !motionAdd.make(gpu, kMotionAdd) || !motionNext.make(gpu, kMotionNext))) { err = "The graphics chip does not take Beryl's programs."; return false; }
-  if (upscale && !up_) {
-    if (!get(up[0], "up_small") || !get(up[1], "up_medium")) return false; up_ = true; auto q = recorders.get(); VkMat x = q->room(kTileW + 2 * kEdge, kTileH + 2 * kEdge, 1), y; double best = 1e9; // how fast is this chip?
-    for (int i = 0; i < 4; i++) { const double t = now(); if (!up[1].run(*q, {{"x", x}}, {{"y", &y}}) || !q->go()) { err = "The graphics chip did not answer."; return false; } best = std::min(best, now() - t); } pixels = kTileW * kTileH / best;
-  }
-  if (between && !motion_) { if (!get(head, "motion_head")) return false; for (int i = 0; i < kLooks; i++) if (!get(look[i], "motion_" + std::to_string(i))) return false; motion_ = true; }
-  return true;
-}
-
 class VulkanMaker : public PictureMaker {
  public:
   VulkanMaker(std::shared_ptr<EnhanceModels> m, const EnhanceOptions& o) : m_(std::move(m)), o_(o) {}
@@ -87,6 +76,26 @@ class VulkanMaker : public PictureMaker {
     ncnn::Mat m = q.download(px); if (!q.go()) return nullptr; o->px = std::shared_ptr<uint8_t>((uint8_t*)m.data, [m](uint8_t*) {}); return o;
   }
 };
+
+/// Do known pictures come out as they should? Waves twice as large, and half way between two pictures of them.
+bool EnhanceModels::right(bool upscale, bool between) {
+  constexpr int W = 960, H = 544, move = 8; const int k = upscale ? 2 : 1; EnhanceOptions o; o.width = W * k; o.height = H * k; o.upscale = upscale; o.between = between; VulkanMaker maker(std::shared_ptr<EnhanceModels>(this, [](EnhanceModels*) {}), o);
+  const auto a = maker.prepare(Waves::picture(W, H, 0)), b = between ? maker.prepare(Waves::picture(W, H, move)) : nullptr; const FramePtr made = !a || (between && !b) ? nullptr : between ? maker.between(*a, *b, 0.5f) : maker.finish(*a); double off[2] = {99, 99};
+  if (made) { auto& f = static_cast<const VulkanFrame&>(*made); for (int part = 0; part < 3; part++) {
+    const int w = part ? f.at.cw() : f.width, h = part ? f.at.ch() : f.height; double sum = 0; int n = 0; for (int y = 32; y < h - 32; y += 3) for (int x = 32; x < w - 32; x += 3) { const uint8_t* p = f.px.get() + (part ? f.at.chroma() + (size_t)y * f.at.stride + 2 * x + part - 1 : (size_t)y * f.at.stride + x); sum += std::fabs(*p - Waves::at(part, (part ? 2 * x + 0.5 : x + 0.5) / k - 0.5 - (between ? move / 2. : 0), (part ? 2 * y + 1 : y + 0.5) / k - 0.5)); n++; } off[part > 0] = part == 2 ? std::max(off[1], sum / n) : sum / n; } }
+  const bool good = off[0] < 4 && off[1] < 4; logf("known picture%s%s: %.1f and %.1f off%s", upscale ? ", larger" : "", between ? ", in between" : "", off[0], off[1], good ? "" : ", which is wrong"); return good;
+}
+
+bool EnhanceModels::load(bool upscale, bool between, std::string& err) {
+  std::lock_guard<std::mutex> l(m_); if (!wrong_.empty()) { err = wrong_; return false; } if ((up_ || !upscale) && (motion_ || !between)) return true; auto get = [&](Network& n, const std::string& f) { return n.load(gpu, dir_ + "/" + f + ".param", dir_ + "/" + f + ".bin", err); };
+  if (!up_ && !motion_ && (!finish.make(gpu, kFinish) || !placeTile.make(gpu, kPlaceTile) || !motionFirst.make(gpu, kMotionFirst) || !motionAdd.make(gpu, kMotionAdd) || !motionNext.make(gpu, kMotionNext))) { err = "The graphics chip does not take Beryl's programs."; return false; }
+  if (upscale && !up_) {
+    if (!get(up[0], "up_small") || !get(up[1], "up_medium")) return false; auto q = recorders.get(); VkMat x = q->room(kTileW + 2 * kEdge, kTileH + 2 * kEdge, 1), y; double best = 1e9; // how fast is this chip?
+    for (int i = 0; i < 4; i++) { const double t = now(); if (!up[1].run(*q, {{"x", x}}, {{"y", &y}}) || !q->go()) { err = "The graphics chip did not answer."; return false; } best = std::min(best, now() - t); } pixels = kTileW * kTileH / best;
+  }
+  if (between && !motion_) { if (!get(head, "motion_head")) return false; for (int i = 0; i < kLooks; i++) if (!get(look[i], "motion_" + std::to_string(i))) return false; }
+  if (!right(upscale, between)) { err = wrong_ = "The driver of this computer's graphics chip calculates wrongly. Installing its newest version usually helps."; return false; } up_ |= upscale; motion_ |= between; return true;
+}
 
 std::unique_ptr<PictureMaker> makeVulkanMaker(std::shared_ptr<EnhanceModels> m, const EnhanceOptions& o) { return std::make_unique<VulkanMaker>(std::move(m), o); }
 

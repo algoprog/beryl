@@ -97,6 +97,8 @@ class Backend {
   virtual std::string name() const = 0;
   /// Loads models; may take a while the first time because the system compiles them for the chip.
   virtual bool load(std::string& err, const std::function<void(double done, const char* what)>& progress) = 0;
+  /// Why this computer can not restore, enlarge or smooth pictures. Empty when it can; everything else works either way.
+  virtual std::string without() const { return ""; }
   /// Select "fast" or "accurate".
   virtual bool setDetector(const std::string& which, std::string& err) = 0;
   /// The system's own decoder for a stream, or null to use FFmpeg's.
