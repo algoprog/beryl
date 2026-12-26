@@ -21,7 +21,8 @@ await part('beryl-script', () => { // it runs what YouTube wants to be worked ou
   const t = Date.now(), said = execFileSync(program, ['--script', file], { encoding: 'utf8', timeout: 60000 }).trim(); let n = 0; for (let i = 0; i < 2e7; i++) n = (n + i * 7) % 1000003; check('beryl-script runs a script', said === String(n), `${said}, in ${Date.now() - t} ms`);
 });
 
-const a = await launch(), about = await a.run(() => lada.start()); check('the app opens', true, `version ${about.version}`); const wanted = JSON.parse(readFileSync(path.join(here, '..', 'app', 'package.json'), 'utf8')).version; check('it is the version it should be', about.version === wanted, wanted);
+// a window that can be seen on Linux, where Chromium draws a hidden one only once or twice a second
+const a = await launch({ visible: process.platform === 'linux' }), about = await a.run(() => lada.start()); check('the app opens', true, `version ${about.version}`); const wanted = JSON.parse(readFileSync(path.join(here, '..', 'app', 'package.json'), 'utf8')).version; check('it is the version it should be', about.version === wanted, wanted);
 let without = ''; await part('the engine', async () => { await a.until(() => /ready|failed/.test(test.player.engine.phase), 240000); const e = await a.run(() => test.player.engine); without = e.without || ''; check(without ? 'the engine runs, and knows that it has no graphics chip here' : 'the engine has loaded its models', e.phase === 'ready' && !(mac && without), e.device || without || `${e.error} ${e.detail || ''}`); });
 await a.run(() => { test.player.video.muted = true; test.player.want({ restore: false, upscale: false, smooth: false }); });
 await part('watching', async () => {

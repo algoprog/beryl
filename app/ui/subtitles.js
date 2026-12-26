@@ -46,8 +46,8 @@ export class Subtitles extends EventTarget {
     this.pictures = h('div', { class: 'pictures' }); this.places = { high: h('div', { class: 'lines high' }), middle: h('div', { class: 'lines middle' }), low: h('div', { class: 'lines low' }) }; root.append(this.pictures, ...Object.values(this.places)); this.#reset();
     player.addEventListener('opened', () => this.#open()); player.addEventListener('closed', () => { lada.leaveMade(); this.#reset(); this.#styled(); this.#show([], []); this.changed(); }); // the engine stops reading by itself then
   }
-  /** `subtitles`: the settings. `languages`: what the person reads, the first one best. */
-  set({ subtitles, languages }) { Object.assign(this.wants, subtitles); if (languages?.length) this.languages = [...new Set(languages.map(tagOf).filter(Boolean))]; this.#dress(); }
+  /** `subtitles`: the settings. `languages`: what the person reads, the first one best. It stays English for a system that names none (Linux with "C"). */
+  set({ subtitles, languages }) { Object.assign(this.wants, subtitles); const read = [...new Set((languages || []).map(tagOf).filter(Boolean))]; if (read.length) this.languages = read; this.#dress(); }
   #reset() { this.file = null; this.making = this.ticket = this.asked = null; clearInterval(this.pacer); this.pacer = 0; this.tracks = []; this.main = this.second = this.last = null; this.delay = 0; this.mine = this.acted = false; this.at = -1; this.key = ''; this.stale = true; this.trying = false; this.fonts = null; this.reading.clear(); }
 
   // ---- which ones there are ----
