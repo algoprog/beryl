@@ -7,12 +7,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'); export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-/** `what` or $APP: a packaged .app's program; without it the source folder, run by $ELECTRON. */
+/** `what` or $APP: the program of a packed app; without it the source folder, run by $ELECTRON. */
 export async function launch({ what = process.env.APP, args = [], visible = false, env = {} } = {}) {
   const profile = mkdtempSync(path.join(tmpdir(), 'lada-test-')), e = { ...process.env, LADA_PROFILE: profile, LADA_HIDDEN: visible ? '' : '1', ...env }; delete e.ELECTRON_RUN_AS_NODE;
   const p = spawn(what || process.env.ELECTRON || process.execPath, [...(what ? [] : [path.join(root, 'app')]), '--remote-debugging-port=0', ...args], { env: e, stdio: ['ignore', 'pipe', 'pipe'] }); let log = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { log += d; if (process.env.LADA_LOG) process.stderr.write(d); });
   const end = () => { p.kill('SIGKILL'); try { rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }); } catch { /* a helper of its is still writing */ } }; process.once('exit', end); process.once('uncaughtException', (err) => { console.error(err.message); process.exit(1); });
-  let target; for (let i = 0; i < 100 && !target; i++) { await sleep(100); const port = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(log)?.[1]; if (port) try { target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page' && t.url.startsWith('app://')); } catch { /* not up yet */ } } if (!target) { p.kill(); throw new Error('the app did not start:\n' + log); }
+  let target; for (let i = 0; i < 600 && !target; i++) { await sleep(100); const port = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(log)?.[1]; if (port) try { target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page' && t.url.startsWith('app://')); } catch { /* not up yet */ } } if (!target) { p.kill(); throw new Error('the app did not start:\n' + log); }
   const ws = new WebSocket(target.webSocketDebuggerUrl), calls = new Map(), errors = []; let n = 0; await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { const c = calls.get(d.id); calls.delete(d.id); d.error ? c.reject(new Error(d.error.message)) : c.resolve(d.result); } else if (d.method.startsWith('Media.')) app.messages.push(d); else if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text); else if (d.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(d.params.type)) errors.push(d.params.args.map((a) => a.value ?? a.description).join(' ')); else if (d.method === 'Log.entryAdded' && d.params.entry.level === 'error') errors.push(d.params.entry.text); };
   const send = (method, params = {}) => new Promise((resolve, reject) => { const id = ++n; calls.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })); }); await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
@@ -22,7 +22,7 @@ export async function launch({ what = process.env.APP, args = [], visible = fals
     async run(fn, ...a) { const r = await send('Runtime.evaluate', { expression: typeof fn === 'function' ? `(${fn})(...${JSON.stringify(a)})` : fn, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; },
     async until(fn, ms = 15000, ...a) { const t = Date.now(); while (Date.now() - t < ms) { const v = await app.run(fn, ...a); if (v) return v; await sleep(40); } throw new Error(`waited ${ms} ms for ${fn}`); },
     async shot(file, clip) { const r = await send('Page.captureScreenshot', { format: file.endsWith('jpg') ? 'jpeg' : 'png', ...(file.endsWith('jpg') ? { quality: 88 } : {}), ...(clip ? { clip: { ...clip, scale: 1 } } : {}) }); writeFileSync(file, Buffer.from(r.data, 'base64')); },
-    async close() { ws.close(); const gone = new Promise((r) => p.once('exit', r)); p.kill('SIGTERM'); const late = setTimeout(() => p.kill('SIGKILL'), 4000); await gone; clearTimeout(late); rmSync(profile, { recursive: true, force: true }); },
+    async close() { ws.close(); const gone = new Promise((r) => p.once('exit', r)); p.kill('SIGTERM'); const late = setTimeout(() => p.kill('SIGKILL'), 4000); await gone; clearTimeout(late); end(); },
   };
   await app.until(() => document.body.dataset.ready === '1'); return app;
 }

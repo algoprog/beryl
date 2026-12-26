@@ -1,18 +1,21 @@
 # The desktop apps, built on GitHub's own computers and published on the repository's Releases page when a version tag
 # (v1.2.3) is pushed:
 #   macOS    Apple chips: Beryl-<version>-mac-arm64.dmg, and .zip
+#   Windows  x64: Beryl-<version>-win-x64.exe, an installer for one's own account
+#   Linux    x64 and ARM: Beryl-<version>-linux-<arch>.AppImage and .deb
 # Each release also has copies under names without the version, for links to the newest (releases/latest/download/…).
 # What is written about it is the first part of CHANGELOG.md.
 #
-# Windows, Linux and Macs with an Intel chip follow as soon as the engine runs there (docs/porting.md). Each is a line in
-# the list below, and what its computer needs in the steps after it.
-#
 # Run it by hand (Actions → Desktop apps → Run workflow) to build without publishing, for all systems or for some: the
 # apps are kept with the run for two days. Each app is opened on its own system before it is kept, and has to play a film
-# with its subtitles, improve it, convert it, and start all of its small programs. The same is done for a pull request.
+# with its subtitles, improve it, convert it, find and download one from a website, and start all of its small programs: as
+# it was packed, and also as it is installed (from the Windows installer, the AppImage and the .deb). GitHub's computers
+# with Windows and Linux have no graphics chip. There the app has to say so and do the rest, and the networks run in a
+# program that does the work of such a chip, for a few pictures. The same is done for a pull request.
 #
-# What the engine is made with takes ten minutes to compile. It is kept, and found again by later runs and by releases,
-# but only when a run on main has kept it. So run it by hand on main before you push a tag.
+# What the engine is made with takes ten minutes to compile on a Mac, and half an hour elsewhere. It is kept, and found
+# again by later runs and by releases, but only when a run on main has kept it. So run it by hand on main before you push
+# a tag.
 #
 # The Mac app is signed with a Developer ID and looked at by Apple (notarized) when the repository has these secrets:
 #   MAC_CERTIFICATE              a Developer ID Application certificate with its key, as a .p12, base64-encoded
@@ -20,7 +23,8 @@
 #   APPLE_ID                     the Apple Account of the developer membership
 #   APPLE_APP_SPECIFIC_PASSWORD  an app-specific password for it (account.apple.com → Sign-In and Security)
 #   APPLE_TEAM_ID                the team's ID (developer.apple.com → Membership)
-# Without them it is made all the same, but another Mac opens it only once that is allowed in its settings.
+# Without them it is made all the same, but another Mac opens it only once that is allowed in its settings. The Windows
+# installer is not signed: Windows asks people to confirm it the first time.
 name: Desktop apps
 
 on:
@@ -88,10 +92,11 @@ jobs:
       - name: The compiler for the graphics chip
         if: runner.os == 'macOS'
         run: xcrun metal --version || { xcodebuild -downloadComponent MetalToolchain && xcrun metal --version; }
-      # Ubuntu 22.04: what is built there runs on every Linux that is newer. xvfb is a screen to open the app on
+      # Ubuntu 22.04: what is built there runs on every Linux that is newer. xvfb is a screen to open the app on, and
+      # Mesa's drivers include one that does the work of a graphics chip
       - name: What Linux needs to build it
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq g++ make nasm unzip python3-venv zlib1g-dev libbz2-dev libvulkan-dev xvfb
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq g++ make nasm unzip python3-venv zlib1g-dev libbz2-dev libvulkan-dev mesa-vulkan-drivers xvfb
       - name: What Windows needs to build it
         if: runner.os == 'Windows'
         uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
@@ -164,17 +169,61 @@ jobs:
             xcrun stapler validate "$app"
           fi
           exit $bad
-      - name: The app opens, plays, improves and converts
+      - name: The app opens, plays, improves, converts and downloads
         timeout-minutes: 15
         env:
           APP: ${{ github.workspace }}/dist/${{ matrix.program }}
-        run: node tests/packed.mjs
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node tests/packed.mjs
+      - name: The engine for videos from web pages is locked in, and all networks give the right pictures
+        timeout-minutes: 30
+        run: |
+          case $RUNNER_OS in
+            macOS) export ENGINE="$PWD/dist/mac-arm64/Beryl.app/Contents/Resources/engine" ;;
+            Linux) export BERYL_GPU=0 ENGINE="$(echo "$PWD"/dist/linux*unpacked/resources/engine)" ;;
+            Windows) export BERYL_GPU=0 ENGINE=dist/win-unpacked/resources/engine BERYL_VULKAN="$(cygpath -m "$PWD/dist/win-unpacked/vk_swiftshader.dll")" ;;
+          esac
+          LADA_LOG=1 node tests/locked.mjs
+      - name: The AppImage does all this, and so does what the .deb installs; then it is removed
+        if: runner.os == 'Linux'
+        timeout-minutes: 20
+        run: |
+          APP="$(echo "$PWD"/dist/*.AppImage)" ENGINE="$(echo "$PWD"/dist/linux*unpacked/resources/engine)" xvfb-run -a node tests/packed.mjs
+          sudo apt-get install -y -qq ./dist/*.deb
+          APP="$(command -v beryl)" xvfb-run -a node tests/packed.mjs
+          test "$(xdg-mime query default x-scheme-handler/beryl)" = com.hydor.beryl.desktop
+          sudo apt-get remove -y -qq beryl
+          ! command -v beryl
+      - name: So does the app once installed with its installer; then it is removed
+        if: runner.os == 'Windows'
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/Beryl-*.exe | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\Beryl'
+          Get-ChildItem $installed | Select-Object -First 12 | Format-Table Name, Length
+          Get-Process Beryl -ErrorAction SilentlyContinue | Stop-Process -Force
+          $env:APP = Join-Path $installed 'Beryl.exe'
+          node tests/packed.mjs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Windows knows which files it opens, and that beryl:// is for it, until it is removed
+          function Knows { (Test-Path 'HKCU:\Software\Classes\beryl\shell\open\command') -and ($null -ne (Get-ItemProperty 'HKCU:\Software\Classes\.mkv\OpenWithProgids' -ErrorAction SilentlyContinue).'Beryl.Video') }
+          if (-not (Knows)) { Write-Error 'The installer did not tell Windows what Beryl opens'; exit 1 }
+          # the uninstaller hands over to a copy of itself: it is done when the app's file is gone
+          Start-Process -FilePath (Join-Path $installed 'Uninstall Beryl.exe') -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path $env:APP); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $env:APP) { Write-Error 'The uninstaller left the app'; exit 1 }
+          for ($i = 0; $i -lt 20 -and (Knows); $i++) { Start-Sleep -Seconds 1 }
+          if ((Test-Path 'HKCU:\Software\Classes\beryl') -or (Get-ItemProperty 'HKCU:\Software\Classes\.mkv\OpenWithProgids' -ErrorAction SilentlyContinue).'Beryl.Video') { Write-Error 'The uninstaller left entries of Beryl'; exit 1 }
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
           path: |
             dist/*.dmg
             dist/*.zip
+            dist/*.exe
+            dist/*.AppImage
+            dist/*.deb
           if-no-files-found: error
           retention-days: 2
 
@@ -193,7 +242,7 @@ jobs:
       - name: The same under names without the version
         run: |
           cd made
-          for f in *.dmg; do cp "$f" "${f/-${GITHUB_REF_NAME#v}/}"; done
+          for f in *.dmg *.exe *.AppImage *.deb; do cp "$f" "${f/-${GITHUB_REF_NAME#v}/}"; done
           ls -l
       - name: What changed, from CHANGELOG.md
         run: awk '/^## /{n++} n==1 && !/^## /' CHANGELOG.md > notes.md && cat notes.md
