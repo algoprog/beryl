@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: AGPL-3.0
+// Reading video files: probing, exact seeking, decoding (hardware when possible) and preview pictures.
+#pragma once
+#include "backend.h"
+#include "feed.h"
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavcodec/bsf.h>
+#include <libavformat/avformat.h>
+#include <libavutil/channel_layout.h>
+#include <libavutil/display.h>
+#include <libavutil/hwcontext.h>
+#include <libavutil/imgutils.h>
+#include <libavutil/opt.h>
+#include <libavutil/pixdesc.h>
+#include <libswresample/swresample.h>
+#include <libswscale/swscale.h>
+}
+
+namespace lp {
+
+std::string avErr(int e);
+/// A video on the web is read from an address of the app on this computer, which fetches it (app/main/web.js). Where the sound is a file
+/// of its own, as on many websites, the path is both addresses, a line each. These give the one; both are the path itself for other files.
+bool onWeb(const std::string& path);
+std::string pictureOf(const std::string& path);
+std::string soundOf(const std::string& path);
+/// Opens a file and finds out what is in it. `stopped` ends waiting for what comes from the web, and has to be there as long as the file is open.
+AVFormatContext* openInput(const std::string& path, std::string& err, AVIOContext* io = nullptr, const std::function<bool()>* stopped = nullptr);
+/// YCbCr matrix, range and bit depth of decoded pictures, with the usual guesses when a file does not say.
+ColorInfo colorOf(const AVFrame* f);
+/// What a file says about the pictures an opened encoder makes.
+void encoderParameters(AVCodecParameters* p, const AVCodecContext* c);
+/// Clockwise rotation in degrees a player should apply (0, 90, 180, 270).
+int rotationOf(const AVStream* s);
+/// Goes to the last key picture at or before `t` (container seconds), also in files without an index, where a plain seek lands anywhere.
+void seekToKey(AVFormatContext* f, int stream, double t);
+/// Everything the app needs to know about a file. An empty `err` means success. `keep`: it will be watched next, so leave it open for that.
+Json probe(const std::string& path, std::string& err, bool keep = false);
+/// Opens a file a second time, so that the next jump in it does not have to wait for that.
+void keepSpare(const std::string& path);
+/// Closes the files that were left open for the next jump.
+void closeKept();
+
+class Reader {
+ public:
+  ~Reader() { close(); }
+  /// `keep`: only the pictures are wanted, and the file stays open for the next reader of it (jumps while watching). "feed:ID" is
+  /// video from a browser: `from` is where it will be read from first, `stopped` ends waiting for more of it.
+  bool open(const std::string& path, Backend& be, std::string& err, bool keep = false, double from = 0, std::function<bool()> stopped = {});
+  void close();
+  /// Following next() calls return frames shown at or after `t` seconds (container time).
+  void seek(double t);
+  /// Next picture in display order, or null at the end.
+  FramePtr next();
+  AVFormatContext* format() const { return fmt_; }
+  AVStream* video() const { return vs_ < 0 ? nullptr : fmt_->streams[vs_]; }
+  /// Size and colour of the pictures; not always what decodes them.
+  AVCodecContext* decoder() const { return dec_; }
+  double fps() const { return fps_; }
+  /// It ended because the browser's video goes on in another quality.
+  double more() const { return feed_ ? feed_->more() : -1; }
+  /// Packets of the other streams, in file order (used when converting).
+  std::function<void(AVPacket*)> onPacket;
+ private:
+  Backend* be_ = nullptr; AVFormatContext* fmt_ = nullptr; AVCodecContext* dec_ = nullptr; AVPacket* pkt_ = nullptr; AVFrame* frm_ = nullptr;
+  int vs_ = -1; double fps_ = 30, from_ = -1e18; int64_t index_ = 0, lastPts_ = AV_NOPTS_VALUE; int skip_ = 0 /* packets to pass over at most while looking for a key picture */;
+  bool draining_ = false, fresh_ = true /* nothing was read yet */, keep_ = false; std::string path_; std::vector<int64_t> heard_, again_; // last packet of each stream given to onPacket; those up to again_ are read a second time
+  std::unique_ptr<FeedReader> feed_; std::function<bool()> stopped_; int64_t shift_ = 0; // from the times in it to those of the page
+  std::unique_ptr<PacketDecoder> native_; std::deque<int64_t> flight_; std::map<int64_t, FramePtr> ready_; int64_t safe_ = INT64_MIN; // no later packet is shown before this
+  bool openFeed(double from, std::string& err); bool openDecoder(std::string& err); bool read(); void fallBack(); FramePtr give(FramePtr f, int64_t pts); FramePtr nextNative(); FramePtr nextFFmpeg();
+};
+
+/// Small JPEG previews for the seek bar and the library; keeps the file open between calls.
+class Thumbnailer {
+ public:
+  ~Thumbnailer();
+  bool open(const std::string& path, std::string& err);
+  bool jpeg(double t, int width, std::vector<uint8_t>& out);
+ private:
+  AVFormatContext* fmt_ = nullptr; AVCodecContext* dec_ = nullptr; SwsContext* sws_ = nullptr; int vs_ = -1;
+};
+
+}  // namespace lp

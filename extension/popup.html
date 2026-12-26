@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Beryl</title>
+<style>
+  :root { color-scheme: dark; --bg: #16181d; --card: #1e2127; --text: #eceef1; --soft: #a2a8b3; --accent: #ffb05c; font: 13px/1.45 -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  * { box-sizing: border-box; margin: 0; } [hidden] { display: none !important; } body { width: 320px; padding: 16px; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 10px; } header img { width: 30px; height: 30px; } h1 { flex: 1; font-size: 15px; font-weight: 650; } p { color: var(--soft); }
+  #now { margin-top: 14px; padding: 11px 13px; border-radius: 11px; background: var(--card); } #now strong { display: block; font-weight: 600; } #now p { margin-top: 1px; font-variant-numeric: tabular-nums; } #now[data-status=on] strong { color: var(--accent); }
+  button, a.button { display: inline-block; margin-top: 10px; border: 0; border-radius: 8px; padding: 6px 13px; font: inherit; font-weight: 600; background: var(--accent); color: #2a1700; text-decoration: none; } button:hover, a.button:hover { background: #ffbd78; }
+  #parts { display: flex; gap: 6px; margin-top: 14px; } #parts label { padding: 3px 11px; border-radius: 13px; font-size: 12px; line-height: 20px; font-weight: 600; white-space: nowrap; color: #ffffffa6; box-shadow: inset 0 0 0 1px #ffffff33; } #parts label:has(:checked) { color: var(--accent); background: #ffb05c26; box-shadow: inset 0 0 0 1px #ffb05c80; } #parts input { position: absolute; opacity: 0; pointer-events: none; }
+  #get { margin-top: 14px; padding-top: 14px; border-top: 1px solid #ffffff17; } #get > button { width: 100%; margin: 0; padding: 8px 13px; background: #ffffff17; color: var(--text); } #get > button:hover { background: #ffffff26; } #others:not(:empty) { margin-top: 12px; display: grid; gap: 9px; } #others div { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; font-size: 12px; } #others b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #others span { color: var(--soft); font-variant-numeric: tabular-nums; } #others i { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: linear-gradient(var(--accent), var(--accent)) no-repeat #ffffff1f; }
+  .line { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; color: var(--soft); } .line input { accent-color: var(--accent); margin: 0; }
+  .switch { appearance: none; width: 36px; height: 21px; border-radius: 11px; background: #ffffff2b; position: relative; transition: background .15s; } .switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; transition: left .15s; } .switch:checked { background: var(--accent); } .switch:checked::after { left: 17px; }
+  :focus-visible, label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; } body.off #parts { opacity: .45; } @media (prefers-reduced-motion: reduce) { * , ::after { transition: none !important; } }
+</style>
+<header><img src="icon128.png" alt=""><h1>Beryl</h1><input id="on" class="switch" type="checkbox" role="switch" aria-label="Improve videos in this browser" disabled></header>
+<section id="now" role="status"><strong></strong><p></p><button id="reload" hidden>Reload Page</button><a id="open" class="button" href="beryl://browser" hidden>Open Beryl</a></section>
+<div id="parts" role="group" aria-label="What is done to the picture"><label><input type="checkbox" value="restore">Restore</label><label><input type="checkbox" value="upscale">Super-resolution</label><label><input type="checkbox" value="smooth">60 fps</label></div>
+<section id="get" aria-label="Download" hidden><button id="download">Download Video…</button><div id="offer" hidden></div><div id="others"></div><label class="line"><input id="button" type="checkbox">Show a download button on videos</label></section>
+<script src="offer.js"></script>
+<script type="module" src="popup.js"></script>
+</html>

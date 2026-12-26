@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0
+// What can be downloaded of a video, and how far that is: below the button on the video (button.js), and in the window under the
+// button in the browser's bar (popup.js). worker.js passes everything on to the app.
+(() => {
+  if (globalThis.berylOffer) return;
+  const h = (tag, props, ...children) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props || {})) if (k === 'onclick') e.onclick = (x) => { if (x.isTrusted) v(); }; else if (v) e.setAttribute(k, v); e.append(...children.flat().filter(Boolean)); return e; };
+  const two = (n) => String(Math.floor(n)).padStart(2, '0'), clock = (s) => s >= 3600 ? `${Math.floor(s / 3600)}:${two(s / 60 % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`, size = (n) => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`, left = (s) => s < 90 ? `${Math.max(1, Math.round(s))} s left` : s < 5400 ? `${Math.round(s / 60)} min left` : `${(s / 3600).toFixed(1)} hours left`;
+  const style = globalThis.berylStyle = `.offer { font: 13px/1.45 -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #eceef1; text-align: left; } .offer * { box-sizing: border-box; margin: 0; } .offer strong, .offer small { display: block; overflow-wrap: anywhere; } .offer strong { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .offer small, .offer p { color: #a2a8b3; font-size: 12px; font-variant-numeric: tabular-nums; } .offer small { margin-top: 1px; }
+    .offer button, .offer a { display: inline-block; margin-top: 10px; border: 0; border-radius: 8px; padding: 6px 13px; font: inherit; font-weight: 600; background: #ffffff17; color: #eceef1; text-decoration: none; cursor: default; } .offer button:hover { background: #ffffff26; } .offer a, .offer .first { background: #ffb05c; color: #2a1700; } .offer a:hover, .offer .first:hover { background: #ffbd78; } .offer :focus-visible { outline: 2px solid #ffb05c; outline-offset: 2px; }
+    .offer .list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; } .offer .list button { margin: 0; padding: 6px 9px; text-align: left; line-height: 1.3; } .offer .list button:hover { background: #ffb05c26; box-shadow: inset 0 0 0 1px #ffb05c80; color: #ffb05c; } .offer .list b, .offer .list span { display: block; font-weight: 600; } .offer .list span { font-weight: 400; font-size: 11px; color: #a2a8b3; } .offer .bar { height: 4px; margin-top: 9px; border-radius: 2px; background: #ffffff1f; overflow: hidden; } .offer .bar i { display: block; height: 100%; width: 0; background: #ffb05c; transition: width .3s; }
+    .offer .wait { display: flex; align-items: center; gap: 9px; font-size: 13px; } .offer .wait i { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 2px solid #ffffff2b; border-top-color: #ffb05c; animation: beryl .8s linear infinite; } .offer .bad { color: #eceef1; font-size: 13px; } @keyframes beryl { to { transform: rotate(1turn); } } @media (prefers-reduced-motion: reduce) { .offer .bar i { transition: none; } .offer .wait i { animation-duration: 3s; } }`;
+  const OPEN = ['waiting', 'working', 'paused'];
+
+  /** Fills `box`. `want`: what video.js says about the video; from the browser's bar also its `page` and `frame`. `changed(id)`: which download it is showing. */
+  globalThis.berylOffer = (box, want, changed = () => {}) => {
+    let port = null, id = '' /* of the download in the app */, found = null, now = '', over = false, bar, line, act; box.classList.add('offer');
+    const show = (name, ...what) => { now = name; box.replaceChildren(...what); }, wait = (text) => show('wait', h('p', { class: 'wait', role: 'status' }, h('i'), text)), failed = (text, again) => show('failed', h('p', { class: 'bad', role: 'alert' }, text), again && h('button', { onclick: again }, 'Try Again'));
+    const send = (m) => { if (!port) open(); port?.postMessage(m); };
+    function open() {
+      try { port = chrome.runtime.connect({ name: 'offer' }); } catch { over = true; failed('Beryl’s extension is a new one now. Reload this page, then try again.'); return; } const mine = port; mine.onMessage.addListener(hear);
+      mine.onDisconnect.addListener(() => { if (mine !== port) return; port = null; if (over) return; if (!chrome.runtime?.id) { over = true; failed('Beryl’s extension is a new one now. Reload this page, then try again.'); } else if (now === 'wait' || now === 'going') setTimeout(() => { if (!over && !port) { if (id) open(); else look(); } }, 300); }); // the browser ends the worker now and then
+    }
+    function look() { found = null; id = ''; changed(''); if (want.locked) { failed('This video is copy-protected, so it can’t be downloaded.'); return; } wait('Looking for the video…'); send({ look: want }); }
+    function choose() { id = ''; changed(''); show('found', h('strong', {}, found.title), h('small', {}, [found.site, found.length ? clock(found.length) : ''].filter(Boolean).join(' · ')), h('div', { class: 'list', role: 'group', 'aria-label': 'Download in which quality' }, found.qualities.map((q) => h('button', { onclick: () => { wait('Starting…'); send({ take: found.id, quality: q.id }); } }, h('b', {}, q.label || 'Download'), q.bytes ? h('span', {}, size(q.bytes)) : '')))); }
+    function going(d) {
+      if (d.state === now) return; if (d.state === 'done') { show('done', h('strong', {}, 'Saved in Downloads'), h('small', {}, d.file), h('button', { onclick: () => send({ act: d.id, what: 'reveal' }) }, /Mac/.test(navigator.platform) ? 'Show in Finder' : 'Show in Folder')); return; } if (d.state === 'failed') { failed(d.error, () => { wait('Starting…'); send({ act: d.id, what: 'retry' }); }); return; } if (d.state === 'cancelled') { if (found) choose(); else look(); return; }
+      if (now !== 'going') { bar = h('i'); line = h('small', { role: 'status' }); act = h('button', { onclick: () => send({ act: id, what: act.dataset.what }) }); show('going', h('strong', {}, d.name), line, h('div', { class: 'bar' }, bar), act); } const paused = d.state === 'paused'; bar.style.width = `${(d.done * 100).toFixed(1)}%`; act.dataset.what = paused ? 'resume' : 'cancel'; act.textContent = paused ? 'Go On' : 'Cancel';
+      line.textContent = [d.label, ...(paused ? ['paused'] : d.state === 'waiting' ? ['waits for the others'] : d.joining ? ['almost done'] : [`${Math.floor(d.done * 100)}%`, d.speed ? `${size(d.speed)}/s` : '', d.left ? left(d.left) : ''])].filter(Boolean).join(' · ');
+    }
+    function hear(m) {
+      if (over) return; if (m.away) { if (now !== 'done') show('away', h('strong', {}, 'Beryl is not running'), h('small', {}, 'It does the downloading, so it has to be open.'), h('a', { href: 'beryl://browser' }, 'Open Beryl')); } else if (m.there) { if (now === 'away') { if (id) wait('One moment…'); else look(); } }
+      else if (m.found) { if (m.found.kind === 'video') { found = m.found; choose(); } else failed(m.found.error, m.found.code !== 'locked' && look); } else if (m.taken !== undefined) { if (m.taken) changed(id = m.taken); else failed(m.error, look); }
+      if (m.downloads && id) { const d = m.downloads.find((x) => x.id === id); if (d) going(d); else if (now === 'going' || now === 'wait') look(); }
+    }
+    const beat = setInterval(() => { port?.postMessage({}); }, 20000); look(); // a worker nobody talks to is ended after 30 seconds
+    return { close() { over = true; clearInterval(beat); port?.disconnect(); port = null; box.replaceChildren(); changed(''); }, get busy() { return !!id && now === 'going'; } };
+  };
+  globalThis.berylOffer.open = OPEN; globalThis.berylOffer.sheet = () => { const s = new CSSStyleSheet(); s.replaceSync(style); return s; };
+})();

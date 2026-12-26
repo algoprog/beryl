@@ -1,0 +1,303 @@
+# How Beryl works
+
+Lada finds mosaics with one neural network and fills them in with another. Lada's own program runs both through PyTorch. On this Mac that gives 49 pictures a second with one mosaic: fine for converting, too little to watch 60 pictures a second or several mosaics at once. This app keeps the models and replaces everything around them, so that there is room to restore while playing, and on top of that for super-resolution and 60 pictures a second.
+
+## The parts
+
+| Folder | What it is |
+|---|---|
+| `app/main` | The program's outer shell (Electron): window, menus, files, conversion queue, starting the engine and starting it again after a crash; the link to the extension (`link.js`); making subtitles (`speech.js`); videos from websites (`online.js`) |
+| `app/ui` | The page in the window: player, controls, subtitles, the panel on the right, dialogs, drawing (WebGL) |
+| `extension` | The extension for Chrome: finds the video in a page, shows the improved picture over it, and has the button for downloading |
+| `engine/src` | The engine (C++20): reading, tracking, windows, blending masks, finished video, writing files, the protocol |
+| `engine/src/apple` | Its Apple part: VideoToolbox, Core ML on the Neural Engine, Metal on the graphics chip |
+| `engine/src/speech` | Two small programs of their own: `beryl-listen` writes down what is said, `beryl-translate` translates |
+| `engine/src/script` | A third one, `beryl-script`: runs the JavaScript some websites ask for, locked in |
+| `engine/resources` | The converted models and the compiled Metal code |
+| `engine/models` | The scripts that converted the models |
+
+The engine is a program of its own. The app starts it and talks to it over standard input and output, so a crash in one does not take the other down.
+
+## The way of a picture
+
+1. **Read and decode.** FFmpeg reads the file. H.264 and HEVC go to VideoToolbox directly, four pictures under way at a time; everything else goes through FFmpeg. If VideoToolbox gives up in the middle, FFmpeg takes over at the same picture.
+2. **Find mosaics.** The detector looks at every picture in 640×384 (or 384×640, or 640×640) on the Neural Engine and returns boxes with outlines. A tiny grey copy of the picture is kept to notice cuts.
+3. **Follow them.** The tracker turns single finds into scenes: one mosaic through time. It bridges gaps of up to a fifth of a second, looks back three pictures for an uncertain beginning, joins and splits, and ends every scene at a cut. **Mosaics over heads and faces (the detector's class 1) are dropped here and never restored.**
+4. **Cut into windows.** The restoration network needs neighbouring pictures. A window has 40 pictures for watching and 60 for converting, plus a few to look ahead and to cross-fade. Right after a jump the windows are short (8 to 24), so there is something to show soon.
+5. **Restore.** Each window becomes 256×256 crops that run through the network (BasicVSR++): encode, estimate motion, four passes back and forth in time, enlarge. The convolutions run on the Neural Engine; the deformable sampling between them runs in a Metal kernel. Four windows run at once, because either chip alone would wait for the other. The network's memory is handed from one window to the next, so there are no seams in time.
+6. **Blend.** The result is a patch: 256×256 in the video's own colour numbers, with a soft mask that covers the mosaic and a small margin. The rest of the picture stays untouched.
+
+The patches go either to the player, or into the pictures (with Metal) for finished video and for converted files, which VideoToolbox encodes.
+
+## Two ways of playing
+
+**Patches over the file.** Restoring changes a small part of some pictures. When nothing else is on, the file itself plays and the patches are drawn over it, so all the rest stays exactly as it is.
+
+**Finished video.** Super-resolution and 60 pictures a second change every picture. Then the engine makes whole new video and the player plays that (`stream.cpp`, `enhance.cpp`, `enhancer.mm`):
+
+1. The patches are drawn into the pictures.
+2. *Super-resolution.* QuickSRNet doubles the size of the brightness, in tiles of 640×360 on the Neural Engine; colour is enlarged on the graphics chip, and the result is brought to the size of the screen. Up to about 720p at 30 pictures a second the medium network does it, above that the small one, which takes half as long. A video that is at least 87% as large as the screen is left as it is.
+3. *60 pictures a second.* RIFE finds the motion between two pictures, in five looks from coarse to fine, on the Neural Engine. It looks at a working picture of at most 960×544; the shifting and blending happens at full size on the graphics chip. Every new picture is due at an exact 60th of a second (or 59.94th, for 23.976 and 29.97). Across a cut, and where one picture stands for more than a quarter of a second, nothing is made up.
+4. The hardware encodes it as HEVC, with 10 bits if the video has them, in pieces of half a second or less.
+
+Restoring keeps 4 seconds in front of this, finished video 24 seconds in front of the player. Beyond that the engine goes on restoring only, up to 5 minutes ahead, as below. Comparing with the original needs a second player, which runs beside the first (`beside.js`). The converter uses the same parts.
+
+Changing a switch starts again from the picture on screen, which stays until the new one is there.
+
+## The player
+
+- The browser part of Electron plays the file itself where it can (`<video>`), with its sound. For other files (AVI, WMV, transport streams, ProRes, AC-3 sound…) the engine makes an MP4 stream on the fly: H.264, HEVC, VP9 and AV1 are copied, the rest is encoded with the hardware.
+- Every picture the browser presents carries its time. The page draws it with WebGL, together with the patches of exactly that time. So the two always belong together, whatever the browser's own timing does.
+- The engine always works at least 15 seconds in front of the playhead. Beyond that the reserve counts patches, not seconds: a part without mosaics costs none, so the engine passes through it at many times real time and restores the next mosaics long before they are due, up to 5 minutes ahead. When the reserve is full, the engine rests until a tenth of it is used.
+- The page keeps the finished patches in memory, 115 KB each. It uses a twentieth of the computer's memory, between 384 MB and 1.5 GB: three quarters for what comes next, the rest for jumping back. With 16 GB that is about 5,600 patches in front, or three minutes of one mosaic at 30 pictures a second.
+- Playback starts when enough is finished, not when everything is. `#enough` in `player.js` compares the work per picture with the measured speed of the computer and counts how long ago the last part came. If playback ever has to wait, the next start asks for more.
+
+## Subtitles
+
+The engine reads them all with FFmpeg (`subtitles.cpp`), because a browser knows only one kind. One command starts one reader; it begins at the playhead, goes on to the end and then fetches what came before, so that there is something to show at once also in a file of many gigabytes. The page asks for a track only when it is wanted.
+
+| Kind | What the engine sends | Who shows it |
+|---|---|---|
+| Text (SRT, WebVTT, SAMI, MicroDVD, MP4) | Lines, in the form FFmpeg makes of all of them: `ReadOrder,Layer,Style,Name,MarginL,MarginR,MarginV,Effect,Text` | `subtitles.js`, as ordinary text in the page |
+| Styled (ASS, SSA) | The same, and the styles from the head of the file | `ass-worker.js`: libass in a worker, on a canvas of its own over the picture |
+| Pictures (Blu-ray, DVD, television) | PNG with its place and time | `subtitles.js`, as pictures |
+
+- **When.** `tick()` asks which lines belong to the picture on screen (`player.shown`), not to the sound's clock. So subtitles wait when the picture waits, and are right after a jump and in single steps.
+- **Which.** `#pick` in `subtitles.js`: what was chosen for this video before; else what the last choice says; else a file with the video's name, or the person's language when the sound is in another one.
+- **Names.** `language.js` reads languages out of codes and file names. The engine tells the language of a file without one from its words (macOS's NaturalLanguage), and finds out old encodings.
+- **Fonts.** libass gets the fonts in the video first. It says which others it needs, and the engine finds their files on this computer (Core Text). For letters no font has, it gets Arial Unicode.
+- **Pictures lie on a canvas** in the shape the film had on the disc. A copy is often cropped, so they are placed from its middle, and pushed up when they would lie outside the window.
+
+`panel.js` has the panel and the things its tabs are made of; each tab is a file of its own (`panel-subtitles.js`, and `panel-making.js` for the part where subtitles are made).
+
+## Making subtitles
+
+| File | What it does |
+|---|---|
+| `engine/src/speech/listen.cpp` | Reads the sound with FFmpeg, finds out where somebody speaks (Silero VAD, on the processor), and has Whisper write it down (whisper.cpp, on the graphics chip). Out come words with their times |
+| `app/main/lines.js` | Makes sentences of the words, and lines that can be read in the time there is |
+| `engine/src/speech/translate.cpp` | Runs the translation model (llama.cpp, on the graphics chip), up to four answers at a time |
+| `app/main/speech.js` | Starts both, gives them their work, keeps what they made, and tells the page |
+| `app/main/models.js` | Downloads the models at first use and checks them |
+| `app/ui/subtitles.js` | Shows what was made like any other subtitles, while it is still being made |
+
+- **Two programs, not one.** whisper.cpp and llama.cpp each bring a version of ggml of their own, which do not go together in one program (nor in one folder: `engine/dist/listen` and `engine/dist/translate`). It also means that their memory is free again when they end, and that a crash in them never reaches the player.
+- **Where the person is comes first.** Both begin at the playhead, go on to the end, and then do what comes before. After a jump they go on from there.
+- **The cuts.** The speech model reads up to 30 seconds at a time, and takes as long for one second as for 30. So pieces are as long as possible, end in a pause, and begin a little before somebody speaks. The voice model misses what is said in loud noise; the speech model gets everything to hear, and where the voice model hears nobody it is believed only if it is sure of its words and does not repeat itself. Otherwise it makes some up in music and silence.
+- **What is left out** (`unwanted` in `lines.js`): lines that are nothing but sighs, laughter or "um", and sentences speech models have learned from the internet and put where nobody speaks, like "Thanks for watching". Subtitles that come from a file are never touched.
+- **Times of the words** come from the speech model's own attention (`dtw`). With only its times for whole lines, subtitles were up to a second and a half early.
+- **The language** is found from the first pieces, until it is sure. If it turns out to be another one, everything begins again. A single piece in another language is written down in that language.
+- **Translating.** One sentence at a time, together with the three before it and their translations, as if they had been asked for in one conversation. Without them the model often gets wrong who "he" or "it" is. Up to four scenes are translated side by side.
+- **Sharing the graphics chip.** The page tells how many seconds ahead the picture is ready. With less than four, both programs wait; with more than thirty they work without a break; in between they rest after each piece.
+- **What was made is kept** in `made` in the folder with the settings, one file for each video. The name is worked out from the video's size and its first and last 64 KB, so it is found again after the video was moved or renamed. It is not kept when the history is switched off, and is deleted with it.
+
+- **As a file.** `text` in `speech.js` writes what was made as SRT, and `saveMade` in `main.js` puts it next to the video. It asks for a place only when the name is taken by something else or the folder can not be written.
+
+## Videos from websites
+
+| File in `app/main` | What it does |
+|---|---|
+| `program.js` | Fetches yt-dlp, checks it, keeps it up to date and starts it |
+| `look.js` | Asks it what there is at an address; keeps the last answers; says in plain words what went wrong |
+| `formats.js` | Makes one quality for each size of the dozens of versions a website offers |
+| `web.js` | Lets the engine read a video while it is being fetched |
+| `downloads.js` | Downloads: yt-dlp fetches picture and sound, the engine puts them into one file |
+| `online.js` | All of it together, for the window (`links.js` in `app/ui`) and for Chrome |
+
+- **Only what its makers signed is started.** Each version of yt-dlp comes with a list of SHA-256 sums and an OpenPGP signature for it. `program.js` checks the signature with the key it carries, in 5 lines of Node's own cryptography, and the sum of what it downloaded. A new version is tried once ("--version") before it takes the place of the old one.
+- **Up to date by itself.** It looks for a new version once a day. When a website does not work, it looks at once, also among the daily builds, and tries again. Most breakages are repaired there within days.
+- **YouTube's JavaScript.** YouTube gives out its videos only to those who can work something out with its own code, a new one every few days. yt-dlp needs a program for that. `beryl-script` runs it in macOS's own JavaScript engine, after giving up the network, the person's files and starting programs. It answers like QuickJS, which yt-dlp knows how to ask. The whole look-up takes as long as with Node (3 seconds), and half as long as with the real QuickJS. Electron itself could do it as Node, but only with a switch that lets any program on the computer use this app's permissions; `package.sh` turns that off.
+- **Which version.** For each size the one that plays everywhere (H.264 before HEVC, VP9 and AV1), with 60 pictures a second before 30, ordinary colours before HDR, and the sound in the video's own language.
+- **Watching is reading a file.** `web.js` is a small server on 127.0.0.1 whose addresses carry a secret; the engine reads from it with FFmpeg as if it were a file. What it asks for is fetched in pieces of 2 MB, up to six at a time, 20 seconds in advance, and stays on disk until the video is closed. So nothing is loaded twice, however many read it: the player, the look ahead for what has to be restored, the original for comparing, the previews on the time bar, the program that listens. Picture and sound that are apart on the website (nearly always, from 720p on) are read side by side.
+- **Lists of small files** (HLS, and DASH as yt-dlp unpacks it) are rewritten so that each piece has an address of this server. Encrypted HLS is left to FFmpeg, with the key fetched the same way. Copy-protected video (DRM) is refused.
+- **Addresses run out** after some hours on many websites. When one is refused, the video is looked up again and goes on with the new ones. When that does not help, the picture says so and offers "Try Again"; what was fetched can still be watched.
+- **Requests look like a browser's,** from a session of their own that is in memory only. Electron allows a `Referer` only in `onBeforeSendHeaders`; that is what the private `X-Beryl` header is for, which never leaves the computer.
+
+## Videos in Chrome
+
+A page's video is not a file the app could open. The extension hands over the same encoded data the browser gets, and the app makes finished video from it.
+
+| File | What it does |
+|---|---|
+| `worker.js` | Knows whether the app is there and switched on. Only then do the scripts run in pages |
+| `hook.js` | Runs in the page itself, before the page's own scripts. Players on websites hand the browser their video in pieces (Media Source Extensions); this passes on a copy of each and keeps it until the app has it. It also points out videos that can not be seen from outside: in web components, in frames written by a script, or playing before the page puts them in their place |
+| `page.js` | Runs beside the page: finds the video being watched and lays a frame exactly over it, at the same height in the stack, so that the page's controls stay on top. When a page throws the frames of the extension away, it puts them back |
+| `up.html` | An invisible frame. Carries the pieces to the app; for a plain video file it fetches the parts the app asks for |
+| `screen.html` | The frame over the video. Plays what the app sends back |
+| `popup.html` | The window under the button in Chrome's bar |
+| `video.js`, `offer.js`, `button.js` | For downloading: which video a page has and which streams it has loaded; what can be had of it, and how far that is; the button on the video |
+
+- **The page's video goes on playing below**, with its sound. The frame can only be seen while it has the right picture. So the worst that can happen is that one sees the video as it is.
+- **In step.** `screen.js` compares its clock with the page's ten times a second. It makes up small differences by playing a little faster or slower, and jumps when they are large.
+- **Ahead.** The app begins as far in front of a playing video as it takes to have the first picture ready, which it measures (1.5 seconds before it knows). The faster the work goes, the less has to be ready before the picture is shown: a third of a second to 0.8 seconds. Each time it falls behind it takes a longer run-up, up to 14 seconds. If that does not help, it leaves the video alone for half a minute and tries again.
+- **After a jump** back it starts anew at once instead of waiting for the video to reach the place where the last start was.
+- **Slow websites.** Many give a video file hardly faster than it plays, to each request. So a plain file is asked for in three pieces at a time, each about a second's worth (256 KB to 1.5 MB), and every piece is handed on as it comes in. From a fast website it comes in pieces of 6 MB, one after the other.
+- **The link** is a WebSocket on 127.0.0.1 (port 47815, or one of the next two), which other computers can not reach. The app answers only this extension: the browser itself says who is asking, and a page can not pretend to be it. Every message is `u32 length of the JSON | JSON | bytes`.
+- **The frames** are reached by the page around them, so every greeting carries a token that the extension's own script made and that works once.
+- **The engine for web video is a second process, locked in** (`lock.mm`): before it reads anything it gives up the network, the person's files and starting programs. Video from any website goes into a decoder there, and a file made to break one gets nowhere. It starts with the first video and stops five minutes after the last page with a video is gone.
+- **One video at a time:** one that plays goes before one that is paused, one with sound before a silent one, a large one before a small one. Another one takes over when it is clearly ahead in this.
+- **Downloading.** `video.js` tells the app the address of the page, of the frame, what the video says it plays, and the lists of streams it has loaded (`.m3u8`, `.mpd`, from the browser's own record of what a page fetched). `onPage` in `online.js` goes through them: what yt-dlp knows about the website first, then the streams, then a guess at the page, and takes only what is as long as the video on the page. The button lies in a closed shadow root and reacts only to real clicks, so a page can not press it.
+- **The sign-in** (`signIn` in `worker.js`) is read only after such a click, and only when a try without it failed for a reason a sign-in could change. It holds the cookies Chrome itself would send from that page, goes to yt-dlp in a file that is deleted as soon as it has been read, and is forgotten after 15 minutes.
+- **New versions.** The app copies the extension into its own folder in the library at each start. The extension notices another version number and loads itself again.
+
+## The protocol
+
+In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`, little-endian.
+
+| Command | Fields | |
+|---|---|---|
+| `probe` | `path`, `watch`, `width`, `height` | what is in a file, and whether super-resolution and 60 fps would change it on a screen of that size (`can`) |
+| `watch`, `unwatch` | `path`, `time`, `ahead`, `reach`, `reserve`, `gen` | restore from `time` on, always `ahead` seconds in front of the playhead, and up to `reach` seconds until `reserve` patches are ready |
+| `playhead` | `time`, `place` | where the player is |
+| `stream`, `streamStop` | `path`, `time`, `stream`, `place` | the file as an MP4 stream the browser can play. There is one stream for each `place`: the player (empty), the original next to it (`beside`), a page (`web:…`) |
+| | `finished`, `restore`, `upscale`, `smooth`, `width`, `height`, `ahead`, `reach`, `reserve`, `sound`, `exact` | finished video. `exact`: begin with the first picture after `time`, not with the one on screen then |
+| `feed` | `source`, `op`, `offset`, `from`, `to`, `size`, `until`, `at`, `bytes` | video from a browser, for the path `feed:SOURCE`. `append`, `restart`, `remove`, `end`: pieces from a page's player; `file`, `data`: a file on the web; `drop`: forget it. `bytes` bytes follow the line |
+| `thumb` | `path`, `time`, `width` | a preview picture |
+| `subtitles`, `subtitlesStop` | `track`, `path`, `own`, `index`, `from`, `fps` | read subtitles: stream `index` of a video, or (`own`) a file of their own. `track` is a number the app makes up |
+| `attachment` | `path`, `index` | a file inside a video, such as a font |
+| `fonts` | `name` | the files of a font on this computer |
+| `join`, `joinStop` | `job`, `inputs`, `output`, `title` | put the streams of several files into one, unchanged |
+| `convert` | `job`, `input`, `output`, `codec`, `quality`, `start`, `end`, `restore`, `upscale`, `smooth` | |
+| `pause`, `resume`, `cancel` | `job` | |
+| `settings` | `detector` | `fast` or `accurate` |
+| `warm` | `upscale`, `smooth` | get what these two need ready, so that the first video starts sooner |
+| `stop`, `quit` | | |
+
+| Kind | Payload |
+|---|---|
+| `J` | JSON: answers (with the command's `id`) and events (`loading`, `ready`, `restored`, `streamInfo`, `streamEnd`, `streamFailed`, `want`, `better`, `progress`, `converted`, `subtitleHead`, `subtitleLines`, `subtitleEnd`…) |
+| `P` | a patch: 48-byte head (`gen`, `scene`, `time`, `pts`, `x`, `y`, `w`, `h`, sizes), 8-bit 4:2:0 picture of 256×256, mask of 128×128 |
+| `S` | a subtitle that is a picture: 48-byte head (`track`, 0, `from`, `to`, the canvas's width and height, `x`, `y`, `w`, `h`), PNG |
+| `T` | `u32` id, the bytes asked for (JPEG, font) |
+| `M` | `u32` stream number, a piece of MP4 |
+
+## Measurements
+
+MacBook Pro, M2 Pro, 16 GB, macOS 15.7, December 2026. The clips are 1080p with a synthetic mosaic in every picture (`tests/clips.py`).
+
+| | One mosaic, 30/s | One mosaic, 60/s | Three mosaics, 30/s |
+|---|---|---|---|
+| Restoring (`lada-engine bench`) | 3.9× real time | 2.1× | 1.5× |
+| Patches a second | 118 | 126 | 135 |
+| In the app, after a jump: restored picture there | 0.25 s | 0.29 s | 0.42 s |
+| In the app, after a jump: playing on | 0.40 s | 0.72 s | 1.03 s |
+
+| | |
+|---|---|
+| Searching video without mosaics | 28× real time |
+| Converting | about 120 pictures a second with one mosaic, 42 with three |
+| Memory of the engine at its peak | 0.9 GB playing three mosaics, 1.1 to 1.2 GB converting |
+| Lada with PyTorch on the same computer | 49 pictures a second on the graphics chip with one mosaic, 1.7 on the processor |
+| Closeness to the true picture inside the mosaic | 18.0 dB pixelated, 21.6 dB restored |
+| Closeness to the source everywhere else | 41.6 dB at "Balanced", 45.1 dB at "Best" |
+
+The split network gives the same pictures as the original one to within 68.6 dB, far below what can be seen.
+
+**Finished video,** as fast as it can be made (`lada-engine bench CLIP --finish restore,upscale,smooth`), to 3024×1700 and 60 pictures a second:
+
+| | |
+|---|---|
+| All three, 1080p, 30 pictures a second, one mosaic | 1.5× real time; 1.2 to 1.3× while the player runs |
+| The same with 23.976 pictures a second | 1.6× |
+| All three, 720p, 30 pictures a second, one mosaic | 1.7× |
+| All three, 1080p, 30 pictures a second, three mosaics | 1.0× |
+| Restoring and super-resolution, one mosaic | 1.6× |
+| Super-resolution and 60 fps | 2.1× |
+| Super-resolution | 2.8× |
+| In the app: after a switch is changed, playing on | 1.3 s the first time, then 0.5 to 1.0 s |
+| In Chrome: all three, one mosaic | about 1.35×; in step to within 6 ms on average, 20 ms at worst |
+| In Chrome: improved picture after the page opens | 1 to 3 s with most of the 20 ways of embedding a video that were tried, 6.4 s with the slowest |
+| In Chrome: after a jump | at once where it was made already, else 0.7 to 2.5 s |
+| Converting to 4K with 60 pictures a second, all three | 10 s of video in 8.4 s |
+
+**Making subtitles.** "Tears of Steel", a film of 12 minutes in English with loud music and noise, and its first 3 minutes 20 seconds with the same dialogue spoken by the system's voices in Spanish, Greek and Japanese:
+
+| | |
+|---|---|
+| Listening only | 12 min 14 s in 50 s: 15× real time |
+| Listening and translating (Japanese into English) | the first line after 6 s, all 3 min 20 s after 13.5 s: 15× |
+| Listening and translating (English into Greek) while the film plays with all three switched on | 7 to 10×; the picture never waited |
+| Translating 76 subtitles that exist | 14.5 s |
+| Memory | 0.7 GB listening and 0.25 GB translating; the translation model's file (1.3 GB) comes on top, but the system can let go of it |
+| Beginnings of lines, where they are known exactly | 0.03 to 0.3 s off |
+| Words that differ from the official English subtitles of the whole film | 22 to 25 %, depending on where the cuts happen to fall. Some of that is only another spelling, or was said but is not in the official ones; most of the rest is shouted or whispered in loud scenes |
+
+**Videos from websites,** over a line that gave 70 to 120 Mbit a second:
+
+| | |
+|---|---|
+| Fetching yt-dlp the first time, until it is ready | about 10 s |
+| Looking up a video on YouTube | 3 to 4 s |
+| From "Play" to the first picture, 1080p with 60 pictures a second | 0.7 s |
+| A jump to a place that was not loaded yet | 0.7 s |
+| All three switches on such a video, to 3024×1702 at 60 pictures a second | on after 2 s, no picture missed, no wait |
+| In Chrome: from pressing the button to the list of qualities | 1 s on a page with a plain stream, 4 s on YouTube |
+
+**Which network enlarges.** 16 photographs (Kodak) halved and enlarged again, closeness of the brightness to the original in dB, higher is better. "Web" and "poor" were saved as JPEG in between:
+
+| | Clean | Web | Poor |
+|---|---|---|---|
+| Bilinear (what a player does) | 29.4 | 29.0 | 28.0 |
+| Bicubic | 30.6 | 29.9 | 28.4 |
+| ArtCNN C4F16 | 32.2 | 30.8 | 28.8 |
+| FSRCNNX 16 | 32.6 | 31.1 | 28.8 |
+| SESR M5 | 32.8 | 31.0 | 28.7 |
+| QuickSRNet small | 32.8 | 31.0 | 28.7 |
+| QuickSRNet medium | 33.1 | 31.0 | 28.7 |
+
+QuickSRNet runs best on the Neural Engine, because it is nothing but plain convolutions. None of these makes up texture, which is why faces keep looking like photographs.
+
+## Tried and dropped
+
+- **The whole network on the Neural Engine.** Its own way of sampling is far too slow for the deformable step.
+- **Several pictures in one Neural Engine call.** At the size of the chip's memory its compiler hangs for minutes.
+- **Letting the earliest pictures go first on the Neural Engine.** One call at a time halves the speed, two cost a tenth, three change nothing. The four windows need their overlap.
+- **Motion estimation on the graphics chip too.** Slower with three mosaics.
+- **Longer windows while watching.** Slower.
+- **Patches with 10 bits for 10-bit video.** The browser treats them differently from the video; 8 bits match far better.
+- **Enlarging on the graphics chip as well** when the Neural Engine is busy. No faster: the graphics chip has enough to do with the rest.
+- **Listening once more after the last word that was heard,** in the hope of a sentence the speech model had skipped in the noise. It found one short sentence in two of five tries, and needed an eighth more passes.
+- **Letting the speech library find the pauses itself** (whisper.cpp's own use of the voice model). Its cuts are too close to the words, and it leaves out everything the voice model misses.
+- **A lower threshold for the voice model.** For most lines it misses it says "nobody" with full certainty.
+- **Telling the translation model what the film is about.** Parts of the note end up in the translation.
+- **The real QuickJS** for YouTube's JavaScript: 7 seconds for a look-up instead of 3.
+- **Letting FFmpeg fetch videos from websites itself.** Servers see that it is no browser, every reader would load everything again, and an address that runs out in the middle would end the video.
+- *Not tried:* sending the page raw pictures to draw for super-resolution and 60 fps. That is 460 MB a second, and every busy moment of the page would drop some. Encoded video plays without the page's help.
+
+## Easy to get wrong
+
+- **VideoToolbox converts colours by itself** when the labels on a picture differ from the encoder's settings. Pictures are therefore labelled like the encoder right before encoding (`toEncoder`).
+- **FFmpeg makes VideoToolbox's file header from a test picture**, which is never full range. `encoderParameters` corrects it.
+- **Chromium turns full-range video into limited range** before a page sees it, and says "limited". The engine's patches stay full range (`view.full`).
+- **4:2:2 and 4:4:4 video has more colour samples than the output.** They have to be averaged, not copied (`copy_f`). Converted files have the colour detail of 4:2:0, also in ProRes.
+- **Decode times from FFmpeg's VideoToolbox encoder only suit an even frame rate.** Phones record uneven ones; `decodeTime` in `exporter.cpp` works them out from the display times.
+- **A colour test must not compare the picture with itself.** Ours once did, and missed that ProRes was shown in wrong colours. It now uses the true numbers, read by another decoder.
+- **The Neural Engine gets some networks wrong.** RIFE's fourth look is a chain of `x + convolution(x)` with 24 channels at 240×136; on an M2 Pro its numbers were off by more than half, on the processor they were right. With the addition worked into the convolution's weights they are right on both, and faster. Compare every converted network with the original on the chip it will run on.
+- **Better quality from a website arrives in the middle.** The first piece in the new quality may begin a little after the time one asks for. A stream that starts with "the picture on screen" then begins in the old quality, again and again. Hence `exact`, and the true time in `better`.
+- **A page that moves its player loads all frames in it again** (YouTube does). `page.js` makes a new one when that happens.
+- **In the sandbox's rules a narrow "deny" wins over a wide "allow".** `lock.mm` therefore denies `file-read*` as a whole and allows it as a whole for the engine's own folders.
+- **`await app.whenReady()` at the top of a module never ends.** Electron waits for the module to be loaded before it says that it is ready. Use `.then(…)`.
+- **ggml usually carries the source of its graphics code and compiles it at the first start.** After every update that took 17 seconds for listening and 27 for translating. `build.sh` compiles it ahead (`GGML_METAL_EMBED_LIBRARY=OFF`), and `default.metallib` lies beside each program; now it is two seconds, plus a few for the first piece.
+- **macOS runs JavaScript four times slower without `com.apple.security.cs.allow-jit`,** also in a program that is only signed for this computer. Signing again without `--entitlements` takes the permission away.
+- **What is kept of a look-up must not hold on to its `signal`.** It belonged to a dialog that was closed long ago; the next look-up with it ended at once.
+- **`chrome.dom.openOrClosedShadowRoot` throws for anything but an `HTMLElement`,** for an SVG icon for example.
+- **Referer.** Many servers of video files answer only if the request seems to come from their website. The extension's requests get the page's address, for that tab alone.
+
+## Tests
+
+`scripts/test.sh VIDEO` makes neutral clips in 24 formats from any video, paints a number into every picture and checks:
+
+| Part | Question |
+|---|---|
+| `engine` | Are the engine's pictures the file's, also after jumps and when FFmpeg takes over? How fast is it? |
+| `convert` | Does a converted file have every picture at its time, the same colours, sound, subtitles and chapters? How close is the restored area to the truth? |
+| `formats` | Does every format play, with each patch on the picture it was made for, in the right colours? |
+| `seek` | Does a jump land on the right picture? Do single steps, the end and starting over work? |
+| `watch` | How long does a jump take? Is any picture missed, does playback have to wait? |
+| `queue` | Do the conversion queue, settings, history, broken files and a crash of the engine behave? |
+| `subtitles` | Are the right subtitles chosen, shown at their time, two at once, in their own style, and remembered? |
+| `making` | Are the right subtitles made from speech, at the right times, translated and kept? |
+| `links` | Are videos on a website found, played, downloaded and opened again, also when their addresses run out or the website stops? |
+| `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? |
+
+Neutral footage is mostly taken for class 1 by the detector. The test build of the engine (`engine/build.sh --test`) therefore restores both classes; the app never contains it.

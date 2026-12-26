@@ -1,0 +1,188 @@
+# Beryl
+
+A video player for Macs with Apple silicon that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it.
+
+This is an unofficial app, not made or endorsed by the authors of Lada. Until version 1.1 it was called Lada Player.
+
+## Get it
+
+There is no version to download yet. The first one will be on the [releases page](https://github.com/algoprog/beryl/releases). Until then you can [build it yourself](docs/building.md), in a few minutes, on a Mac with Apple silicon.
+
+## Using it
+
+**Watch:** drop a video on the window, or use File › Open Video. It starts within about a second and is improved ahead of what you see. The lighter bar at the bottom shows how far that is.
+
+**From a website:** File › Open Link takes the address of a page with a video, to play it here or to download it. See [below](#videos-from-links).
+
+**Choose what is done:** three switches at the bottom of the video work on their own or together, also while it plays.
+
+| Switch | Key | Does |
+|---|---|---|
+| Restore | `R` | Fills in pixelated areas |
+| Super-resolution | `S` | A sharper picture with as many pixels as your screen has. For videos smaller than the screen |
+| 60 fps | `H` | Adds pictures in between, so that movement is smooth. For videos with fewer than 50 pictures a second |
+
+**Compare:** press `C` and drag the divider: the original on the left, the improved picture on the right. `O` shows only the original.
+
+**Subtitles:** the button with "cc" opens the panel for them. A video that has none can get some: "Make Subtitles…" writes down what is said and translates it. See [below](#subtitles).
+
+**Convert:** use the convert button at the bottom right of a video, or drop several videos at once. Choose there which of the three it gets. The original is never changed; the copy is called "… (restored)". Sound tracks, subtitles, chapters and titles come along. Super-resolution makes the copy twice as wide and high, at most 4K.
+
+| Format | Good for |
+|---|---|
+| MP4 with HEVC | Small files; Apple devices and most others made since 2017 |
+| MP4 with H.264 | Playing everywhere; larger files |
+| MKV with HEVC | Keeping every sound track and subtitle exactly as it is |
+| MOV with ProRes 422 | Editing; very large files |
+
+**Settings:** "Fast" finds nearly all pixelated areas. "Accurate" looks harder and takes more of the computer. The list of recent videos can be cleared or turned off.
+
+| Key | Does | Key | Does |
+|---|---|---|---|
+| `Space` | Play or pause | `C` | Compare with the original |
+| `←` `→` | 5 seconds back or forward | `O` | Show the original |
+| `J` `L` | 10 seconds back or forward | `R` `S` `H` | Restoring, super-resolution, 60 fps |
+| `,` `.` | One picture back or forward | `F` | Full screen |
+| `0` to `9` | Jump to 0% to 90% | `M` | Mute |
+| `⌘O` | Open a video | `↑` `↓` | Volume |
+| `⌘U` | Open a link | `Esc` | Leave full screen, or close the video |
+| `⌘J` | Downloads and conversions | `Z` `X` | Subtitles 0.1 s earlier or later |
+| `V` | Subtitles on or off | `⌘T` | Choose subtitles |
+| `?` | This list | | |
+
+## Videos from links
+
+"Open Link…" (`⌘U`, on the first page and in the File menu) takes the address of a page with a video, or of a video itself. You can also paste an address or drop it on the window. After a few seconds you see what was found and in which qualities, with their sizes. Then:
+
+- **Play** shows it here, with everything a file has: the three switches, jumps, comparing, subtitles made from what is said. It is in the list of recent videos too and goes on where you were.
+- **Download** saves it in your Downloads folder, as the website has it: MP4, or MKV where the format asks for it. The list behind the button at the top right shows how far it is; there it can be stopped and go on later. Two are downloaded at a time.
+
+The same button is in the player, for a video you are watching from a link.
+
+- **Websites:** YouTube and most others with videos. The work is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp), a free program that knows well over a thousand of them. Beryl downloads it the first time (55 MB) and brings it up to date by itself, because websites change often. Only what its makers have signed is used.
+- **Not possible:** copy-protected videos (Netflix, Disney+ and the like), and live streams until they are over.
+- **Videos that only show when you are signed in:** open their page in Chrome and use the download button there, see [below](#the-download-button).
+- **Who gets to know what:** the website, that somebody at your internet address watches the video, as with any browser. GitHub, once a day or when a website does not work, that somebody asks for the newest version of yt-dlp.
+
+Only download what you have the right to.
+
+## Subtitles
+
+Beryl shows the subtitles that are in a video and those in files next to it. The button with "cc" at the bottom of the video opens a panel for them:
+
+- **Show:** which ones. "Add File…" takes a file from anywhere; you can also drop it on the video. Files beginning with the video's name are found by themselves (`Film.srt`, `Film.en.srt`), also in a folder `Subs` or `Subtitles`.
+- **Second line:** another language at the same time, for learning one or for watching together.
+- **Look:** size, height (down into the black bar below the picture), colour, and a shadow, a box or nothing behind the text.
+- **Timing:** when subtitles come too early or too late, in steps of 0.1 seconds. For this video.
+
+It remembers what you chose, for the video and for the next ones: the language, on or off, the look. At first it shows a file with the video's name, or your language when the sound is in another one. "Your language" is the one macOS is set to.
+
+| Kind | |
+|---|---|
+| SRT, WebVTT, SAMI, MicroDVD, text in MP4 | In the look you choose. Old files that are not in Unicode are read too; the language of a file without a name for it is worked out from its words |
+| ASS, SSA | As their maker styled them, with the fonts in the video or on this computer; or in your own look |
+| Blu-ray (PGS, `.sup`), DVD (VobSub, `.idx` and `.sub`), television (DVB) | These are pictures: only size and height can change |
+
+### Making subtitles
+
+"Make Subtitles…", in the same panel and in the File menu, listens to what is said in a video, writes it down and translates it. It only does so when you ask.
+
+| | |
+|---|---|
+| **From** | What is said, or subtitles the video already has in another language. Those are the better choice if there are any |
+| **Spoken** | The app finds out the language by itself. Choose it here if it gets it wrong |
+| **Into** | English, or one of 138 other languages, or "As it is spoken". It remembers your choice |
+
+- **The first time** it downloads what it needs: 0.6 GB for listening, and 1.3 GB for translating, if the video is in another language. After that no internet is needed: the work is done on your Mac, and nothing is uploaded.
+- **You can go on watching.** It begins where you are in the video, and after a jump it goes on from there. The picture comes first: while the computer has much to do for it, the subtitles take longer.
+- **They are kept** with the video, also when you move or rename the file. "Stop" keeps what there is, and "Go On" makes the rest. If you close the video in the middle, it goes on when you open it again. "Clear History" deletes them too, and with the history switched off none are kept.
+- **For other players,** "Save as a File" below them puts them next to the video as `Film.en.srt`. For a video from a link they go to your Downloads folder.
+
+## Videos in Chrome
+
+With a small extension the app improves videos on websites too: on YouTube, in the players of most other websites, and plain video files. The improved picture lies exactly over the website's video, which goes on playing below it with its sound and its controls.
+
+Setting it up takes about a minute, once. "Set Up…" next to "Videos in Chrome" on the app's first page has buttons for the first two steps:
+
+1. Have the folder "Chrome extension" ready ("Show in Finder").
+2. Open `chrome://extensions` in Chrome.
+3. Switch on "Developer mode" at the top right, and leave it on. Chrome asks for this with every extension that does not come from its store.
+4. Drag the folder onto that page.
+
+From then on you turn it on and off with the switch in the app, or with the app's button in Chrome (behind the puzzle piece, where it can be pinned). That button also has the three switches for the picture and says what is happening in the page.
+
+- **The app has to be open.** Its window may be closed.
+- **A video starts as it is**; the improved picture follows after about two seconds. If the computer can not keep up for a moment, you see the website's own picture.
+- **One video at a time:** the one that plays, with sound before a silent one, else the largest. Small ones (previews) are left alone.
+- **Pages that were open before** you switched it on may have to be loaded again. The button says so.
+- **Private windows:** allow it in `chrome://extensions` › Beryl › Details › "Allow in Incognito".
+- **These stay as they are:** copy-protected videos (Netflix, Disney+ and the like), and a few websites that let no extension into their pages, or lock the frame their player sits in.
+- Chrome warns that the extension can read and change your data on all websites. It needs that to find a video on any page, and to use your sign-in for a download when you ask for it. Its scripts run in pages only while the app is open and the switch is on, and they talk to nobody but the app on this computer.
+- Edge, Brave and other browsers built like Chrome should work the same way. Only Chrome was tried.
+
+### The download button
+
+While the app is open and the switch is on, a round button appears at the top right of a video when the mouse is over it. It shows the qualities there are; a click on one downloads it into your Downloads folder. Beryl's window in Chrome's bar has the same under "Download Video…", also for videos where the button finds no place. The button on the videos can be switched off there.
+
+- **Your sign-in** at a website is used only when you press the button on its page, only if the video can't be had without, and only for that website. Beryl forgets it after a quarter of an hour, or when it is closed. A download with it counts for the website as if you had watched the video yourself.
+- Short loops, cameras and copy-protected videos get no button.
+
+To remove the extension: `chrome://extensions` › Beryl › Remove, and turn the switch in the app off.
+
+## Good to know
+
+- **A restored area is a guess.** Pixelation removes detail for good. The network fills in something plausible that fits the pictures around it; it does not bring back what was there. Never use the result to identify a person or to read something.
+- **Faces are left pixelated, on purpose.** What the detector takes for a mosaic over a face or head is not restored, in the player, in converted files or in Chrome. It can be wrong in both directions.
+- **Super-resolution and 60 fps guess, too**, but far less. Super-resolution keeps to what is in the picture and was chosen to look natural, not over-sharpened. In very fast movement the added pictures can smear at edges. Nothing is added across a cut.
+- **Made subtitles have mistakes:** wrong names, words that were misheard, a "he" that should be a "she". There are more of them with loud music, when several people talk at once, and in languages few people speak. Do not rely on them where a wrong word does harm.
+- **A video from a link starts after a few seconds**, not at once: the website is asked first, which takes three to five seconds, and the first time ten more, for the program that does it.
+- **HDR** videos are shown with ordinary colours in the player. Converted to HEVC or ProRes they stay HDR.
+- **Interlaced** video (old camcorders, some DVDs and TV recordings) is not deinterlaced: moving edges can show fine lines.
+- The first start takes about six seconds, because macOS prepares the models for the chip. After that it is about one second. Switching on super-resolution or 60 fps for the very first time can take a few seconds too.
+- Needs macOS 15 or later and Apple silicon. It was made and tested on one computer, a MacBook Pro with M2 Pro and 16 GB.
+
+## Speed on that computer
+
+1080p video with a pixelated area in every single picture, which is the hardest case. Restoring alone:
+
+| Video | Restoring runs at |
+|---|---|
+| 30 pictures a second, one area | 3.7× real time |
+| 60 pictures a second, one area | 2.1× real time |
+| 30 pictures a second, three areas at once | 1.5× real time |
+
+With super-resolution to the screen's size (3024×1700) and 60 fps, from 30 pictures a second:
+
+| Switched on | Runs at |
+|---|---|
+| Super-resolution | 2.8× real time |
+| Super-resolution, 60 fps | 2.1× real time |
+| Restore (one area), super-resolution | 1.6× real time |
+| All three, one area | 1.5× real time; 1.2 to 1.3× while it plays |
+| All three, three areas at once | 1.0× real time: only just enough, it may have to wait now and then |
+| All three, one area, in Chrome | 1.35× real time |
+
+After a jump the restored picture is there in about a quarter to half a second; with super-resolution or 60 fps it takes about half a second to one second, in Chrome up to two and a half.
+
+Converting 1080p runs at about 120 pictures a second with one area and about 40 with three. With all three switched on, 10 seconds of video took 8.4 seconds (to 4K with 60 pictures a second). For comparison: Lada itself, on the graphics chip of the same computer, restored 49 pictures a second with one area.
+
+Making subtitles: 3 minutes 20 seconds of a film in Japanese were written down and translated into English in 14 seconds, and the first line was there after 6. That makes about ten minutes for a film of two hours, if the computer has nothing else to do. While a video plays with all three switched on, it takes about twice as long, and the picture does not suffer.
+
+## From the source
+
+```sh
+scripts/run.sh video.mp4         # run the app from this folder
+scripts/package.sh --install     # make the app in dist/ and copy it to Applications
+scripts/test.sh some-video.mp4   # make neutral test clips from any video and run all tests
+```
+
+- [How it works](docs/how-it-works.md): the parts, the measurements, and what was tried and dropped
+- [Building](docs/building.md): what is needed, the tests, the models
+- [Porting](docs/porting.md): what a Windows or Linux version needs
+- [Making a version](docs/releasing.md): how the apps are built, tried, signed and published
+
+The engine also works by itself: `engine/dist/lada-engine convert in.mp4 out.mp4 --upscale 1 --smooth 1`.
+
+## Licence
+
+Free software under the [AGPL 3.0](LICENSE.md), like Lada itself. [Credits](CREDITS.md) lists everything it is built on. Only restore and download videos you have the right to work with.

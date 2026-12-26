@@ -1,0 +1,23 @@
+{
+  "name": "beryl",
+  "productName": "Beryl",
+  "version": "1.5.0",
+  "description": "Plays videos with pixelated regions restored live, sharper and at 60 pictures a second, or converts them; also videos on websites, from a link or in Chrome, and downloads them. Makes subtitles from what is said and translates them. An unofficial app built on Lada's open models.",
+  "license": "AGPL-3.0-only",
+  "author": "Beryl contributors",
+  "homepage": "https://github.com/algoprog/beryl",
+  "repository": { "type": "git", "url": "git+https://github.com/algoprog/beryl.git" },
+  "private": true,
+  "type": "module",
+  "main": "main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "node bundle.mjs && electron-builder --config electron-builder.config.mjs --dir --publish never",
+    "dist": "node bundle.mjs && electron-builder --config electron-builder.config.mjs --publish never",
+    "test:packed": "node ../tests/packed.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.1"
+  }
+}

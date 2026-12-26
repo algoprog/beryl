@@ -1,0 +1,176 @@
+# The desktop apps, built on GitHub's own computers and published on the repository's Releases page when a version tag
+# (v1.2.3) is pushed:
+#   macOS    Apple chips: Beryl-<version>-mac-arm64.dmg, and .zip
+# Each release also has copies under names without the version, for links to the newest (releases/latest/download/…).
+# What is written about it is the first part of CHANGELOG.md.
+#
+# Windows, Linux and Macs with an Intel chip follow as soon as the engine runs there (docs/porting.md). Each is a line in
+# the list below, and what its computer needs in the steps after it.
+#
+# Run it by hand (Actions → Desktop apps → Run workflow) to build without publishing, for all systems or for some: the
+# apps are kept with the run for two days. Each app is opened on its own system before it is kept, and has to play a film
+# with its subtitles, improve it, convert it, and start all of its small programs. The same is done for a pull request.
+#
+# What the engine is made with takes ten minutes to compile. It is kept, and found again by later runs and by releases,
+# but only when a run on main has kept it. So run it by hand on main before you push a tag.
+#
+# The Mac app is signed with a Developer ID and looked at by Apple (notarized) when the repository has these secrets:
+#   MAC_CERTIFICATE              a Developer ID Application certificate with its key, as a .p12, base64-encoded
+#   MAC_CERTIFICATE_PASSWORD     the .p12's password
+#   APPLE_ID                     the Apple Account of the developer membership
+#   APPLE_APP_SPECIFIC_PASSWORD  an app-specific password for it (account.apple.com → Sign-In and Security)
+#   APPLE_TEAM_ID                the team's ID (developer.apple.com → Membership)
+# Without them it is made all the same, but another Mac opens it only once that is allowed in its settings.
+name: Desktop apps
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      systems:
+        description: For which systems
+        type: choice
+        options: [all, mac-arm64]
+        default: all
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 26
+
+jobs:
+  systems:
+    runs-on: ubuntu-latest
+    outputs:
+      these: ${{ steps.pick.outputs.these }}
+    steps:
+      # each app is built on a computer of its kind: the engine is made for its processor
+      - id: pick
+        env:
+          WANTED: ${{ inputs.systems || 'all' }}
+        run: |
+          these=$(jq -c --arg wanted "$WANTED" 'map(select($wanted == "all" or (.name | startswith($wanted))))' <<'END'
+          [
+            { "name": "mac-arm64", "runner": "macos-26", "program": "mac-arm64/Beryl.app/Contents/MacOS/Beryl" }
+          ]
+          END
+          )
+          echo "these=$these" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: systems
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.systems.outputs.these) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag is the version of the app
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "v$(node -p "require('./app/package.json').version")" = "$GITHUB_REF_NAME"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: The compiler for the graphics chip
+        if: runner.os == 'macOS'
+        run: xcrun metal --version || { xcodebuild -downloadComponent MetalToolchain && xcrun metal --version; }
+      - name: What the engine is made with, if an earlier run has kept it
+        id: kept
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            engine/deps
+            engine/resources
+          key: engine-${{ matrix.name }}-${{ hashFiles('engine/deps.sh', 'engine/deps.sha256') }}
+      - name: What the engine is made with, else
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: engine/deps.sh
+      # right away, so that it is kept also when something fails later
+      - uses: actions/cache/save@v6
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          path: |
+            engine/deps
+            engine/resources
+          key: engine-${{ matrix.name }}-${{ hashFiles('engine/deps.sh', 'engine/deps.sha256') }}
+      - name: The engine
+        run: engine/build.sh
+      - run: npm ci
+        working-directory: app
+      - name: Pack (the Mac app signed, and looked at by Apple, when the secrets are there)
+        working-directory: app
+        env:
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+        run: |
+          [ -n "$CSC_LINK" ] || unset CSC_LINK CSC_KEY_PASSWORD
+          npm run dist
+      # macOS warns of an app for Apple chips that has code for Intel in it
+      - name: The Mac app holds code for its own processor only, and its signature holds
+        if: runner.os == 'macOS'
+        env:
+          SIGNED: ${{ secrets.MAC_CERTIFICATE != '' }}
+        run: |
+          app="$(echo dist/mac*/Beryl.app)" bad=0
+          while IFS= read -r -d '' f; do
+            case "$(file -b "$f")" in *Mach-O*) ;; *) continue ;; esac
+            has="$(lipo -archs "$f")"
+            [ "$has" = arm64 ] || { echo "$f: $has"; bad=1; }
+          done < <(find "$app" -type f -print0)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          if [ "$SIGNED" = true ]; then
+            spctl --assess --type execute -vv "$app"
+            xcrun stapler validate "$app"
+          fi
+          exit $bad
+      - name: The app opens, plays, improves and converts
+        timeout-minutes: 15
+        env:
+          APP: ${{ github.workspace }}/dist/${{ matrix.program }}
+        run: node tests/packed.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: 2
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: made
+          merge-multiple: true
+      - name: The same under names without the version
+        run: |
+          cd made
+          for f in *.dmg; do cp "$f" "${f/-${GITHUB_REF_NAME#v}/}"; done
+          ls -l
+      - name: What changed, from CHANGELOG.md
+        run: awk '/^## /{n++} n==1 && !/^## /' CHANGELOG.md > notes.md && cat notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" made/* --title "Beryl ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag

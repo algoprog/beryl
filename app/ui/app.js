@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: AGPL-3.0
+import { $, clock, errorText, h, icon, lada, setIcon } from './lib.js';
+import { Controls } from './controls.js';
+import { browserDialog, convertDialog, settingsDialog, shortcutsDialog } from './dialogs.js';
+import { addressIn, linkDialog } from './links.js';
+import { Panel } from './panel.js';
+import { subtitlesTab } from './panel-subtitles.js';
+import { Player } from './player.js';
+import { Queue } from './queue.js';
+import { isSubtitle, Subtitles } from './subtitles.js';
+
+const player = new Player($('#video'), $('#beside'), $('#canvas')), body = document.body; let settings = {}, recent = [], version = '', toastTimer = 0, browser = false /* the extension for Chrome has answered */;
+addEventListener('message', (e) => { if (e.source === window && e.data === 'lada-port') player.port = e.ports[0]; });
+const save = (s) => { Object.assign(settings, s); lada.setSettings(s); }, subs = player.subtitles = new Subtitles(player, $('#subs'), { save, say: toast, chosen: () => stamp(), offer: () => makeSubtitles() });
+const controls = new Controls(player, subs, { leave, save, say: (text) => toast(text), convert: () => { const f = player.file; if (!f?.info) return; if (f.web) { openLink('', { found: f.web, quality: f.web.quality }); return; } player.pause(); convert([{ path: f.path, duration: player.duration }], { at: player.time, parts: player.wants }); } });
+const queue = new Queue({ play: (path) => { queue.toggle(false); play(path); }, add: pickToConvert, opened: () => panel.close() }), forSubtitles = subtitlesTab(subs, { button: $('#subsButton'), add: pickSubtitles, kept: () => settings.history }), panel = new Panel($('#panel'), [forSubtitles], { opened: () => queue.toggle(false) });
+body.dataset.platform = lada.platform; setIcon($('#queueButton'), 'queue'); setIcon($('#settingsButton'), 'settings');
+
+function toast(text, action, run) { const t = $('#toast'); clearTimeout(toastTimer); t.replaceChildren(text, ...(action ? [h('button', { onclick: () => { t.hidden = true; run(); } }, action)] : [])); t.hidden = false; toastTimer = setTimeout(() => { t.hidden = true; }, 5200); }
+
+// ---- watching ----
+/** `how`: what is known about a video on a website, whose page `path` is then. */
+async function play(path, how) {
+  const known = recent.find((r) => r.path === path), at = known?.time > 20 && known.time < known.duration - 20 ? known.time : 0; if (!how && known?.web) how = { ...known.web, name: known.name }; stamp(); body.dataset.view = 'player'; $('#title').textContent = how?.name || path.split(/[\\/]/).pop(); document.title = $('#title').textContent; controls.show(); subs.known = known?.subtitles; await player.open(path, at, how);
+  if (player.file?.path !== path || player.error) return; if (how) $('#title').textContent = document.title = player.file.name; stamp(at); if (at) toast(`Continuing at ${clock(at)}`, 'Start over', () => player.seek(0));
+}
+function leave() { stamp(); player.close(); controls.hide(); panel.close(); body.dataset.view = 'home'; $('#title').textContent = ''; document.title = 'Beryl'; $('#toast').hidden = true; lada.fullscreen(false); lada.playing(false); refresh(); }
+/** Notes where the video is, for the list of recent ones. */
+function stamp(time) {
+  const f = player.file; if (!f?.info || !settings.history || player.error) return; const d = player.duration, t = time ?? (player.video.ended ? 0 : player.time), item = { path: f.path, name: f.name, time: t, duration: d, ...(f.web && { web: { step: f.web.step, item: f.web.item } }), ...(subs.kept && { subtitles: subs.kept }) }; lada.remember(item); recent = [{ ...recent.find((r) => r.path === f.path), ...item }, ...recent.filter((r) => r.path !== f.path)].slice(0, 24);
+}
+setInterval(() => { if (player.playing && !player.waiting) stamp(); }, 10000); player.video.addEventListener('volumechange', () => { settings.volume = player.video.volume; settings.muted = player.video.muted; clearTimeout(settings.timer); settings.timer = setTimeout(() => lada.setSettings({ volume: settings.volume, muted: settings.muted }), 400); });
+
+// ---- home ----
+function refresh() {
+  const list = $('#recent ul'); $('#recent').hidden = !recent.length;
+  list.replaceChildren(...recent.map((r) => {
+    const img = h('img', { alt: '', loading: 'lazy' }); img.hidden = true; if (pictures.has(r.path)) { img.src = pictures.get(r.path); img.hidden = false; } else lada.thumb(r.path, r.time > 5 ? r.time : Math.min(20, r.duration * 0.1), 400).then((b) => { const u = URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })); pictures.set(r.path, u); img.src = u; img.hidden = false; }, () => {});
+    return h('li', {}, h('button', { class: 'film', title: r.path, onclick: () => play(r.path) }, h('span', { class: 'shot' }, img, h('em', {}, clock(r.duration)), r.time > 20 ? h('i', { style: `width:${Math.min(100, r.time / r.duration * 100)}%` }) : null), h('span', { class: 'name' }, r.name), r.web ? h('span', { class: 'site' }, new URL(r.path).hostname.replace(/^www\./, '')) : null), h('button', { class: 'tool', icon: 'close', title: 'Remove from this list', 'aria-label': `Remove ${r.name} from this list`, onclick: () => { recent = recent.filter((x) => x !== r); lada.forget(r.path); refresh(); } }));
+  }));
+}
+const pictures = new Map();
+function forgetAll() { recent = []; lada.forget(''); refresh(); }
+function engineState(s) { player.engineState(s); subs.engineState(s); const n = $('#engineNote'); n.hidden = s.phase === 'ready' || s.phase === 'off'; n.classList.toggle('bad', s.phase === 'failed'); n.textContent = s.phase === 'failed' ? `Restoring isn’t possible: ${s.error}` : `Preparing the models, ${Math.round((s.done || 0) * 100)}%. The first start takes longest.`; if (s.phase === 'loading') { n.hidden = true; clearTimeout(engineState.timer); engineState.timer = setTimeout(() => { n.hidden = player.engine.phase !== 'loading'; }, 900); } }
+
+// ---- videos in Chrome ----
+function web() { const { browser: on, browserSet: set } = settings; $('#webSwitch').hidden = !set && !on; $('#webSwitch').checked = on; $('#webSetup').hidden = on && browser || set && !on; $('#webNote').textContent = on && browser ? 'Connected. Videos on websites are improved while you watch them, also when this window is closed.' : on ? 'Waiting for Chrome. Is it open, and is the extension in it?' : set ? 'Off. Videos on websites play as they are.' : 'The same for videos you watch on websites, live in the browser.'; browserDialog.update?.(); }
+const setUpBrowser = () => browserDialog({ there: () => browser, save: (s) => { Object.assign(settings, s); lada.setSettings(s); web(); } }); $('#web > i').innerHTML = icon('globe'); $('#webSetup').addEventListener('click', setUpBrowser); $('#webSwitch').addEventListener('change', (e) => { settings.browser = e.target.checked; lada.setSettings({ browser: settings.browser }); web(); });
+lada.on('browser', (there) => { browser = there; settings.browserSet = true; web(); }); lada.on('settings', (s) => { Object.assign(settings, s); player.want({ restore: s.restore, upscale: s.upscale, smooth: s.smooth }); web(); }); // changed in the browser
+
+// ---- converting ----
+function convert(files, { at = -1, parts = settings.convertParts } = {}) { convertDialog(files, settings, { at, parts, added: () => queue.toggle(true) }); }
+async function pickToConvert() { const files = await lada.openDialog(true); if (files.length) toConvert(files); }
+async function toConvert(paths) { if (paths.length > 1) return convert(paths.map((path) => ({ path }))); try { const f = await lada.open(paths[0]); convert([{ path: f.path, duration: f.info.duration }]); } catch (e) { toast(errorText(e)); } }
+/** Asks for an address, or says what there is at this one. */
+function openLink(address = '', more = {}) { linkDialog({ address, settings, keep: save, play: (v, quality) => play(v.address, { id: v.id, quality, name: v.title }), download: (v, quality) => lada.download(v.id, quality).then(() => queue.toggle(true), (e) => toast(errorText(e))), ...more }); }
+async function pickToPlay() { const [f] = await lada.openDialog(false); if (f) play(f); }
+async function pickSubtitles() { const f = player.file; if (!f?.info) { toast('Open a video first, then its subtitles'); return; } const s = await lada.subtitleDialog(f.path); if (s) subs.add(s); }
+function makeSubtitles() { if (!player.file?.info) { toast('Open a video first'); return; } panel.show('subtitles'); forSubtitles.make(); }
+/** Files dropped on the window: subtitles go to the video they come with, or to the one that is open. */
+async function dropped(files) {
+  const texts = files.filter(isSubtitle), videos = files.filter((f) => !isSubtitle(f)); if (videos.length > 1 || (videos.length && !$('#queue').hidden)) { toConvert(videos); return; } if (videos.length) await play(videos[0]); if (!texts.length) return;
+  if (!player.file?.info) { toast('Open a video first, then its subtitles'); return; } for (const f of texts) await subs.add(f);
+}
+$('#canvas').addEventListener('click', (e) => { if (panel.open) { panel.close(); e.stopImmediatePropagation(); } }, true); // a click beside the panel only closes it
+
+// ---- wiring ----
+$('#openButton').addEventListener('click', pickToPlay); $('#linkButton').addEventListener('click', () => openLink()); $('#convertButton').addEventListener('click', pickToConvert); $('#forgetAll').addEventListener('click', forgetAll);
+const openSettings = () => settingsDialog(settings, { version, engine: player.engine, forget: () => { forgetAll(); toast('History cleared'); }, changed: (s) => { if (s.detector) player.redo(); if (!settings.history) { recent = []; refresh(); } web(); }, browser: setUpBrowser }); $('#settingsButton').addEventListener('click', openSettings);
+const inDialog = () => !!$('dialog[open]');
+lada.on('menu', (id) => { if (inDialog()) return; ({ open: pickToPlay, openLink: () => openLink(), convertFiles: pickToConvert, queue: () => queue.toggle(), addSubtitles: pickSubtitles, makeSubtitles, subtitles: () => player.file && panel.toggle('subtitles'), settings: openSettings, shortcuts: () => shortcutsDialog(lada.platform === 'darwin'), compare: () => player.file && controls.compare(), original: () => player.file && controls.original(), restore: () => controls.part('restore'), upscale: () => controls.part('upscale'), smooth: () => controls.part('smooth') })[id]?.(); });
+lada.on('engine', engineState); lada.on('making', (m) => subs.made(m)); lada.on('jobs', (l) => queue.set(l)); lada.on('openFiles', (l) => l.length > 1 ? toConvert(l) : play(l[0])); lada.on('fullscreen', (on) => { body.classList.toggle('full', on); controls.update(); });
+addEventListener('keydown', (e) => {
+  if (inDialog() || e.metaKey || e.ctrlKey || e.altKey) return; const { key, target: at } = e; if (key === '?') { shortcutsDialog(lada.platform === 'darwin'); return; } if (key === 'Escape' && (panel.open || !$('#queue').hidden)) { panel.close(); queue.toggle(false); return; }
+  if (body.dataset.view !== 'player' || at.matches('input[type=text], select') || (at.matches(':focus-visible') && (key === ' ' ? at.matches('button, input:not([type=range])') : /^(Arrow|Home|End)/.test(key) && at.matches('#panel input')))) return; // what was reached with the keyboard is also used with it
+  if (controls.key(e)) e.preventDefault();
+});
+addEventListener('paste', (e) => { if (inDialog() || e.target.matches?.('input')) return; const a = addressIn(e.clipboardData.getData('text')); if (a) openLink(a); });
+const files = (e) => e.dataTransfer.types.includes('Files'), links = (e) => e.dataTransfer.types.includes('text/uri-list');
+let depth = 0; const veil = (on, items = []) => { $('#veil').hidden = !on; if (!on) return; if (items === 'link') { $('#veil strong').textContent = 'Open this link'; $('#veil span').textContent = 'Drop it anywhere'; return; } const n = items.length, text = player.file && n && ![...items].some((i) => i.type.startsWith('video/')); $('#veil strong').textContent = text ? 'Play it, or add its subtitles' : n > 1 ? `Convert ${n} videos` : 'Play this video'; $('#veil span').textContent = n > 1 && !text ? 'They go to the conversion queue' : 'Drop it anywhere'; };
+addEventListener('dragenter', (e) => { e.preventDefault(); if ((files(e) || links(e)) && !inDialog()) { depth++; veil(true, files(e) ? e.dataTransfer.items : 'link'); } }); addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) veil(false); }); addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); depth = 0; veil(false); if (inDialog()) return; if (!files(e)) { const a = addressIn(e.dataTransfer.getData('text/uri-list').split('\n').find((l) => l && l[0] !== '#')); if (a) openLink(a); return; } dropped([...e.dataTransfer.files].map((f) => lada.pathOf(f)).filter(Boolean)); });
+
+const first = await lada.start(); ({ settings, recent, version, browser } = first); web(); player.memory = first.memory; player.want({ restore: settings.restore, upscale: settings.upscale, smooth: settings.smooth }); player.video.volume = settings.volume; player.video.muted = settings.muted; subs.set({ subtitles: settings.subtitles, languages: first.languages }); engineState(first.engine); queue.set(first.jobs); refresh(); body.dataset.ready = '1';
+if (location.hash === '#test') Object.assign(window, { test: { player, controls, queue, subs, panel, play, leave } }); // used by tests/

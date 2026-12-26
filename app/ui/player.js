@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: AGPL-3.0
+// Plays a file while the engine improves it in advance. Two ways, depending on what is switched on:
+// - Restoring alone: the file itself plays and restored patches are drawn over it, so all the rest stays exactly as it is. The
+//   engine is 15 seconds ahead at least, and minutes where little is pixelated.
+// - Super-resolution or 60 pictures a second: these change every picture, so the engine makes finished video and that plays.
+// All times here are the video's own (0 = start); the engine uses the container's, which may start elsewhere (`offset`).
+import { Beside } from './beside.js';
+import { clamp, errorText, lada, screenSize } from './lib.js';
+import { Renderer } from './render.js';
+import { StreamSource } from './stream.js';
+
+const AHEAD = 15, REACH = 300, PATCH = 114736, HOLD = 0.07; // seconds always restored in advance; how far on it looks for the next mosaics; bytes of a patch; pause when less than this is left
+const FINISHED = 24, FIRST = [0.4, 1.5, 3, 5]; // seconds of finished video in advance (up to 7 MB each); how much of it has to be there to begin, and after each time it ran out
+const NEAR = 120, STOCK = [0.3, 2, 4, 6]; // for videos on websites: how far on it looks, because all of that is loaded; how many seconds have to be there to begin, and after each time they ran out
+let rate = +localStorage.rate || 110; // restored patches per second this computer manages: a guess until it is measured
+const VIDEO = new Set(['h264', 'hevc', 'vp8', 'vp9', 'av1']), AUDIO = new Set(['aac', 'mp3', 'opus', 'vorbis', 'flac', 'pcm_s16le', 'pcm_s24le', 'pcm_f32le', 'pcm_u8', 'pcm_s16be', 'pcm_s24be']);
+let gens = Math.floor(performance.timeOrigin / 1000) % 1e8 * 10;
+
+export class Player extends EventTarget {
+  /** `beside`: a second <video> for the original next to finished video. */
+  constructor(video, beside, canvas) {
+    super(); this.video = video; this.view = new Renderer(canvas); this.view.onrestored = () => this.#show(true); this.beside = new Beside(beside, () => this.#compared()); this.wants = { restore: true, upscale: false, smooth: false }; this.file = null; this.engine = { phase: 'loading' }; this.memory = 0; this.#reset();
+    const on = (names, fn) => { for (const n of names.split(' ')) video.addEventListener(n, fn); };
+    on('timeupdate seeking waiting', () => this.#settle()); on('volumechange ratechange durationchange play pause', () => this.#changed()); on('loadeddata seeked', () => { this.#show(); this.#arrived(); this.#settle(); });
+    on('loadedmetadata', () => { if (this.file && !video.videoWidth) this.#mediaError(); }); on('error', () => this.#mediaError()); on('ended', () => { this.wantPlay = false; this.#settle(); });
+    setInterval(() => { if (this.file && !video.paused) this.#playhead(); }, 250);
+  }
+  #reset() { this.wantPlay = false; this.waiting = false; this.loading = false; this.error = ''; this.notice = ''; this.offset = 0; this.gen = 0; this.range = null; this.frames = new Map(); this.bytes = 0; this.shown = -1; this.speed = 0; this.marks = []; this.found = 0; this.stalls = 0; this.grew = 0; this.stream = null; this.playable = false; this.finished = false; this.broken = ''; this.lost = ''; this.dried = 0; this.again = null; }
+  /** The computer's memory in bytes. A part of it holds finished patches: three quarters for what comes next, the rest for jumping back. */
+  set memory(n) { this.keep = clamp(n / 20, 384 << 20, 1536 << 20); }
+  set port(p) { p.onmessage = (e) => { const { kind, data } = e.data; if (kind === 'patch') this.#patch(data); else if (kind === 'media') { this.stream?.data(data); this.beside.stream?.data(data); } else if (kind === 'subtitle' || data.event.startsWith('subtitle')) this.subtitles?.take(kind, data); else this.#event(data); }; }
+
+  // ---- opening ----
+  /** Tells of it with "opened" once it is known what is in the file, and with "closed". `how`: for a video on a website, whose page `path` is then (main/online.js). */
+  async open(path, time = 0, how) {
+    this.close(); const ticket = this.ticket = {}; this.loading = true; this.file = { path, name: how?.name || path.split(/[\\/]/).pop() }; this.start = time; this.wantPlay = true; this.waiting = true; if (how) this.again = () => this.open(path, time, how); this.#changed();
+    try {
+      const file = await lada.open(path, true, screenSize(), how); if (ticket !== this.ticket) return; this.file = file; if (file.web) this.again = () => this.open(path, this.time, { ...file.web, name: file.name }); const i = file.info, plain = !file.web && i.chroma === '420' && (i.bits === 8 || i.videoCodec !== 'h264') && /mp4|matroska|webm/.test(i.container);
+      this.view.size(i.width, i.height, i.rotation / 90); this.view.full = i.full; this.playable = plain && VIDEO.has(i.videoCodec) && i.audio.every((a, n) => n > 0 || AUDIO.has(a.codec)); this.#load(clamp(time, 0, Math.max(0, i.duration - 1))); this.dispatchEvent(new Event('opened'));
+    } catch (e) { if (ticket === this.ticket) { this.loading = false; this.error = errorText(e); this.wantPlay = false; this.#changed(); } }
+  }
+  /** What is switched on and changes something about this video. */
+  #plan() { const w = this.wants, { can } = this.file.info, more = !this.broken && this.engine.phase !== 'failed'; return { restore: w.restore, upscale: more && w.upscale && can.upscale, smooth: more && w.smooth && can.smooth }; }
+  /** Shows the file from `t` on, in the way `#plan` needs. The last picture stays until there is a new one. */
+  #load(t) {
+    const { video, file: { info, path, url } } = this, first = info.startTime || 0, plan = this.#plan(), old = this.stream; this.stream = null; old?.close(); this.beside.close(); this.plan = plan; this.start = t; this.marks = []; this.speed = 0; this.stalls = 0; this.frame = 1 / (info.fps || 30);
+    this.offset = this.playable ? Math.min(0, first) : first; // the browser keeps a file's own clock, unless it starts below zero
+    this.finished = this.view.finished = plan.upscale || plan.smooth; const upright = (w, h) => info.rotation % 180 ? [h, w] : [w, h]; this.pixels = this.finished ? null : upright(info.width, info.height); if (this.finished || !plan.restore) this.#unwatch(); else this.#watch(t);
+    if (this.playable && !this.finished) video.src = url;
+    else {
+      const options = this.finished ? { ...plan, ...screenSize(plan.smooth ? 3200 : 3840), finished: true, ahead: FINISHED, reach: this.#reach, reserve: this.#reserve() } : {}, ours = (fn) => (x) => { if (s === this.stream) fn(x); };
+      const s = this.stream = new StreamSource(video, { engine: lada.engine, path, offset: this.offset, duration: info.duration, options }, { failed: ours((e) => this.#failed(errorText(e))), info: ours((m) => { if (this.finished) { this.pixels = upright(m.width, m.height); this.frame = 1 / m.fps; } }), grown: ours(() => this.#grown()), cut: () => !!this.lost }); s.start(t);
+    }
+    if (t > 0) video.currentTime = t; this.#next(); this.#compare();
+  }
+  #mediaError() { if (!this.file?.info || !this.video.getAttribute('src')) return; if (this.playable && !this.finished) { const t = this.time + this.offset - (this.file.info.startTime || 0); this.playable = false; this.#load(Math.max(0, t)); } else this.#failed(this.video.error?.message || 'The video could not be decoded.'); }
+  /** The engine's video did not work out. If it was finished video, the file may still play without that. */
+  #failed(text) { if (!this.finished) return this.#fail(text); this.broken = `Playing without super-resolution and 60 fps: ${text}`; this.#load(this.time); if (this.wantPlay) this.waiting = true; this.#settle(); }
+  #fail(text) { this.error = text; this.loading = false; this.wantPlay = false; this.video.pause(); this.#changed(); }
+  close() {
+    if (!this.file) return; this.ticket = null; const { video } = this; video.cancelVideoFrameCallback(this.callback); video.pause(); this.stream?.close(); this.beside.close(); video.removeAttribute('src'); video.load(); lada.engine('stop').catch(() => {}); this.file = null; this.#reset(); this.view.blank(); this.dispatchEvent(new Event('closed')); this.#changed();
+  }
+
+  // ---- control ----
+  get time() { return this.video.readyState || this.stream ? this.video.currentTime : this.start || 0; }
+  get duration() { const d = this.video.duration; return Number.isFinite(d) && d > 0 ? d : this.file?.info?.duration || 0; }
+  get playing() { return this.wantPlay; }
+  /** Seconds of finished video in front of the playhead. */
+  get lead() { const r = this.range, t = this.time; if (this.finished) return this.stream.complete(t) ? Infinity : this.stream.end(t) - t; if (this.engine.phase === 'failed' || this.unrestored || !this.wants.restore) return Infinity; if (!r || t < r.from - 1e-3) return 0; return r.done ? Infinity : r.to - t; }
+  /** Seconds of a video on a website that are here already. */
+  get stock() { const { stream, file } = this; if (!file?.web || !stream || this.finished) return Infinity; const t = this.time; return stream.complete(t) ? Infinity : stream.end(t) - t; }
+  /** For how many seconds from here on the engine can do with less of the graphics chip. */
+  get ease() { const l = this.file?.info ? this.lead : 0; return this.playing || l < 10 ? l : Infinity; }
+  /** What is ready to play, for the seek bar: [from, to]. */
+  get ready() { if (this.finished) return this.stream.span(this.time); const r = this.range; return r ? [r.from, r.done ? this.duration : r.to] : [0, 0]; }
+  /** Switches parts on or off: { restore, upscale, smooth }. Playing goes on from where it is. */
+  want(w) {
+    const { plan } = this; this.wants = { ...this.wants, ...w }; if (!this.file?.info || this.error) return this.#changed(); this.broken = ''; const now = this.#plan(); if (['restore', 'upscale', 'smooth'].every((k) => now[k] === plan[k])) return this.#changed();
+    if (this.finished || now.upscale || now.smooth) this.#load(this.time); else { this.plan = now; if (now.restore) this.#watch(this.time); else { this.#unwatch(); this.#show(true); } } if (this.wantPlay) this.waiting = true; this.#settle();
+  }
+  play() { if (!this.file || this.error) return; if (this.video.ended) this.seek(0); this.wantPlay = true; this.waiting = true; this.#settle(); }
+  pause() { this.wantPlay = false; this.#settle(); }
+  toggle() { if (this.wantPlay) this.pause(); else this.play(); }
+  seek(t, settle = true) {
+    if (!this.file?.info || this.error) return; t = clamp(t, 0, Math.max(0, this.duration - 0.05)); this.stepFrom = null; if (this.stream && !this.finished) { const { id } = this.stream; t = this.stream.seek(t); if (this.lost && id !== this.stream.id) { this.lost = ''; if (this.gen) this.#watch(t); } /* it is asked for once more */ } this.video.currentTime = t; if (this.stream && !this.finished) this.#playhead(); /* it may be resting just before this place */ if (this.wantPlay) this.waiting = true;
+    if (settle) this.aim(); this.#settle();
+  }
+  /** Go on working from here. While the seek bar is dragged this waits until the pointer rests. */
+  aim() { const t = this.time, r = this.range; if (this.finished) { this.stalls = 0; const to = this.stream.seek(t); if (to !== t) this.video.currentTime = to; this.#playhead(); return; } if (this.engine.phase === 'failed' || !this.wants.restore) return; if (r && t >= r.from - 1e-3 && (r.done || t <= r.to + 0.5)) this.#playhead(); else this.#watch(t); }
+  /** Restore again from here, with new settings. */
+  redo() { if (this.file?.info && !this.error && this.engine.phase === 'ready' && this.wants.restore) { if (this.finished) this.stream.start(this.time); else this.#watch(this.time); if (this.wantPlay) this.waiting = true; this.#settle(); } }
+  step(n) { this.pause(); const from = this.shown >= 0 ? this.shown : this.time; this.seek(Math.max(0, from + (n + 0.5) * this.frame)); if (n > 0) this.stepFrom = from; }
+  /** After a jump. A picture may be shown for longer than usual (phones do that in the dark): it began before the engine did, or a step has not reached the next one yet. */
+  #arrived() {
+    const v = this.video, at = this.shown, from = this.stepFrom, r = this.range; if (v.seeking || at < 0) return;
+    if (from != null && at === from && this.time < Math.min(from + 10, this.duration - 0.1)) { this.seek(this.time + this.frame); this.stepFrom = from; } else { this.stepFrom = null; if (r && Math.abs(this.time - this.goal) < 1e-3 && at < this.goal - this.frame - 1e-3) this.#watch(at); }
+  }
+  set original(v) { this.view.original = v; this.#compare(); this.view.draw(); this.#changed(); } get original() { return this.view.original; }
+  set split(v) { this.view.split = v; this.#compare(); this.view.draw(); } get split() { return this.view.split; }
+  /** Next to finished video the original comes from a second player, while it is wanted. */
+  #compare() { if (this.finished && (this.view.original || this.view.split)) this.beside.open(this.file, this.playable, this.offset, this.video); else { this.beside.close(); this.view.compared = false; } }
+  #compared() { if (this.finished && this.shown >= 0) { const f = this.beside.at(this.shown); if (f) { this.view.beside(f); this.view.draw(); } } }
+
+  // ---- restoring ----
+  #reserve() { return Math.floor(0.75 * this.keep / PATCH); }
+  get #reach() { return this.file.web ? NEAR : REACH; }
+  #unwatch() { if (this.gen) lada.engine('unwatch').catch(() => {}); this.gen = 0; this.range = null; this.frames.clear(); this.bytes = 0; this.found = 0; this.unrestored = false; }
+  #watch(t) {
+    this.gen = ++gens; this.goal = t; this.frames.clear(); this.bytes = 0; this.unrestored = false; this.range = { from: t, to: t, done: false }; this.marks = []; this.stalls = 0; if (this.view.list.length) { this.view.clear(); this.view.draw(); }
+    lada.engine('watch', { path: this.file.path, time: Math.max(this.offset, t + this.offset - this.frame), ahead: AHEAD + this.frame, reach: this.#reach, reserve: this.#reserve(), gen: this.gen }).catch(() => {}); // from the picture that is on screen at `t`
+  }
+  #playhead() { const time = this.time + this.offset; lada.engine('playhead', { time }).catch(() => {}); if (this.beside.stream) lada.engine('playhead', { time, place: 'beside' }).catch(() => {}); }
+  engineState(s) {
+    const before = this.engine.phase, open = this.file?.info && !this.error; this.engine = s; if (open && s.phase === 'ready' && before !== 'ready' && this.restarted) { if (!this.finished && this.wants.restore) this.#watch(this.time); this.stream?.again(); this.beside.stream?.again(); }
+    if (open && s.phase === 'failed' && this.finished) this.#load(this.time); this.restarted = s.phase !== 'ready' && before === 'ready' ? true : s.phase === 'ready' ? false : this.restarted; this.#settle();
+  }
+  #event(m) {
+    if (m.event.startsWith('stream')) { this.stream?.event(m); this.beside.stream?.event(m); return; } if (m.event === 'webLost') { this.lost = m.error; if (this.range) this.range.done = false; this.#settle(); return; } if (m.gen !== this.gen || !this.range) return;
+    if (m.event === 'restored') { const r = this.range, to = m.time - this.offset; if (to > r.to) { r.to = to; this.grew = performance.now() / 1000; } r.done = m.done && !this.lost; this.#measure(m.rested); this.#settle(); }
+    else if (m.event === 'watchFailed') { this.unrestored = true; this.notice = `Playing without restoration: ${m.error}`; this.#settle(); }
+  }
+  #measure(rested) { // how fast the engine is, while it has no reason to rest
+    const now = performance.now() / 1000, m = this.marks, r = this.range; if (rested) { m.length = 0; return; } m.push([now, r.to, this.found]); while (m.length > 2 && now - m[0][0] > 4) m.shift();
+    const d = now - m[0][0], video = r.to - m[0][1], got = this.found - m[0][2]; if (d > 0.8) this.speed = video / d; if (d > 2 && got * this.frame > 0.8 * video) { const n = Math.round(clamp(got / d, 20, 1000)); if (Math.abs(n - rate) > 0.05 * rate) localStorage.rate = rate = n; }
+  }
+  #grown() { // the same for finished video
+    const now = performance.now() / 1000, m = this.marks, t = this.time, to = this.stream.end(t); if (this.finished) { if (to > t + FINISHED - 1.5 || to < m.at(-1)?.[1]) m.length = 0; else { m.push([now, to]); while (m.length > 2 && now - m[0][0] > 4) m.shift(); const d = now - m[0][0]; if (d > 0.8) this.speed = (to - m[0][1]) / d; } } this.#settle();
+  }
+  /** Whether enough is finished to play on without waiting again soon. The more there is to restore in a picture, the longer the next part takes; the longer ago the last one came, the sooner it is due. */
+  #enough(lead, left) {
+    if (lead >= left - 0.05) return true; if (this.finished) { const m = this.marks, pace = m.length > 1 ? (m.at(-1)[1] - m[0][1]) / (m.at(-1)[0] - m[0][0]) : 0; return lead >= Math.max(FIRST[this.stalls] ?? FIRST.at(-1), pace > 1.2 ? 0 : pace > 0.95 ? 1.2 : 2); } const a = (this.time + this.offset) * 1000 - 1, b = a + lead * 1000; let most = 0; for (const [t, l] of this.frames) if (t >= a && t < b) most = Math.max(most, l.length);
+    if (!most) return lead >= 0.4; // a mosaic may be about to begin
+    const load = most / this.frame / rate, need = load < 0.85 ? 0.1 + 0.95 * load : load < 1 ? 0.9 + 14 * (load - 0.85) : 5; return lead + Math.min(performance.now() / 1000 - this.grew, 1.2 * lead) >= Math.min(5, need * (1 + this.stalls));
+  }
+  #patch(b) {
+    const d = new DataView(b); if (d.getUint32(0, true) !== this.gen) return; const time = d.getFloat64(8, true), at = (i) => d.getInt32(24 + 4 * i, true), n = d.getUint32(40, true), k = Math.round(time * 1000);
+    const p = { time, rect: [at(0), at(1), at(2), at(3)], yuv: new Uint8Array(b, 48, n), mask: new Uint8Array(b, 48 + n, d.getUint32(44, true)) }; const l = this.frames.get(k); if (l) l.push(p); else this.frames.set(k, [p]); this.bytes += b.byteLength; this.found++;
+    if (Math.abs(time - this.offset - this.shown) < 1e-3) this.#show(true); if (this.bytes > this.keep) this.#forget();
+  }
+  #forget() { // the oldest go first, but never what is still to be shown
+    const past = (this.time + this.offset - 1) * 1000; for (const [k, l] of this.frames) { if (this.bytes < this.keep * 0.9 || k > past) break; this.frames.delete(k); this.bytes -= l.length * (l[0].yuv.byteLength + l[0].mask.byteLength + 48); this.range.from = Math.max(this.range.from, l[0].time - this.offset + this.frame / 2); }
+  }
+
+  // ---- drawing ----
+  #next() { this.video.cancelVideoFrameCallback(this.callback); this.callback = this.video.requestVideoFrameCallback(() => { this.#next(); this.#show(); if (this.wantPlay && !this.waiting && (this.lead < HOLD || this.stock < HOLD)) this.#settle(); }); }
+  #show(again = false) {
+    if (!this.file?.info || this.video.readyState < 2) return; let f; try { f = new VideoFrame(this.video); } catch { return; }
+    const t = f.timestamp / 1e6; if (t === this.shown && !again) { f.close(); return; } this.shown = t; const first = !this.view.filled; if (this.pixels) { this.view.fit(...this.pixels); this.pixels = null; } this.view.frame(f); f.close(); const k = Math.round((t + this.offset) * 1000);
+    if (this.beside.on) { const o = this.beside.at(t); if (o) this.view.beside(o); } else for (const p of this.frames.get(k) || this.frames.get(k - 1) || this.frames.get(k + 1) || []) this.view.add(p); this.view.draw(); if (first) { this.loading = false; this.#changed(); }
+  }
+  /** Decides between playing and waiting for the engine. */
+  #settle() {
+    const v = this.video; if (!this.file || this.error) return this.#changed(); const lead = this.lead, left = this.duration - this.time, stock = this.stock;
+    if (this.lost && this.wantPlay && Math.min(lead, stock) < HOLD && left > HOLD) return this.#fail(this.lost);
+    if (!this.wantPlay) { this.waiting = false; if (!v.paused) v.pause(); }
+    else if (this.waiting) {
+      if (!this.#enough(lead, left) || stock < Math.min(left - 0.05, STOCK[this.dried] ?? STOCK.at(-1))) { if (!v.paused) v.pause(); if (lead > 0) this.timer ||= setTimeout(() => { this.timer = 0; this.#settle(); }, 30); }
+      else if (v.readyState >= 2 && !v.seeking) { this.waiting = false; v.play().catch(() => {}); } else if (!v.paused) v.pause();
+    }
+    else if (Math.min(lead, stock) < HOLD && left > HOLD) { this.waiting = true; v.pause(); if (lead < HOLD) this.stalls++; else this.dried++; }
+    else if (v.paused && !v.ended) v.play().catch(() => {});
+    this.#changed();
+  }
+  #changed() { if (this.queued) return; this.queued = true; queueMicrotask(() => { this.queued = false; this.dispatchEvent(new Event('change')); }); }
+}

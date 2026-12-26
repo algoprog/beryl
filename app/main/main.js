@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: AGPL-3.0
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, net, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { totalmem } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { nameOf } from './downloads.js';
+import { Engine } from './engine.js';
+import { handler, register, subtitleExtensions, subtitleFile, subtitlesNear, videoExtensions } from './files.js';
+import { Jobs } from './jobs.js';
+import { Link } from './link.js';
+import { Models } from './models.js';
+import { isWeb, Online } from './online.js';
+import { Speech } from './speech.js';
+import { Store } from './store.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, '..'), mac = process.platform === 'darwin';
+if (process.env.LADA_PROFILE) app.setPath('userData', process.env.LADA_PROFILE); // a separate profile, for tests
+if (!process.env.LADA_PROFILE && !app.requestSingleInstanceLock()) app.exit();
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+app.commandLine.appendSwitch('mse-video-buffer-size-limit-mb', '400'); // finished video has up to 7 MB a second
+app.userAgentFallback = app.userAgentFallback.replace(/ (?!AppleWebKit|Chrome|Safari)[\w.-]+\/[\d.]+/g, ''); // to websites it is a browser like others
+nativeTheme.themeSource = 'dark'; app.setAboutPanelOptions({ applicationName: app.name, copyright: 'AGPL-3.0. Built on the open models of the Lada project (github.com/ladaapp/lada). Not made or endorsed by its authors.' });
+
+/** The app was called Lada Player until 1.1. This is where it kept its things then. */
+const before = process.env.LADA_PROFILE ? '' : path.join(app.getPath('appData'), 'Lada Player');
+/** The file with settings and history. The one from the old name moves here, so that there is never a second history. */
+function settled() {
+  const file = path.join(app.getPath('userData'), 'beryl.json'), old = path.join(before, 'lada-player.json'); if (before && !existsSync(file) && existsSync(old)) try { mkdirSync(path.dirname(file), { recursive: true }); renameSync(old, file); } catch (e) { console.error('settings not brought along:', e.message); } return file;
+}
+
+let win = null, port = null, store, awake = -1, quietly = false; const pending = [], engineDir = app.isPackaged ? path.join(process.resourcesPath, 'engine') : process.env.LADA_ENGINE || path.join(root, '..', 'engine', 'dist'), engine = new Engine(engineDir);
+const tell = (name, v) => { if (win && !win.isDestroyed()) win.webContents.send(name, v); };
+const own = (name) => path.join(app.getPath('userData'), name), jobs = new Jobs(engine, worked, ended), all = () => [...online.downloads.list, ...jobs.list], busy = () => jobs.busy() || online.downloads.busy();
+/** Something changed in the list of downloads and conversions. */
+function worked() { const r = jobs.running(), d = online.downloads.working(); win?.setProgressBar(r ? Math.max(0.01, r.done) : d.length ? Math.max(0.01, d.reduce((n, x) => n + x.done, 0) / d.length) : -1, { mode: r?.state === 'paused' ? 'paused' : 'normal' }); tell('jobs', all()); link.downloads(online.downloads.list); }
+/** One of them came to its end. */
+function ended(j) {
+  if (!win && !busy()) engine.stop(); // nobody needs it any more
+  if (win?.isFocused() || !Notification.isSupported() || j.state === 'cancelled') return; const done = j.state === 'done', n = new Notification({ title: `${j.kind === 'download' ? 'Download' : 'Conversion'} ${done ? 'finished' : 'failed'}`, body: done ? path.basename(j.output) : `${j.name}: ${j.error}` }); n.on('click', () => { win?.show(); if (done) shell.showItemInFolder(j.output); }); n.show();
+}
+engine.on('state', (s) => tell('engine', s)); engine.on('event', (m) => { if (!m.job && !m.download) port?.postMessage({ kind: 'event', data: m }); }); // the same way as the patches, so their order holds
+engine.on('crash', (why) => console.error('engine stopped:', why));
+for (const kind of ['patch', 'media', 'subtitle']) engine.on(kind, (data) => port?.postMessage({ kind, data }));
+
+// ---- videos from websites ----
+const online = new Online({ engine, own, temp: path.join(app.getPath('temp'), process.env.LADA_PROFILE ? `beryl-${process.pid}` : 'beryl'), folder: () => process.env.LADA_PROFILE ? own('Downloads') : app.getPath('downloads'), kept: () => store.data.settings.history, changed: worked, finished: ended, fetching: (s) => tell('program', s), lost: (error) => port?.postMessage({ kind: 'event', data: { event: 'webLost', error } }) });
+
+// ---- subtitles that are made here ----
+const speech = new Speech({ dir: engineDir, models: new Models(process.env.BERYL_MODELS || own('models'), { fetch: (url, o) => net.fetch(url, o) }), folder: (always) => always || store.data.settings.history ? own('made') : '', input: (file) => online.sound(file) });
+speech.on('event', (data) => port?.postMessage({ kind: 'event', data })); speech.on('state', (s) => tell('making', s));
+
+// ---- videos in Chrome ----
+const link = new Link(new Engine(engineDir, ['--locked', '1']), () => store.data.settings); let running = -1; link.online = online; link.on('act', ({ id, what }) => { const d = online.downloads.list.find((x) => x.id === id); if (what === 'reveal') { if (d?.state === 'done') shell.showItemInFolder(d.output); } else if (['pause', 'resume', 'retry', 'cancel'].includes(what)) online.downloads.act(id, what); });
+link.engine.on('crash', (why) => console.error('engine for the browser stopped:', why)); link.on('people', () => { if (!store.data.settings.browserSet) store.set({ browserSet: true }); tell('browser', link.seen); }); link.on('set', ({ on, restore, upscale, smooth }) => set(Object.fromEntries(Object.entries({ browser: on, restore, upscale, smooth }).filter(([, v]) => typeof v === 'boolean'))).then((s) => tell('settings', s)));
+link.on('busy', (on) => { if (running >= 0) powerSaveBlocker.stop(running); running = on ? powerSaveBlocker.start('prevent-app-suspension') : -1; }); // it has to keep up also without a window
+/** Puts the extension where Chrome can load it from and where updates of this app reach it. Returns the folder. */
+function extension(make) {
+  const kept = path.join(before, 'Chrome extension') /* Chrome goes on loading it from where it was given to it */, to = before && existsSync(kept) ? kept : path.join(app.getPath('userData'), 'Chrome extension'), from = app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(root, '..', 'extension'), version = (d) => { try { return JSON.parse(readFileSync(path.join(d, 'manifest.json'), 'utf8')).version; } catch { return ''; } };
+  if (make || existsSync(to)) try { cpSync(from, to, { recursive: true, filter: (f) => !f.endsWith('.DS_Store') }); writeFileSync(path.join(to, 'stream.js'), readFileSync(path.join(root, 'ui', 'stream.js'))); link.extension = version(to); } catch (e) { console.error('extension not written:', e.message); if (make) throw e; } return to;
+}
+/** Changes settings, wherever they were changed. */
+async function set(s) {
+  const before = store.data.settings.detector; store.set(s); if (['restore', 'upscale', 'smooth'].some((k) => k in s)) menu(); if (s.browser) link.start(); if (['restore', 'upscale', 'smooth', 'browser'].some((k) => k in s)) link.tell(); if (s.history === false) { app.clearRecentDocuments?.(); speech.forget(); online.forget(); }
+  if (s.detector && s.detector !== before) { engine.detector = s.detector; if (link.engine.state.phase === 'ready') link.engine.request('settings', { detector: s.detector }).catch(() => {}); await engine.ready(); await engine.request('settings', { detector: s.detector }); } return store.data.settings;
+}
+
+const isVideo = (f) => videoExtensions.includes(path.extname(f).slice(1).toLowerCase());
+function openFiles(files) { const list = files.filter((f) => { try { return statSync(f).isFile(); } catch { return false; } }); if (!list.length) return; if (win && !win.webContents.isLoading()) { tell('openFiles', list); win.show(); } else pending.push(...list); }
+
+function createWindow() {
+  if (engine.state.phase === 'off') engine.start(store.data.settings.detector); const w = store.data.window; win = new BrowserWindow({ width: w.width, height: w.height, x: w.x, y: w.y, minWidth: 720, minHeight: 480, backgroundColor: '#0d0e11', show: false, title: app.name, titleBarStyle: mac ? 'hiddenInset' : 'default', trafficLightPosition: { x: 18, y: 18 }, autoHideMenuBar: true,
+    webPreferences: { preload: path.join(here, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
+  win.once('ready-to-show', () => { if (!process.env.LADA_HIDDEN) win.show(); }); win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.on('did-finish-load', () => { const { port1, port2 } = new MessageChannelMain(); engine.send('stop'); speech.close(); online.leave(); port?.close(); port = port1; port1.start(); win.webContents.postMessage('port', null, [port2]); if (pending.length) tell('openFiles', pending.splice(0)); });
+  win.webContents.on('render-process-gone', () => { engine.send('stop'); win?.reload(); });
+  const bounds = () => { if (win && !win.isFullScreen() && !win.isMinimized()) { store.data.window = win.getBounds(); store.save(); } }; win.on('resized', bounds); win.on('moved', bounds);
+  win.on('enter-full-screen', () => tell('fullscreen', true)); win.on('leave-full-screen', () => tell('fullscreen', false)); win.on('closed', () => { win = null; port = null; speech.close(); if (busy()) engine.send('stop'); else engine.stop(); online.leave(); }); win.loadURL('app://lada/index.html' + (process.env.LADA_PROFILE ? '#test' : ''));
+}
+
+function menu() {
+  const m = (label, accelerator, id) => ({ label, accelerator, registerAccelerator: !!accelerator, click: () => { if (!win) createWindow(); tell('menu', id); } }), part = (label, id) => ({ label, type: 'checkbox', checked: store.data.settings[id], click: () => tell('menu', id) });
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(mac ? [{ label: app.name, submenu: [{ role: 'about' }, { type: 'separator' }, m('Settings…', 'Cmd+,', 'settings'), { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
+    { label: 'File', submenu: [m('Open Video…', 'CmdOrCtrl+O', 'open'), m('Open Link…', 'CmdOrCtrl+U', 'openLink'), { type: 'separator' }, m('Add Subtitle File…', '', 'addSubtitles'), m('Make Subtitles…', '', 'makeSubtitles'), { type: 'separator' }, m('Convert Videos…', 'CmdOrCtrl+Shift+O', 'convertFiles'), m('Downloads and Conversions', 'CmdOrCtrl+J', 'queue'), { type: 'separator' }, mac ? { role: 'close' } : { role: 'quit' }] },
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: 'View', submenu: [part('Restore Pixelated Areas', 'restore'), part('Super-Resolution', 'upscale'), part('60 Pictures a Second', 'smooth'), { type: 'separator' }, m('Compare With Original', 'CmdOrCtrl+B', 'compare'), m('Show Original', 'CmdOrCtrl+D', 'original'), { type: 'separator' }, m('Subtitles', 'CmdOrCtrl+T', 'subtitles'), { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'reload' }, { role: 'toggleDevTools' }])] },
+    { role: 'windowMenu' }, { role: 'help', submenu: [m('Keyboard Shortcuts', 'CmdOrCtrl+/', 'shortcuts'), { label: 'About the Lada Project', click: () => shell.openExternal('https://github.com/ladaapp/lada') }] },
+  ]));
+}
+
+const filters = [{ name: 'Videos', extensions: videoExtensions }, { name: 'All files', extensions: ['*'] }], handle = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (e.senderFrame?.url.startsWith('app://lada/')) return fn(...a); throw new Error('not allowed'); });
+const recent = () => store.data.recent.filter((r) => { try { return isWeb(r.path) || statSync(r.path).isFile(); } catch { return false; } });
+handle('start', () => ({ settings: store.data.settings, browser: link.seen, recent: recent(), engine: engine.state, jobs: all(), version: app.getVersion(), memory: totalmem(), languages: app.getPreferredSystemLanguages() }));
+handle('openDialog', async (many) => { const r = await dialog.showOpenDialog(win, { properties: many ? ['openFile', 'multiSelections'] : ['openFile'], filters }); return r.canceled ? [] : r.filePaths; });
+handle('subtitleDialog', async (video) => { const r = await dialog.showOpenDialog(win, { properties: ['openFile'], defaultPath: isWeb(video) ? app.getPath('downloads') : path.dirname(video), filters: [{ name: 'Subtitles', extensions: subtitleExtensions }, filters[1]] }); return r.canceled ? '' : r.filePaths[0]; });
+handle('subtitlesNear', (video) => isWeb(video) ? [] : subtitlesNear(video)); handle('subtitleFile', subtitleFile);
+/** The files of a font that is installed on this computer, by its name: not more of them than a subtitle can need. */
+handle('fonts', async (name) => { const { files } = await engine.request('fonts', { name }), out = []; let room = 48e6; for (const f of files) { const { size } = await stat(f); if (size <= room) { room -= size; out.push(await readFile(f)); } } return out; });
+handle('folderDialog', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? '' : r.filePaths[0]; });
+/** `how`: for a video on a website, see Online.open. */
+handle('open', async (file, watch, size, how) => {
+  const web = isWeb(file) ? await online.open(file, how) : null, { info } = await engine.request('probe', { path: online.path(file), watch: !!watch, width: size?.width, height: size?.height }); if (web) { online.keepPicture(file, web.web.id, (info.startTime || 0) + Math.min(20, info.duration * 0.1)).catch(() => {}); return { path: file, url: '', info, ...web }; }
+  if (store.data.settings.history) app.addRecentDocument?.(file); return { path: file, name: path.basename(file), url: `app://lada/media/${register(file)}`, info };
+});
+handle('thumb', (file, time, width) => isWeb(file) && online.now?.address !== file ? online.picture(file) : engine.request('thumb', { path: online.path(file), time, width }));
+handle('engine', (cmd, args) => { if (args?.path) args.path = online.path(args.path); if (cmd === 'stop') { const r = engine.request(cmd); online.leave(); return r; } if (['watch', 'unwatch', 'stream', 'streamStop', 'subtitles', 'subtitlesStop', 'attachment'].includes(cmd)) return engine.request(cmd, args); if (cmd === 'playhead') return engine.send(cmd, args); throw new Error('not allowed'); });
+handle('find', (address) => online.find(address)); handle('findEntry', (id, n) => online.entry(id, n)); handle('findMore', (id) => online.more(id)); handle('giveUp', () => online.giveUp()); handle('download', (id, quality) => { online.downloads.add(id, quality); });
+handle('made', (file) => speech.of(file)); handle('readMade', (a) => speech.read(a)); handle('make', (a) => speech.make(a)); handle('makingAt', (time, ahead) => speech.at(time, ahead)); handle('stopMaking', (halted) => speech.stop(halted)); handle('leaveMade', () => speech.close()); handle('modelsMissing', (names) => speech.models.missing(names));
+/** Made subtitles as a file with the video's name: next to it, or for a video on a website where downloads go. The person is only asked where that can't be, or when there is another one already. Returns where it is, or "". */
+handle('saveMade', async (a) => {
+  const { language, text } = await speech.text(a), web = isWeb(a.path), dir = web ? online.downloads.folder() : path.dirname(a.path), file = path.join(dir, `${web ? nameOf(a.name) : path.basename(a.path, path.extname(a.path))}${language ? `.${language}` : ''}.srt`);
+  try { if (web) await mkdir(dir, { recursive: true }); await writeFile(file, text, { flag: 'wx' }); return file; } catch (e) { if (e.code === 'EEXIST' && await readFile(file, 'utf8').catch(() => '') === text) return file; if (!/^(EEXIST|EACCES|EPERM|EROFS)$/.test(e.code)) throw e; }
+  const r = await dialog.showSaveDialog(win, { defaultPath: file, filters: [{ name: 'Subtitles', extensions: ['srt'] }] }); if (r.canceled) return ''; await writeFile(r.filePath, text); return r.filePath;
+});
+handle('setSettings', set); handle('browserFolder', () => { const d = extension(true); link.start(); if (!process.env.LADA_HIDDEN) shell.showItemInFolder(d); }); handle('browserAddress', () => clipboard.writeText('chrome://extensions'));
+handle('remember', (item) => { store.remember(item); return recent(); }); handle('forget', (p) => { store.forget(p); speech.forget(p); if (!p || isWeb(p)) online.forget(p); if (!p) app.clearRecentDocuments?.(); return recent(); });
+handle('convert', (files, options) => jobs.add(files, options)); handle('job', (id, what) => { if (!id || id[0] === 'd') online.downloads.act(id, what); if (id[0] !== 'd') jobs.act(id, what); }); handle('reveal', (f) => shell.showItemInFolder(f));
+handle('external', (u) => { if (/^https:\/\/github\.com\/ladaapp\//.test(u)) shell.openExternal(u); }); handle('fullscreen', (on) => win?.setFullScreen(on ?? !win.isFullScreen()));
+handle('chrome', (on) => { if (mac && win && !win.isFullScreen()) win.setWindowButtonVisibility(on); });
+handle('playing', (on) => { if (on && awake < 0) awake = powerSaveBlocker.start('prevent-display-sleep'); else if (!on && awake >= 0) { powerSaveBlocker.stop(awake); awake = -1; } });
+
+app.on('open-url', (e) => { e.preventDefault(); if (!app.isReady()) quietly = true; }); // beryl://browser, from the extension: only the link is wanted, no window
+app.on('open-file', (e, f) => { e.preventDefault(); openFiles([f]); }); app.on('second-instance', (_e, argv) => { win ? win.show() : createWindow(); openFiles(argv.slice(1).filter(isVideo)); });
+app.on('window-all-closed', () => { if (!mac || !(busy() || store.data.settings.browser)) app.quit(); }); app.on('activate', () => { if (!win) createWindow(); });
+app.on('before-quit', (e) => {
+  if (busy() && !app.quitting && !process.env.LADA_PROFILE) { const c = jobs.busy(), d = online.downloads.busy(), r = dialog.showMessageBoxSync({ type: 'question', buttons: [c && d ? 'Go On' : c ? 'Keep Converting' : 'Keep Downloading', 'Quit'], defaultId: 0, cancelId: 0, message: c && d ? 'Videos are still being downloaded and converted.' : `A video is still being ${c ? 'converted' : 'downloaded'}.`, detail: 'If you quit now, what is not finished is lost.' }); if (r === 0) { e.preventDefault(); return; } }
+  app.quitting = true; engine.stop(); link.stop(); speech.close(); online.stop(); store?.flush();
+});
+app.whenReady().then(() => {
+  store = new Store(settled()); session.defaultSession.setPermissionRequestHandler((_w, p, done) => done(p === 'fullscreen')); protocol.handle('app', handler(path.join(root, 'ui')));
+  menu(); const s = store.data.settings; extension(false); if (s.browser || s.browserSet) link.start(); if (quietly && !pending.length && s.browser) app.hide?.(); else createWindow(); openFiles(process.argv.slice(1).filter(isVideo));
+});
