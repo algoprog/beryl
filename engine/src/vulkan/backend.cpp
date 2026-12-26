@@ -183,6 +183,7 @@ class VulkanBackend : public Backend {
     for (auto& m : kMakers) { if (codec != m.codec) continue; if (m.chip) { std::lock_guard<std::mutex> l(tryM_); auto k = std::pair(std::string(m.name), bits); auto it = tried_.find(k); if (it == tried_.end()) it = tried_.emplace(k, avcodec_find_encoder_by_name(m.name) && proven(m, bits)).first; if (!it->second) continue; } if (const AVCodec* k = avcodec_find_encoder_by_name(m.name); k && n-- == 0) return prepare(m, c, bits, quality, live); } return nullptr;
   }
   std::string readText(const std::vector<uint8_t>& b) override { return systemText(b); }
+  std::string languageOf(const std::string& text) override { return languageByWords(text); }
   std::vector<std::string> fontFiles(const std::string& n) override { return systemFonts(n); }
   std::shared_ptr<void> stayAwake(const char* why) override { return systemAwake(why); }
   void trim() override { recorders_.trim(); if (enhance_) enhance_->recorders.trim(); if (restorer_) restorer_->trim(); store_->trim(); }

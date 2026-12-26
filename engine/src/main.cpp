@@ -27,8 +27,8 @@ int main(int argc, char** argv) {
 
   BackendOptions bo; bo.detector = get("detector", "fast"); bo.lanes = clampv(atoi(get("lanes", kLanes).c_str()), 1, 8); bo.resources = get("resources", "");
   if (bo.resources.empty()) for (std::string p : {programFolder() + "/resources", programFolder() + "/../resources"}) if (isFolder(p + "/models")) { bo.resources = p; break; }
-  const bool serve = cmd == "serve"; int fd = 1; if (serve) fd = takeOutput(); // nothing but the protocol may reach the app
-  std::string err; if (serve && get("locked", "0") == "1" && !lockDown(bo.resources, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
+  const bool serve = cmd == "serve"; std::string err; if (serve && get("locked", "0") == "1" && !lockDown(bo.resources, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
+  int fd = 1; if (serve) fd = takeOutput(); // nothing but the protocol may reach the app
   auto be = makeBackend(bo); const double t0 = now();
   if (serve) { // questions about files are answered while the models load, which takes a while the first time
     Server server(*be, bo.lanes, fd, bo.detector);
