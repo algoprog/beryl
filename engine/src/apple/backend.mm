@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 // Apple silicon backend: media engine for video, Neural Engine for convolutions, GPU for sampling and compositing.
 #include "apple.h"
+#include "../detect.h"
 #import <Accelerate/Accelerate.h>
 #import <CoreText/CoreText.h>
 #import <NaturalLanguage/NaturalLanguage.h>
@@ -166,9 +167,9 @@ class AppleBackend : public Backend {
   Analysis analyse(const Frame& fr, float minConf) override {
     @autoreleasepool {
       auto& f = static_cast<const AppleFrame&>(fr); std::shared_ptr<Detector> det; { std::lock_guard<std::mutex> l(m_); det = det_; }
-      const int k = f.width * 3 >= f.height * 5 ? 0 : f.width * 5 <= f.height * 3 ? 1 : 2; std::string err; Shape* s = det->shape(k, err); Analysis a; if (!s) { logf("%s", err.c_str()); return a; }
+      const Letterbox in = Letterbox::of(f.width, f.height); std::string err; Shape* s = det->shape(in.shape(), err); Analysis a; if (!s) { logf("%s", err.c_str()); return a; }
       auto &pool = *gpu_.bufs; const int W = s->w, H = s->h; BufPtr img = pool.get(3, H, W), p[3], proto = pool.get(32, H / 4, W / 4); for (int i = 0; i < 3; i++) p[i] = pool.get(98, H >> (3 + i), W >> (3 + i));
-      const float scale = std::min((float)W / f.width, (float)H / f.height); const int nw = std::min(W, (int)std::lround(f.width * scale)), nh = std::min(H, (int)std::lround(f.height * scale)), px = (W - nw) / 2, py = (H - nh) / 2;
+      const int nw = in.nw, nh = in.nh, px = in.x, py = in.y;
       { ToPlanar q{}; setColour(q, f.color); const float cw = f.c.width, ch = f.c.height; q.scale = {(float)f.width / nw, (float)f.height / nh}; q.offset = {0, 0}; q.lumaInv = {1.f / f.y.width, 1.f / f.y.height}; const float rx = cw / f.y.width, ry = ch / f.y.height;
         q.chromaMul = {rx / cw, ry / ch}; q.chromaAdd = {rx < 1 ? f.chromaShift[0] / cw : 0, ry < 1 ? f.chromaShift[1] / ch : 0}; q.size = {(uint32_t)W, (uint32_t)H}; q.lo = {(uint32_t)px, (uint32_t)py}; q.hi = {(uint32_t)(px + nw), (uint32_t)(py + nh)}; q.pad = 114 / 255.f; q.bgr = bgr_;
         const int gw = W / 16, gh = H / 16; id<MTLBuffer> sig = [gpu_.dev newBufferWithLength:gw * gh * 4 options:0]; simd_uint2 size = {(uint32_t)W, (uint32_t)H};
@@ -177,7 +178,8 @@ class AppleBackend : public Backend {
         [e endEncoding]; [c commit]; [c waitUntilCompleted]; const int y0 = (py + 15) / 16, y1 = (py + nh) / 16, x0 = (px + 15) / 16, x1 = (px + nw) / 16; for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) a.signature.push_back(((float*)sig.contents)[y * gw + x]); }
       if (minConf >= 1) { a.skipped = true; return a; }
       if (!s->model.run(@{@"image": img->arr}, @{@"p3": p[0]->arr, @"p4": p[1]->arr, @"p5": p[2]->arr, @"proto": proto->arr})) return a;
-      a.found = decode(p, *proto, minConf, W, H, px, py, (float)nw / f.width, (float)nh / f.height, f.width, f.height); return a;
+      struct Planes { const __fp16* v; size_t row, rows; int w, h; float at(int c, int y, int x) const { return v[((size_t)c * rows + y) * row + x]; } }; auto of = [](const Buf& b) { return Planes{b.ptr, (size_t)b.stride, (size_t)b.h, b.w, b.h}; };
+      const Planes q[3] = {of(*p[0]), of(*p[1]), of(*p[2])}; a.found = decodeDetector(q, of(*proto), minConf, in, f.width, f.height); return a;
     }
   }
 
@@ -247,7 +249,8 @@ class AppleBackend : public Backend {
     a->buf[0] = av_buffer_create(a->data[3], 1, [](void*, uint8_t* p) { CVPixelBufferRelease((CVPixelBufferRef)p); }, nullptr, 0);
     a->colorspace = c->colorspace; a->color_primaries = c->color_primaries; a->color_trc = c->color_trc; a->chroma_location = c->chroma_sample_location; a->sample_aspect_ratio = c->sample_aspect_ratio; av_vt_pixbuf_set_attachments(nullptr, f.pb, a); return a; // with other labels than the encoder's own, VideoToolbox would convert the colours
   }
-  const AVCodec* setupEncoder(AVCodecContext*& c, const std::string& codec, int bits, double quality) override {
+  const AVCodec* setupEncoder(AVCodecContext*& c, const std::string& codec, int bits, double quality, bool, int n) override {
+    if (n) return nullptr;
     const AVCodec* k = avcodec_find_encoder_by_name(codec == "h264" ? "h264_videotoolbox" : codec == "prores" ? "prores_videotoolbox" : "hevc_videotoolbox"); if (!k) return nullptr;
     c = avcodec_alloc_context3(k); c->pix_fmt = AV_PIX_FMT_VIDEOTOOLBOX; c->sw_pix_fmt = bits > 8 ? AV_PIX_FMT_P010 : AV_PIX_FMT_NV12;
     if (codec != "prores") { c->flags |= AV_CODEC_FLAG_QSCALE; c->global_quality = (int)std::lround(clampv(quality, 0.01, 1.0) * 100) * FF_QP2LAMBDA; }
@@ -300,29 +303,6 @@ class AppleBackend : public Backend {
     const int* co = sws_getCoefficients(ci.matrix == 709 ? SWS_CS_ITU709 : ci.matrix == 2020 ? SWS_CS_BT2020 : SWS_CS_ITU601); const AVPixFmtDescriptor* pd = av_pix_fmt_desc_get((AVPixelFormat)f->format); sws_setColorspaceDetails(c, co, pd->flags & AV_PIX_FMT_FLAG_RGB ? 1 : ci.full, co, ci.full, 0, 1 << 16, 1 << 16);
     CVPixelBufferLockBaseAddress(d, 0); uint8_t* dst[4] = {(uint8_t*)CVPixelBufferGetBaseAddressOfPlane(d, 0), (uint8_t*)CVPixelBufferGetBaseAddressOfPlane(d, 1)}; int ls[4] = {(int)CVPixelBufferGetBytesPerRowOfPlane(d, 0), (int)CVPixelBufferGetBytesPerRowOfPlane(d, 1)};
     sws_scale(c, f->data, f->linesize, 0, f->height, dst, ls); CVPixelBufferUnlockBaseAddress(d, 0); return d;
-  }
-
-  /// YOLO11-seg output -> boxes in frame pixels with a small probability map each.
-  static std::vector<Detection> decode(const BufPtr* p, const Buf& proto, float minConf, int W, int H, int px, int py, float sx, float sy, int fw, int fh) {
-    struct Cand { Box b; float conf; int cls, lvl, x, y; }; std::vector<Cand> cs; const float t = std::log(minConf / (1 - minConf));
-    for (int l = 0; l < 3; l++) {
-      const Buf& a = *p[l]; const int w = a.w, h = a.h, s = 8 << l; auto at = [&](int c, int y, int x) { return (float)a.ptr[((size_t)c * h + y) * a.stride + x]; };
-      for (int c = 0; c < 2; c++) for (int y = 0; y < h; y++) { const __fp16* row = a.ptr + ((size_t)(64 + c) * h + y) * a.stride; for (int x = 0; x < w; x++) if (row[x] > t && row[x] >= at(65 - c, y, x)) {
-        float d[4]; for (int k = 0; k < 4; k++) { float e[16], m = -1e9f, z = 0, v = 0; for (int i = 0; i < 16; i++) { e[i] = at(k * 16 + i, y, x); m = std::max(m, e[i]); } for (int i = 0; i < 16; i++) { const float q = std::exp(e[i] - m); z += q; v += q * i; } d[k] = v / z * s; }
-        const float cx = (x + 0.5f) * s, cy = (y + 0.5f) * s; cs.push_back({{cx - d[0], cy - d[1], cx + d[2], cy + d[3]}, 1 / (1 + std::exp(-(float)row[x])), c, l, x, y}); } }
-    }
-    std::sort(cs.begin(), cs.end(), [](const Cand& a, const Cand& b) { return a.conf > b.conf; }); std::vector<Cand> keep;
-    for (auto& c : cs) { bool ok = true; for (auto& k : keep) if (k.cls == c.cls) { const float iw = std::min(k.b.r, c.b.r) - std::max(k.b.l, c.b.l), ih = std::min(k.b.b, c.b.b) - std::max(k.b.t, c.b.t); if (iw > 0 && ih > 0 && iw * ih > 0.7f * (k.b.w() * k.b.h() + c.b.w() * c.b.h() - iw * ih)) { ok = false; break; } } if (ok) keep.push_back(c); if (keep.size() >= 50) break; }
-    std::vector<Detection> r;
-    for (auto& c : keep) {
-      Detection d; d.conf = c.conf; d.cls = c.cls; d.box = {clampv((c.b.l - px) / sx, 0.f, (float)fw), clampv((c.b.t - py) / sy, 0.f, (float)fh), clampv((c.b.r - px) / sx, 0.f, (float)fw), clampv((c.b.b - py) / sy, 0.f, (float)fh)}; if (d.box.w() < 4 || d.box.h() < 4) continue;
-      const Buf& a = *p[c.lvl]; float co[32]; for (int i = 0; i < 32; i++) co[i] = a.ptr[((size_t)(66 + i) * a.h + c.y) * a.stride + c.x];
-      const int x0 = clampv((int)std::floor(c.b.l / 4), 0, W / 4 - 1), x1 = clampv((int)std::ceil(c.b.r / 4), x0 + 1, W / 4), y0 = clampv((int)std::floor(c.b.t / 4), 0, H / 4 - 1), y1 = clampv((int)std::ceil(c.b.b / 4), y0 + 1, H / 4);
-      auto m = std::make_shared<MaskMap>(); m->w = x1 - x0; m->h = y1 - y0; m->sx = 4 / sx; m->sy = 4 / sy; m->ox = ((x0 + 0.5f) * 4 - px) / sx; m->oy = ((y0 + 0.5f) * 4 - py) / sy; m->v.resize((size_t)m->w * m->h); std::vector<float> row(m->w);
-      for (int y = y0; y < y1; y++) { std::fill(row.begin(), row.end(), 0.f); for (int i = 0; i < 32; i++) { const __fp16* q = proto.ptr + ((size_t)i * proto.h + y) * proto.stride + x0; for (int x = 0; x < m->w; x++) row[x] += co[i] * q[x]; } for (int x = 0; x < m->w; x++) m->v[(size_t)(y - y0) * m->w + x] = (uint8_t)(255 / (1 + std::exp(-row[x])) + 0.5f); }
-      d.mask = m; r.push_back(std::move(d));
-    }
-    return r;
   }
 };
 

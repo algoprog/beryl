@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0
+// Tells Windows that these programs take and give text and paths in UTF-8, and paths of any length.
+#define RT_MANIFEST 24
+1 RT_MANIFEST "windows.manifest"

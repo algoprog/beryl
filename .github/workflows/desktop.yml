@@ -32,7 +32,7 @@ on:
       systems:
         description: For which systems
         type: choice
-        options: [all, mac-arm64]
+        options: [all, mac-arm64, windows-x64, linux, linux-x64, linux-arm64]
         default: all
 
 permissions:
@@ -54,7 +54,10 @@ jobs:
         run: |
           these=$(jq -c --arg wanted "$WANTED" 'map(select($wanted == "all" or (.name | startswith($wanted))))' <<'END'
           [
-            { "name": "mac-arm64", "runner": "macos-26", "program": "mac-arm64/Beryl.app/Contents/MacOS/Beryl" }
+            { "name": "mac-arm64", "runner": "macos-26", "program": "mac-arm64/Beryl.app/Contents/MacOS/Beryl" },
+            { "name": "windows-x64", "runner": "windows-2025", "program": "win-unpacked/Beryl.exe" },
+            { "name": "linux-x64", "runner": "ubuntu-22.04", "program": "linux-unpacked/beryl" },
+            { "name": "linux-arm64", "runner": "ubuntu-22.04-arm", "program": "linux-arm64-unpacked/beryl" }
           ]
           END
           )
@@ -68,7 +71,7 @@ jobs:
         include: ${{ fromJSON(needs.systems.outputs.these) }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -85,6 +88,18 @@ jobs:
       - name: The compiler for the graphics chip
         if: runner.os == 'macOS'
         run: xcrun metal --version || { xcodebuild -downloadComponent MetalToolchain && xcrun metal --version; }
+      # Ubuntu 22.04: what is built there runs on every Linux that is newer. xvfb is a screen to open the app on
+      - name: What Linux needs to build it
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq g++ make nasm unzip python3-venv zlib1g-dev libbz2-dev libvulkan-dev xvfb
+      - name: What Windows needs to build it
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: CLANG64
+          update: true
+          install: make diffutils unzip python mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-lld mingw-w64-clang-x86_64-llvm-tools mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja mingw-w64-clang-x86_64-meson mingw-w64-clang-x86_64-nasm mingw-w64-clang-x86_64-pkgconf mingw-w64-clang-x86_64-zlib mingw-w64-clang-x86_64-bzip2 mingw-w64-clang-x86_64-vulkan-loader
+      # or a part of it, or that of an earlier version: deps.sh makes what is missing
       - name: What the engine is made with, if an earlier run has kept it
         id: kept
         uses: actions/cache/restore@v6
@@ -93,18 +108,30 @@ jobs:
             engine/deps
             engine/resources
           key: engine-${{ matrix.name }}-${{ hashFiles('engine/deps.sh', 'engine/deps.sha256') }}
+          restore-keys: engine-${{ matrix.name }}-
       - name: What the engine is made with, else
-        if: steps.kept.outputs.cache-hit != 'true'
+        id: made
+        if: steps.kept.outputs.cache-hit != 'true' && runner.os != 'Windows'
+        run: engine/deps.sh
+      - name: The same on Windows
+        id: made-windows
+        if: steps.kept.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        shell: msys2 {0}
         run: engine/deps.sh
       # right away, so that it is kept also when something fails later
       - uses: actions/cache/save@v6
-        if: steps.kept.outputs.cache-hit != 'true'
+        if: always() && steps.kept.outputs.cache-hit != 'true' && (steps.made.outcome != 'skipped' || steps.made-windows.outcome != 'skipped')
         with:
           path: |
             engine/deps
             engine/resources
-          key: engine-${{ matrix.name }}-${{ hashFiles('engine/deps.sh', 'engine/deps.sha256') }}
+          key: engine-${{ matrix.name }}-${{ (steps.made.outcome == 'success' || steps.made-windows.outcome == 'success') && hashFiles('engine/deps.sh', 'engine/deps.sha256') || format('part-{0}-{1}', github.run_id, github.run_attempt) }}
       - name: The engine
+        if: runner.os != 'Windows'
+        run: engine/build.sh
+      - name: The engine on Windows
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
         run: engine/build.sh
       - run: npm ci
         working-directory: app

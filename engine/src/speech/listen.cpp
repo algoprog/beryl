@@ -11,11 +11,11 @@
 //   {"event":"done"}  {"event":"failed","error":"..."}
 // In go {"cmd":"at","time":s}: where the person is now; {"cmd":"rest","times":x}: how long to pause after each piece, for each second it
 // took, below 0 until told otherwise; {"cmd":"quit"}, which is also what the end of the input means.
-#include "../util.h"
+#include "../system.h"
 #include <algorithm>
-#include <pthread.h>
 #include <set>
 #include <unistd.h>
+#include <ggml-backend.h>
 #include <whisper.h>
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -228,13 +228,20 @@ class Listener {
   }
 };
 
+/// Elsewhere than on a Mac, what runs on the graphics chip and on this kind of processor are libraries beside this program.
+void loadChips() {
+#ifdef LADA_VULKAN
+  ggml_backend_load_all_from_path(programFolder().c_str());
+#endif
+}
+
 }  // namespace
 }  // namespace lp
 
 int main(int argc, char** argv) {
-  using namespace lp; signal(SIGPIPE, SIG_IGN); pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0); std::map<std::string, std::string> opt; for (int i = 1; i + 1 < argc; i += 2) if (!strncmp(argv[i], "--", 2)) opt[argv[i] + 2] = argv[i + 1];
+  using namespace lp; startProgram(true); std::map<std::string, std::string> opt; for (int i = 1; i + 1 < argc; i += 2) if (!strncmp(argv[i], "--", 2)) opt[argv[i] + 2] = argv[i + 1];
   if (!opt.count("speech") || !opt.count("voice") || !opt.count("input")) { fputs("beryl-listen --speech MODEL --voice MODEL --input FILE [--sound STREAM] [--from S] [--language xx] [--likely xx] [--known a-b,c-d]\n", stderr); return 2; }
-  const bool loud = getenv("LADA_VERBOSE"); av_log_set_level(loud ? AV_LOG_WARNING : AV_LOG_FATAL); if (!loud) whisper_log_set([](ggml_log_level, const char*, void*) {}, nullptr);
+  const bool loud = getenv("LADA_VERBOSE"); av_log_set_level(loud ? AV_LOG_WARNING : AV_LOG_FATAL); if (!loud) whisper_log_set([](ggml_log_level, const char*, void*) {}, nullptr); loadChips();
   Listener::Options o; o.speech = opt["speech"]; o.voice = opt["voice"]; o.input = opt["input"]; o.language = opt["language"]; o.likely = opt["likely"]; o.known = opt["known"]; if (opt.count("sound")) o.sound = atoi(opt["sound"].c_str()); o.from = atof(opt["from"].c_str()); if (opt.count("beam")) o.beam = clampv(atoi(opt["beam"].c_str()), 1, 8); if (opt.count("times")) o.times = atoi(opt["times"].c_str());
   static Listener l; std::string err; const double t = now(); const bool asked = !opt.count("alone");
   if (asked) std::thread([] { std::string s; int c; while ((c = getchar()) != EOF) { if (c != '\n') { s += (char)c; continue; } Json j; if (Json::parse(s, j)) { if (j["cmd"].str() == "quit") break; l.tell(j); } s.clear(); } _exit(0); }).detach(); // nobody wants to know any more

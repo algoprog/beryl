@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "subtitles.h"
+#include "system.h"
 #include <algorithm>
 #include <fstream>
-#include <unistd.h>
 
 namespace lp {
 
@@ -31,7 +31,7 @@ struct Input {
   ~Input() { avformat_close_input(&f); }
   /// `own`: a file with nothing but subtitles, which may be in any encoding.
   bool open(std::string path, bool own, const SubtitleSink& to, std::string& err, double fps = 0) {
-    const std::string ext = extension(path); if (own && ext == "sub") { const std::string idx = path.substr(0, path.size() - 3) + "idx"; if (access(idx.c_str(), R_OK) == 0) path = idx; } // VobSub comes in two files
+    const std::string ext = extension(path); if (own && ext == "sub") { const std::string idx = path.substr(0, path.size() - 3) + "idx"; int64_t size, time; if (fileStamp(idx, size, time)) path = idx; } // VobSub comes in two files
     if (own && ext != "sup" && extension(path) != "idx") {
       std::ifstream in(path, std::ios::binary | std::ios::ate); if (!in) { err = "Can't open this file."; return false; } const auto size = (size_t)in.tellg(); if (size > kLargest) { err = "This is not a subtitle file."; return false; }
       std::vector<uint8_t> b(size); in.seekg(0); in.read((char*)b.data(), (std::streamsize)size); text = std::make_unique<Memory>(toUtf8(b, to.guess)); f = avformat_alloc_context(); f->pb = text->io(); f->flags |= AVFMT_FLAG_CUSTOM_IO;
@@ -118,7 +118,7 @@ bool attachment(const std::string& path, int index, std::vector<uint8_t>& out) {
 bool join(const JoinOptions& o, const std::function<void(double)>& progress, const std::atomic<bool>& stop, std::string& err) {
   const std::string ext = extension(o.output), part = o.output + ".part." + ext; AVFormatContext* out = nullptr; int r = avformat_alloc_output_context2(&out, nullptr, ext == "mkv" ? "matroska" : ext == "mov" ? "mov" : ext == "m4a" ? "ipod" : ext == "webm" ? "webm" : ext == "mp3" ? "mp3" : "mp4", part.c_str()); if (r < 0) { err = "Can't make this kind of file."; return false; }
   struct Source { AVFormatContext* f = nullptr; std::vector<int> to; AVPacket* p = nullptr; bool over = false; double base = 0; }; std::vector<Source> in; bool header = false;
-  auto done = [&](bool ok) { for (auto& x : in) { avformat_close_input(&x.f); av_packet_free(&x.p); } if (out->pb) avio_closep(&out->pb); avformat_free_context(out); if (ok && rename(part.c_str(), o.output.c_str()) != 0) { err = "Can't write the file."; ok = false; } if (!ok) unlink(part.c_str()); return ok; };
+  auto done = [&](bool ok) { for (auto& x : in) { avformat_close_input(&x.f); av_packet_free(&x.p); } if (out->pb) avio_closep(&out->pb); avformat_free_context(out); if (ok && !replaceFile(part, o.output)) { err = "Can't write the file."; ok = false; } if (!ok) removeFile(part); return ok; };
   auto fail = [&](const std::string& what) { err = what; return done(false); }; bool video = false; double length = 0;
   for (auto& path : o.inputs) {
     in.emplace_back(); Source& x = in.back(); x.p = av_packet_alloc(); if ((r = avformat_open_input(&x.f, path.c_str(), nullptr, nullptr)) < 0) { x.f = nullptr; return fail("Can't open the downloaded file: " + avErr(r)); } x.f->flags |= AVFMT_FLAG_GENPTS; if ((r = avformat_find_stream_info(x.f, nullptr)) < 0) return fail("Can't read the downloaded file: " + avErr(r));

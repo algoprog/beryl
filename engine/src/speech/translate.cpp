@@ -8,10 +8,10 @@
 // time are worked on together; {"cmd":"rest","times":x}: how long to pause after each step, for each second it took, below 0 until told
 // otherwise; {"cmd":"forget"}: nobody needs the answers that are still missing; {"cmd":"quit"}, which is also what the end of the input means.
 // Out come {"event":"ready"}, {"event":"failed","error":"..."}, {"id":1,"text":"..."} and {"id":1,"error":"..."}.
-#include "../util.h"
+#include "../system.h"
 #include <algorithm>
+#include <ggml-backend.h>
 #include <llama.h>
-#include <pthread.h>
 #include <unistd.h>
 
 namespace lp {
@@ -70,8 +70,11 @@ class Translator {
 }  // namespace lp
 
 int main(int argc, char** argv) {
-  using namespace lp; signal(SIGPIPE, SIG_IGN); pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0); std::map<std::string, std::string> opt; for (int i = 1; i + 1 < argc; i += 2) if (!strncmp(argv[i], "--", 2)) opt[argv[i] + 2] = argv[i + 1];
+  using namespace lp; startProgram(true); std::map<std::string, std::string> opt; for (int i = 1; i + 1 < argc; i += 2) if (!strncmp(argv[i], "--", 2)) opt[argv[i] + 2] = argv[i + 1];
   if (!opt.count("model")) { fputs("beryl-translate --model FILE\n", stderr); return 2; } if (!getenv("LADA_VERBOSE")) llama_log_set([](ggml_log_level, const char*, void*) {}, nullptr);
+#ifdef LADA_VULKAN
+  ggml_backend_load_all_from_path(programFolder().c_str()); // as in listen.cpp
+#endif
   static Translator t; std::string err; const double began = now(); std::thread([] { std::string s; int c; while ((c = getchar()) != EOF) { if (c != '\n') { s += (char)c; continue; } Json j; if (Json::parse(s, j)) { if (j["cmd"].str() == "quit") break; t.tell(j); } s.clear(); } fflush(stdout); _exit(0); }).detach();
   if (!t.open(opt["model"], opt.count("together") ? clampv(atoi(opt["together"].c_str()), 1, 8) : 4, err)) { say(Json::object({{"event", "failed"}, {"error", err}})); _exit(1); } say(Json::object({{"event", "ready"}, {"seconds", now() - began}})); t.run();
 }

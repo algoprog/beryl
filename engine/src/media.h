@@ -29,6 +29,8 @@ std::string soundOf(const std::string& path);
 AVFormatContext* openInput(const std::string& path, std::string& err, AVIOContext* io = nullptr, const std::function<bool()>* stopped = nullptr);
 /// YCbCr matrix, range and bit depth of decoded pictures, with the usual guesses when a file does not say.
 ColorInfo colorOf(const AVFrame* f);
+/// An open encoder, or null. `fill` sets the size, times and colours of the video; it is asked again when one encoder does not open and another is tried.
+AVCodecContext* openEncoder(Backend& be, const std::string& codec, int bits, double quality, bool live, const std::function<void(AVCodecContext*)>& fill, std::string& err);
 /// What a file says about the pictures an opened encoder makes.
 void encoderParameters(AVCodecParameters* p, const AVCodecContext* c);
 /// Clockwise rotation in degrees a player should apply (0, 90, 180, 270).

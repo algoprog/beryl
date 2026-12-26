@@ -120,8 +120,9 @@ class Backend {
   virtual void warm(bool /*upscale*/, bool /*between*/) {}
   /// Hands a frame to FFmpeg's encoder without copying where possible.
   virtual AVFrame* toEncoder(const Frame& f, const AVCodecContext* encoder) = 0;
-  /// Name of the encoder for "h264", "hevc" or "prores", and the settings it needs before opening.
-  virtual const AVCodec* setupEncoder(AVCodecContext*& c, const std::string& codec, int bits, double quality) = 0;
+  /// The encoder for "h264", "hevc" or "prores", with the settings it needs before opening. A computer can have several of them: `n` counts
+  /// from the best one on, and null means that there are no more. `live`: it has to keep up with watching. See openEncoder.
+  virtual const AVCodec* setupEncoder(AVCodecContext*& c, const std::string& codec, int bits, double quality, bool live, int n) = 0;
   /// Text in an old encoding as UTF-8; empty when it can not tell.
   virtual std::string readText(const std::vector<uint8_t>& /*b*/) { return ""; }
   /// The language a text is in ("en", "pt", "zh-Hans"); empty when it can not tell.

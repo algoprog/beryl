@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "server.h"
+#include "system.h"
 #include <algorithm>
 #include <unistd.h>
 
 namespace lp {
-
-static bool writeAll(int fd, const void* p, size_t n) { auto* b = (const char*)p; while (n) { ssize_t k = ::write(fd, b, n); if (k < 0 && errno == EINTR) continue; if (k <= 0) return false; b += k; n -= (size_t)k; } return true; }
 
 void Server::send(char kind, const void* head, size_t headLen, const void* body, size_t bodyLen, const void* tail, size_t tailLen) {
   std::lock_guard<std::mutex> l(outM_); const uint32_t n = (uint32_t)(headLen + bodyLen + tailLen); uint8_t h[5]; memcpy(h, &n, 4); h[4] = (uint8_t)kind;
@@ -21,10 +20,9 @@ void Server::patch(uint32_t gen, const Patch& p) {
 
 int Server::run() {
   std::thread bg([this] { std::function<void()> f; while (background_.pop(f)) f(); }), pics([this] { std::function<void()> f; while (pictures_.pop(f)) f(); });
-  char* text = nullptr; size_t room = 0; ssize_t n;
-  while ((n = ::getline(&text, &room, stdin)) > 0) { if (n == 1) continue; Json j; if (!Json::parse(std::string(text, (size_t)n), j)) { say(Json::object({{"event", "log"}, {"text", "bad request"}})); continue; } const std::string c = j["cmd"].str(); if (c == "quit") break; if (c == "feed") { feed(j); continue; }
+  std::string text;
+  while (readLine(text)) { if (text.empty()) continue; Json j; if (!Json::parse(text, j)) { say(Json::object({{"event", "log"}, {"text", "bad request"}})); continue; } const std::string c = j["cmd"].str(); if (c == "quit") break; if (c == "feed") { feed(j); continue; }
     std::lock_guard<std::mutex> l(handleM_); static const std::vector<std::string> soon{"probe", "thumb", "subtitles", "subtitlesStop", "attachment", "fonts", "join", "joinStop"}; if (!loaded_ && std::find(soon.begin(), soon.end(), c) == soon.end()) early_.push_back(std::move(j)); else handle(j); }
-  free(text);
   std::unique_lock<std::mutex> hl(handleM_); gen_ = 0; while (!tasks_.empty()) endTask(tasks_.begin()->first); if (live_) live_->cancel(); for (auto& s : media_) s.second->cancel(); media_.clear(); live_.reset(); { std::lock_guard<std::mutex> l(m_); for (auto& p : jobs_) p.second.ex->cancel(); } for (auto& p : jobs_) if (p.second.th.joinable()) p.second.th.join(); background_.close(); pictures_.close(); bg.join(); pics.join(); return 0;
 }
 

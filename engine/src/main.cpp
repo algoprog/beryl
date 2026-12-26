@@ -1,43 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "server.h"
-#include <csignal>
+#include "system.h"
 #include <algorithm>
-#include <filesystem>
-#include <fcntl.h>
 #include <unistd.h>
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
 
 using namespace lp;
-
-static std::string exeDir() {
-  char b[4096] = {0};
-#ifdef __APPLE__
-  uint32_t n = sizeof b; _NSGetExecutablePath(b, &n);
+#ifdef LADA_VULKAN
+static const char* const kLanes = "2"; // windows that are restored at once: one chip does everything, and the second one fills its gaps
 #else
-  if (readlink("/proc/self/exe", b, sizeof b - 1) < 0) return ".";
+static const char* const kLanes = "4"; // here two chips share the work
 #endif
-  std::error_code e; auto p = std::filesystem::canonical(b, e); return (e ? std::filesystem::path(b) : p).parent_path().string();
-}
 
 static int usage() {
   fputs("lada-engine: finds pixelated regions in videos and restores them\n\n"
         "  lada-engine convert IN OUT [--codec hevc|h264|prores] [--quality 0.65] [--start S] [--end S] [--upscale 1] [--smooth 1] [--restore 0]\n"
         "  lada-engine probe IN\n  lada-engine bench IN [--time S] [--seconds S]      how fast watching would run\n  lada-engine bench IN --jumps 20                    how soon there is a picture after a jump\n  lada-engine bench IN --finish restore,upscale,smooth [--screen 3024x1964] [--out FILE.mp4]   how fast finished video is made\n  lada-engine serve [--locked 1]                     used by the app; locked: for video from web pages\n\n"
-        "  common: --detector fast|accurate  --lanes 4  --resources DIR\n", stderr);
+        "  common: --detector fast|accurate  --lanes N  --resources DIR\n", stderr);
   return 2;
 }
 
 int main(int argc, char** argv) {
-  signal(SIGPIPE, SIG_IGN); std::vector<std::string> pos; std::map<std::string, std::string> opt;
+  startProgram(); std::vector<std::string> pos; std::map<std::string, std::string> opt;
   for (int i = 1; i < argc; i++) { std::string a = argv[i]; if (a.rfind("--", 0) == 0 && i + 1 < argc) opt[a.substr(2)] = argv[++i]; else pos.push_back(a); } if (pos.empty()) return usage();
   auto get = [&](const char* k, const char* d) { auto it = opt.find(k); return it == opt.end() ? std::string(d) : it->second; }; const std::string cmd = pos[0]; av_log_set_level(getenv("LADA_VERBOSE") ? AV_LOG_INFO : AV_LOG_FATAL);
   if (cmd == "probe" && pos.size() > 1) { std::string err; Json j = probe(pos[1], err); if (!err.empty()) { fprintf(stderr, "%s\n", err.c_str()); return 1; } puts(j.dump().c_str()); return 0; }
 
-  BackendOptions bo; bo.detector = get("detector", "fast"); bo.lanes = clampv(atoi(get("lanes", "4").c_str()), 1, 8); bo.resources = get("resources", "");
-  if (bo.resources.empty()) for (std::string p : {exeDir() + "/resources", exeDir() + "/../resources"}) if (std::filesystem::exists(p + "/models")) { bo.resources = p; break; }
-  const bool serve = cmd == "serve"; int fd = 1; if (serve) { fd = dup(1); dup2(2, 1); } // nothing but the protocol may reach the app
+  BackendOptions bo; bo.detector = get("detector", "fast"); bo.lanes = clampv(atoi(get("lanes", kLanes).c_str()), 1, 8); bo.resources = get("resources", "");
+  if (bo.resources.empty()) for (std::string p : {programFolder() + "/resources", programFolder() + "/../resources"}) if (isFolder(p + "/models")) { bo.resources = p; break; }
+  const bool serve = cmd == "serve"; int fd = 1; if (serve) fd = takeOutput(); // nothing but the protocol may reach the app
   std::string err; if (serve && get("locked", "0") == "1" && !lockDown(bo.resources, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
   auto be = makeBackend(bo); const double t0 = now();
   if (serve) { // questions about files are answered while the models load, which takes a while the first time

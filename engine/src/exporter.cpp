@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "exporter.h"
+#include "system.h"
 #include <algorithm>
-#include <unistd.h>
 
 namespace lp {
 
@@ -24,17 +24,17 @@ class Muxer {
   Muxer(Backend& be, Reader& rd, const ExportOptions& o, std::string ext, std::string path, double from, double to) : be_(be), rd_(rd), o_(o), ext_(std::move(ext)), path_(std::move(path)), from_(from), to_(to) { pkt_ = av_packet_alloc(); if (from >= 0) shift_ = (int64_t)(from * AV_TIME_BASE); }
   ~Muxer() { for (auto* p : held_) av_packet_free(&p); for (auto& t : tracks_) { avcodec_free_context(&t.subDec); avcodec_free_context(&t.subEnc); } av_packet_free(&pkt_); avcodec_free_context(&enc_); if (out_) { if (out_->pb) avio_closep(&out_->pb); avformat_free_context(out_); } }
   std::string err;
-  int bits() const { return enc_->sw_pix_fmt == AV_PIX_FMT_P010 ? 10 : 8; }
+  int bits() const { return bits_; }
 
   /// Size, depth and colours come from the first picture.
   bool open(const Frame& f, const Target& t) {
     int r = avformat_alloc_output_context2(&out_, nullptr, ext_ == "mkv" ? "matroska" : ext_ == "mov" ? "mov" : "mp4", path_.c_str()); if (r < 0) return fail("Can't make this kind of file", r);
     AVFormatContext* in = rd_.format(); vin_ = rd_.video(); const bool global = out_->oformat->flags & AVFMT_GLOBALHEADER;
-    const AVCodec* c = be_.setupEncoder(enc_, o_.codec, o_.codec == "prores" || (o_.codec == "hevc" && f.color.bits > 8) ? 10 : 8, o_.quality); if (!c) { err = "This computer has no encoder for " + o_.codec + "."; return false; }
-    enc_->width = t.width; enc_->height = t.height; enc_->time_base = vin_->time_base; enc_->framerate = av_guess_frame_rate(in, vin_, nullptr); if (enc_->framerate.num <= 0) enc_->framerate = av_d2q(rd_.fps(), 100000); if (t.smooth) { enc_->time_base = {1, Target::kClock}; enc_->framerate = {Target::kClock, t.step}; } fps_ = av_q2d(enc_->framerate);
-    enc_->sample_aspect_ratio = av_guess_sample_aspect_ratio(in, vin_, nullptr); enc_->gop_size = std::max(12, (int)std::lround(fps_ * 4)); enc_->max_b_frames = o_.codec == "prores" ? 0 : 2;
-    AVCodecContext* d = rd_.decoder(); enc_->color_range = f.color.full ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG; enc_->color_primaries = d->color_primaries; enc_->color_trc = d->color_trc; enc_->colorspace = d->colorspace; enc_->chroma_sample_location = d->chroma_sample_location; if (global) enc_->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
-    if ((r = avcodec_open2(enc_, c, nullptr)) < 0) return fail("The video encoder could not start", r);
+    bits_ = o_.codec == "prores" || (o_.codec == "hevc" && f.color.bits > 8) ? 10 : 8; enc_ = openEncoder(be_, o_.codec, bits_, o_.quality, false, [&](AVCodecContext* e) {
+      e->width = t.width; e->height = t.height; e->time_base = vin_->time_base; e->framerate = av_guess_frame_rate(in, vin_, nullptr); if (e->framerate.num <= 0) e->framerate = av_d2q(rd_.fps(), 100000); if (t.smooth) { e->time_base = {1, Target::kClock}; e->framerate = {Target::kClock, t.step}; } fps_ = av_q2d(e->framerate);
+      e->sample_aspect_ratio = av_guess_sample_aspect_ratio(in, vin_, nullptr); e->gop_size = std::max(12, (int)std::lround(fps_ * 4)); e->max_b_frames = o_.codec == "prores" ? 0 : 2;
+      AVCodecContext* d = rd_.decoder(); e->color_range = f.color.full ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG; e->color_primaries = d->color_primaries; e->color_trc = d->color_trc; e->colorspace = d->colorspace; e->chroma_sample_location = d->chroma_sample_location; if (global) e->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+    }, err); if (!enc_) return false;
     vout_ = avformat_new_stream(out_, nullptr); encoderParameters(vout_->codecpar, enc_); vout_->time_base = enc_->time_base; vout_->avg_frame_rate = t.smooth ? enc_->framerate : vin_->avg_frame_rate; vout_->r_frame_rate = t.smooth ? enc_->framerate : vin_->r_frame_rate; vout_->sample_aspect_ratio = enc_->sample_aspect_ratio; vout_->disposition = vin_->disposition;
     av_dict_copy(&vout_->metadata, vin_->metadata, 0); av_dict_set(&vout_->metadata, "encoder", nullptr, 0); av_dict_set(&vout_->metadata, "rotate", nullptr, 0);
     for (auto t : {AV_PKT_DATA_DISPLAYMATRIX, AV_PKT_DATA_MASTERING_DISPLAY_METADATA, AV_PKT_DATA_CONTENT_LIGHT_LEVEL, AV_PKT_DATA_STEREO3D, AV_PKT_DATA_SPHERICAL})
@@ -64,7 +64,7 @@ class Muxer {
     int r = av_write_trailer(out_); if (r < 0) return fail("Can't finish the file", r); return err.empty();
   }
  private:
-  Backend& be_; Reader& rd_; const ExportOptions& o_; std::string ext_, path_; double from_, to_; int64_t shift_ = 0; AVFormatContext* out_ = nullptr; AVCodecContext* enc_ = nullptr; AVStream *vin_ = nullptr, *vout_ = nullptr; std::vector<Track> tracks_; std::vector<AVPacket*> held_; AVPacket* pkt_ = nullptr; bool header_ = false; std::vector<int64_t> shown_; size_t packets_ = 0, depth_ = 0; double fps_ = 30;
+  Backend& be_; Reader& rd_; const ExportOptions& o_; std::string ext_, path_; double from_, to_; int64_t shift_ = 0; AVFormatContext* out_ = nullptr; AVCodecContext* enc_ = nullptr; AVStream *vin_ = nullptr, *vout_ = nullptr; std::vector<Track> tracks_; std::vector<AVPacket*> held_; int bits_ = 8; AVPacket* pkt_ = nullptr; bool header_ = false; std::vector<int64_t> shown_; size_t packets_ = 0, depth_ = 0; double fps_ = 30;
   bool fail(const char* what, int r) { if (err.empty()) err = std::string(what) + ": " + avErr(r); return false; }
   bool write(AVPacket* p, AVRational tb, AVStream* s) {
     if (shift_) { const int64_t d = av_rescale_q(shift_, AV_TIME_BASE_Q, tb); if (p->pts != AV_NOPTS_VALUE) p->pts -= d; if (p->dts != AV_NOPTS_VALUE) p->dts -= d; }
@@ -124,7 +124,7 @@ bool Exporter::run(const ExportOptions& o, const std::function<void(const Export
     if (more) { if (ok && !cancel_ && !bad && !more->finish()) { ok = false; if (err.empty()) err = "The pictures could not be made larger or smoother."; } if (!ok || cancel_ || bad) queue.abort(); more.reset(); }
     ok = ok && !cancel_ && !bad; if (ok) queue.close(); else queue.abort(); encoder.join(); pipe.cancel(); pipe.join(); ok = ok && !bad && mux.finish(); if (err.empty()) err = mux.err; pr.scenes = (int)pipe.stats.scenes;
   }
-  if (ok && rename(part.c_str(), o.output.c_str())) { ok = false; err = std::string("Can't rename the finished file: ") + strerror(errno); } if (!ok) unlink(part.c_str());
+  if (ok && !replaceFile(part, o.output)) { ok = false; err = "The finished file can't get its name. Is the old one open somewhere?"; } if (!ok) removeFile(part);
   if (ok) { pr.done = 1; pr.fps = pr.frames / (now() - t0); progress(pr); } { std::lock_guard<std::mutex> l(m_); patches_.clear(); } return ok;
 }
 

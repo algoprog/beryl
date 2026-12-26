@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "subtitles.h"
+#include "system.h"
 #include <algorithm>
-#include <sys/stat.h>
 
 namespace lp {
 
@@ -30,6 +30,13 @@ ColorInfo colorOf(const AVFrame* f) {
   c.bits = d && d->comp[0].depth > 8 ? 10 : 8;
   if (d && (d->flags & AV_PIX_FMT_FLAG_RGB)) { c.matrix = 709; c.full = false; }
   return c;
+}
+
+AVCodecContext* openEncoder(Backend& be, const std::string& codec, int bits, double quality, bool live, const std::function<void(AVCodecContext*)>& fill, std::string& err) {
+  for (int n = 0;; n++) {
+    AVCodecContext* c = nullptr; const AVCodec* k = be.setupEncoder(c, codec, bits, quality, live, n); if (!k) { if (err.empty()) err = "This computer has no encoder for " + codec + "."; return nullptr; }
+    fill(c); const int r = avcodec_open2(c, k, nullptr); if (r >= 0) { err.clear(); return c; } err = "The video encoder could not start: " + avErr(r); avcodec_free_context(&c);
+  }
 }
 
 void encoderParameters(AVCodecParameters* p, const AVCodecContext* c) {
@@ -74,13 +81,12 @@ AVFormatContext* openInput(const std::string& path, std::string& err, AVIOContex
 namespace {
 struct Kept { std::string path; int64_t size, time; AVFormatContext* f; bool fresh; };
 std::mutex keptM; std::vector<Kept> kept;
-bool stamp(const std::string& path, int64_t& size, int64_t& time) { struct stat st; if (stat(path.c_str(), &st) || !S_ISREG(st.st_mode)) return false; size = st.st_size; time = (int64_t)st.st_mtime; return true; }
 void keepOpen(const std::string& path, AVFormatContext* f, bool fresh) {
-  int64_t size, time; AVFormatContext* old = nullptr; if (!stamp(path, size, time)) { avformat_close_input(&f); return; }
+  int64_t size, time; AVFormatContext* old = nullptr; if (!fileStamp(path, size, time)) { avformat_close_input(&f); return; }
   { std::lock_guard<std::mutex> l(keptM); kept.push_back({path, size, time, f, fresh}); if (kept.size() > 2) { old = kept.front().f; kept.erase(kept.begin()); } } if (old) avformat_close_input(&old);
 }
 AVFormatContext* takeKept(const std::string& path, bool& fresh) {
-  int64_t size, time; if (!stamp(path, size, time)) return nullptr; std::lock_guard<std::mutex> l(keptM);
+  int64_t size, time; if (!fileStamp(path, size, time)) return nullptr; std::lock_guard<std::mutex> l(keptM);
   for (size_t i = kept.size(); i-- > 0;) if (kept[i].path == path && kept[i].size == size && kept[i].time == time) { AVFormatContext* f = kept[i].f; fresh = kept[i].fresh; kept.erase(kept.begin() + (long)i); return f; } return nullptr;
 }
 }  // namespace

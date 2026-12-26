@@ -16,31 +16,14 @@
   https://github.com/quic/aimet-model-zoo/releases/download/phase_2_january_artifacts/quicksrnet_medium_2x_checkpoint_float32.pth.tar
   https://github.com/HolyWu/vs-rife/releases/download/model/flownet_v4.25.lite.pkl
 """
-import collections, hashlib, io, os, pickle, shutil, sys, tempfile, zipfile
+import hashlib, os, shutil, sys, tempfile
 import coremltools as ct, numpy as np
 from coremltools.converters.mil import Builder as mb
 from coremltools.converters.mil.mil import types
+from weights import tensors
 
 TARGET = ct.target.macOS15; f16 = np.float16
 SHA = ("d95d70f1d2366cb9c28d99f8c7aa5bb07e1ffeaf5d7e30d9c66ab0fa28c6d0f8", "a0d176b40a649e45a176c3b53f45e0237015f4f2c17b157ef5c81e38c4442a0d", "81cdba223fe72a120130cc8552e5d2ecac824259d406f0c15323b3decf96b8b1") # of the three files below
-
-class Inert:
-    """stands in for every object of a file that is not a plain array, so that no code from the file runs"""
-    def __init__(s, *a, **k): pass
-    def __setstate__(s, x): pass
-    def __setitem__(s, k, v): pass
-    def append(s, x): pass
-    def extend(s, x): pass
-KINDS = {"FloatStorage": np.float32, "HalfStorage": np.float16, "DoubleStorage": np.float64, "LongStorage": np.int64, "IntStorage": np.int32, "BoolStorage": np.bool_}
-def tensors(path):
-    """the arrays of a PyTorch file"""
-    z = zipfile.ZipFile(path); root = next(n for n in z.namelist() if n.endswith("data.pkl"))[:-8]
-    def rebuild(st, off, size, stride, *a): return None if st is None else np.lib.stride_tricks.as_strided(st[off:], size, [k * st.itemsize for k in stride]).copy()
-    class Reader(pickle.Unpickler):
-        def find_class(s, m, n): return collections.OrderedDict if (m, n) == ("collections", "OrderedDict") else rebuild if (m, n) == ("torch._utils", "_rebuild_tensor_v2") else KINDS[n] if m == "torch" and n in KINDS else Inert
-        def persistent_load(s, i): return np.frombuffer(z.read(root + "data/" + i[2]), i[1]) if isinstance(i[1], type) and issubclass(i[1], np.generic) else None
-    d = Reader(io.BytesIO(z.read(root + "data.pkl"))).load(); d = d.get("state_dict", d)
-    return {k.replace("module.", ""): v.astype(np.float32) for k, v in d.items() if isinstance(v, np.ndarray)}
 
 def conv(x, w, b, stride=1): return mb.conv(x=x, weight=w.astype(f16), bias=b.astype(f16), strides=[stride] * 2, pad_type="custom", pad=[w.shape[-1] // 2] * 4)
 def lrelu(x): return mb.leaky_relu(x=x, alpha=f16(0.2))
