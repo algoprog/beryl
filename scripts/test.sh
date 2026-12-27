@@ -8,7 +8,8 @@
 #   APP=/Applications/Beryl.app/Contents/MacOS/Beryl tests a packaged app. Its engine leaves many of the neutral clips
 #   alone (it takes them for faces), so put engine/dist-test/lada-engine into a copy of the app and sign that again for a full test.
 set -e; setopt extendedglob; P=$ONLY; unset ONLY; R=${0:A:h}/..; cd $R; PY=${PYTHON:-python3}; [ -n "$1" ] || { sed -n 3,10p $0; exit 2; }; $PY -c "import av, cv2, numpy" 2>/dev/null || { print "python3 needs: pip install av opencv-python-headless numpy"; exit 2; }
-engine/build.sh --test; W=$(mktemp -d); trap "rm -rf $W" EXIT; C=${CLIPS:-$W/clips}; [ -f $C/many.mp4 ] || $PY tests/clips.py $C "$@"; [ -f $C/web.mp4 ] || $PY tests/clips.py $C "$@" --only web.mp4; F=$C/formats; E=$PWD/engine/dist-test
+B=engine/dist-test/built; if [ ! -f $B ] || [ -n "$(find engine/src engine/build.sh engine/resources engine/deps/lib -newer $B 2>/dev/null | head -1)" ]; then engine/build.sh --test; touch $B; fi # parts can run side by side: only what has changed is built
+W=$(mktemp -d); trap "rm -rf $W" EXIT; C=${CLIPS:-$W/clips}; [ -f $C/many.mp4 ] || $PY tests/clips.py $C "$@"; [ -f $C/web.mp4 ] || $PY tests/clips.py $C "$@" --only web.mp4; F=$C/formats; E=$PWD/engine/dist-test
 export LADA_ENGINE=$E ELECTRON=$(scripts/electron.sh); N() { ELECTRON_RUN_AS_NODE=1 $ELECTRON tests/$1.mjs "${@:2}" || print "BAD  tests/$1.mjs ${2:t} ended with $?"; }; want() { [[ -z $P || ,$P, == *,$1,* ]]; }; clips=($F/*~*.(json|yuv))
 {
   if want engine; then $E/reader $clips || true; $E/feed $F/(f5994|hevc10|av1).mp4 $F/vp9.webm || true; for c in long fast60 many; do $E/lada-engine bench $C/$c.mp4 --seconds 8 2>/dev/null; done; fi

@@ -10,7 +10,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'); expo
 /** `what` or $APP: the program of a packed app; without it the source folder, run by $ELECTRON. `env.LADA_PROFILE`: a profile that stays. */
 export async function launch({ what = process.env.APP, args = [], visible = false, env = {} } = {}) {
   const stays = env.LADA_PROFILE !== undefined, profile = stays ? env.LADA_PROFILE : mkdtempSync(path.join(tmpdir(), 'lada-test-')), e = { ...process.env, LADA_PROFILE: profile, LADA_HIDDEN: visible ? '' : '1', ...env }; delete e.ELECTRON_RUN_AS_NODE;
-  const p = spawn(what || process.env.ELECTRON || process.execPath, [...(what ? [] : [path.join(root, 'app')]), '--remote-debugging-port=0', ...args], { env: e, stdio: ['ignore', 'pipe', 'pipe'] }); let log = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { log += d; if (process.env.LADA_LOG) process.stderr.write(d); });
+  const p = spawn(what || process.env.ELECTRON || process.execPath, [...(what ? [] : [path.join(root, 'app')]), '--remote-debugging-port=0', '--mute-audio' /* nobody hears it */, ...args], { env: e, stdio: ['ignore', 'pipe', 'pipe'] }); let log = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { log += d; if (process.env.LADA_LOG) process.stderr.write(d); });
   const closed = new Promise((r) => { p.once('exit', r); }), end = () => { p.kill('SIGKILL'); if (!stays) try { rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }); } catch { /* a helper of its is still writing */ } }; process.once('exit', end); process.once('uncaughtException', (err) => { console.error(err.message); process.exit(1); });
   let target; for (let i = 0; i < 600 && !target; i++) { await sleep(100); const port = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(log)?.[1]; if (port) try { target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page' && t.url.startsWith('app://')); } catch { /* not up yet */ } } if (!target) { p.kill(); throw new Error('the app did not start:\n' + log); }
   const ws = new WebSocket(target.webSocketDebuggerUrl), calls = new Map(), errors = []; let n = 0; await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
@@ -31,7 +31,7 @@ export async function launch({ what = process.env.APP, args = [], visible = fals
 export function watchPictures(bars = true) {
   const p = test.player, v = p.view, gl = v.gl, draw = v.draw.bind(v), add = v.add.bind(v); let used = []; window.seen = []; window.bars = bars; v.add = (q) => { used.push(q.time); add(q); };
   v.draw = () => {
-    draw(); let n = 0; if (window.bars) {
+    draw(); if (!v.filled) return; /* there is no picture yet */ let n = 0; if (window.bars) {
       const { width: W, height: H } = v.canvas, s = v.width / 1280, y = 50 * s / v.height, side = v.turn % 2, line = new Uint8Array((side ? H : W) * 4), shown = (x) => [[x, y], [1 - y, x], [1 - x, 1 - y], [y, 1 - x]][v.turn], [lx, ly] = shown(0);
       gl.readPixels(side ? Math.round(lx * W) : 0, side ? 0 : H - 1 - Math.round(ly * H), side ? 1 : W, side ? H : 1, gl.RGBA, gl.UNSIGNED_BYTE, line);
       for (let b = 0; b < 12; b++) { const at = shown((50 + 20 * b) * s / v.width); if (line[(side ? H - 1 - Math.round(at[1] * H) : Math.round(at[0] * W)) * 4 + 1] > 128) n |= 1 << b; }
