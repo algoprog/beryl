@@ -40,13 +40,13 @@ export class Saver {
   /** Tells what has become of them. `list`: everything that is being saved. */
   jobs(list) { for (const j of list) if (this.parts.has(j.id) && ['done', 'failed', 'cancelled'].includes(j.state)) { this.parts.delete(j.id); if (j.state === 'done') this.#told({ file: j.output }); else if (j.state === 'failed') this.say(`Not saved: ${j.error}`); } }
 
-  /** Many small pictures of the whole video on one, each with its time. `step(n, of)`: how far it is. */
-  async overview(step = () => {}) {
-    const p = this.player, { file } = p; if (!file?.info || p.error || this.busy) return; this.busy = true; try {
+  /** Many small pictures of the whole video on one, each with its time. `step(n, of)`: how far it is; without that it says so when it takes long. */
+  async overview(step) {
+    const p = this.player, { file } = p; if (!file?.info || p.error || this.busy) return; this.busy = true; const began = Date.now(); let told = !!step; try {
       const { info } = file, { picture: own } = p.own, ratio = this.controls.ratio, long = info.duration >= 3600, [columns, W, rows] = ratio > 1.2 ? [4, 480, 5] : ratio > 0.8 ? [5, 380, 4] : [7, 270, 3], H = Math.round(W / ratio), most = columns * rows, few = Math.max(1, Math.min(most, Math.floor(info.duration * 2))), n = few > columns ? few - few % columns : few, each = info.duration / n;
       const turn = ((info.rotation + own.turn) / 90) % 4, [w, h_] = turn % 2 ? [H, W] : [W, H], colour = painter(tone(own)), found = []; // w and h_: as the small pictures come
       for (let k = 0; k < n; k++) {
-        step(k + 1, n); if (p.file !== file) return; const b = await lada.thumb(file.path, (info.startTime || 0) + (k + 0.5) * each, Math.min(1920, w), { stamp: true, near: each / 2 }).catch(() => null); if (!b) continue;
+        step?.(k + 1, n); if (!told && Date.now() - began > 700) { told = true; this.say('Making the overview…'); } if (p.file !== file) return; const b = await lada.thumb(file.path, (info.startTime || 0) + (k + 0.5) * each, Math.min(1920, w), { stamp: true, near: each / 2 }).catch(() => null); if (!b) continue;
         const at = new DataView(b.buffer, b.byteOffset, 8).getFloat64(0, true) - (info.startTime || 0); found.push([Math.max(0, at), await createImageBitmap(new Blob([b.subarray(8)], { type: 'image/jpeg' }))]);
       }
       if (p.file !== file) return; if (!found.length) throw new Error('no pictures could be read'); const across = Math.min(columns, found.length), pad = 30, gap = 10, top = 104, width = Math.max(760, 2 * pad + across * W + (across - 1) * gap), left = (width - across * W - (across - 1) * gap) / 2, down = Math.ceil(found.length / columns), c = new OffscreenCanvas(width, top + down * H + (down - 1) * gap + pad), g = c.getContext('2d', { alpha: false }), cell = new OffscreenCanvas(W, H), i = cell.getContext('2d', { alpha: false, willReadFrequently: !!colour });
@@ -59,15 +59,13 @@ export class Saver {
     } catch (e) { this.say(`No overview: ${errorText(e)}`); } finally { this.busy = false; }
   }
 
-  /** Asks where the picture on this canvas is to go, and puts it there. */
+  /** Asks where the picture on this canvas is to go, and puts it there. Over when it has asked: nothing else can be done while the dialog is open. */
   async #keep(canvas, kind, { title, what, note }) {
     const p = this.player, { file } = p, blob = canvas.convertToBlob(kind), put = async (where) => { const r = await lada.savePicture(new Uint8Array(await (await blob).arrayBuffer()), { path: file.path, name: file.name, what, where }); if (r) this.#told(r); return !!r; }; this.busy = true; blob.catch(() => {});
     try {
       if (this.small().on) { await put('ask'); return; } const was = p.playing; p.pause(); const k = Math.min(1, 864 / canvas.width, 680 / canvas.height), seen = h('canvas', { width: Math.max(1, Math.round(canvas.width * k)), height: Math.max(1, Math.round(canvas.height * k)) }), g = seen.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(canvas, 0, 0, seen.width, seen.height);
-      await new Promise((done) => {
-        const wrong = h('p', { class: 'wrong', role: 'alert' }), last = localStorage.savedTo || 'pictures', buttons = PLACES.filter(([w]) => w !== 'beside' || !file.web).map(([w, i, text]) => h('button', { type: 'button', icon: i, autofocus: w === last, onclick: async () => { for (const b of buttons) b.disabled = true; wrong.textContent = ''; try { if (await put(w)) { localStorage.savedTo = w; d.close(); } } catch (e) { wrong.textContent = `Not saved: ${errorText(e)}`; } for (const b of buttons) b.disabled = false; } }, text));
-        const d = dialog(h('h1', {}, title), h('div', { class: 'taken' }, seen), h('p', { class: 'note' }, note), h('div', { class: 'places' }, buttons), wrong, h('div', { class: 'row end' }, h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'))); d.addEventListener('close', () => { if (was && p.file === file) p.play(); done(); });
-      });
+      const wrong = h('p', { class: 'wrong', role: 'alert' }), last = localStorage.savedTo || 'pictures', buttons = PLACES.filter(([w]) => w !== 'beside' || !file.web).map(([w, i, text]) => h('button', { type: 'button', icon: i, autofocus: w === last, onclick: async () => { for (const b of buttons) b.disabled = true; wrong.textContent = ''; try { if (await put(w)) { localStorage.savedTo = w; d.close(); } } catch (e) { wrong.textContent = `Not saved: ${errorText(e)}`; } for (const b of buttons) b.disabled = false; } }, text));
+      const d = dialog(h('h1', {}, title), h('div', { class: 'taken' }, seen), h('p', { class: 'note' }, note), h('div', { class: 'places' }, buttons), wrong, h('div', { class: 'row end' }, h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'))); d.addEventListener('close', () => { if (was && p.file === file) p.play(); });
     } catch (e) { this.say(`Not saved: ${errorText(e)}`); } finally { this.busy = false; }
   }
   #told(r) { if (r.copied) this.say('Copied'); else this.say(`Saved as “${fileName(r.file)}”`, 'Show', () => lada.reveal(r.file)); }
