@@ -4,7 +4,9 @@ Each version of Beryl, newest first. A release takes its notes from the first pa
 
 ## 1.7.0 · 26 December 2026
 
-What comes next: playlist, chapters, speed.
+The first version for everybody to download: for Macs with Apple and Intel chips, for Windows and for Linux. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
+
+New since 1.6.0 is what comes next: playlist, chapters, speed.
 
 - **Next episode:** Beryl finds the episodes next to a video by itself. The Next button goes there, and at the end of a video the next one is offered. Nothing starts by itself.
 - **Playlist:** put your own together, in the panel on the right, with shuffle and repeat. It is still there the next time.
@@ -13,7 +15,9 @@ What comes next: playlist, chapters, speed.
 - **A whole playlist from a website** at once, to watch or to download, and **only the sound** of a video as a sound file.
 - **Open in Beryl:** a video on a website goes on in Beryl's own window, from where it was. The button on videos in Chrome offers it.
 - **On Windows** videos in Chrome go on when Beryl's window is closed. A small icon next to the clock shows that it is still there.
-- **Macs with Intel processors:** Beryl runs there too.
+- **Macs with Intel chips:** Beryl runs there too.
+
+Restoring, super-resolution and 60 fps were made and measured on a Mac with an Apple chip. On Windows, Linux and Macs with Intel chips they were tried only with a program that does the work of a graphics chip, not yet with a real one: [what is known](https://github.com/algoprog/beryl/blob/main/docs/windows-and-linux.md). Playing, converting, links, downloads and updates were tried on all of them.
 
 ## 1.6.0 · 26 December 2026
 

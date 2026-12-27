@@ -20,7 +20,7 @@ case $(uname -s) in
 esac
 if [ -n "$vulkan" ]; then
   CF+=(-DLADA_VULKAN "-I$D/ncnn/include" -ffunction-sections -fdata-sections); src+=(src/vulkan/*.cpp); hdr+=(src/vulkan/*.h); AV+=(-lx264 -lx265); net=("-L$D/ncnn/lib" -lncnn -lglslang -lSPIRV -lMachineIndependent -lGenericCodeGen -lOSDependent -lglslang-default-resource-limits)
-  if [ $sys = mac ]; then net+=(-lc++); else net=(-Wl,--start-group "${net[@]}" -Wl,--end-group); [ "$(uname -m)" != x86_64 ] || CF+=(-march=x86-64-v2 -mtune=generic); fi # any processor since 2009
+  if [ $sys = mac ]; then net+=(-Wl,-U,_vkGetInstanceProcAddr -Wl,-w); else net=(-Wl,--start-group "${net[@]}" -Wl,--end-group); [ "$(uname -m)" != x86_64 ] || CF+=(-march=x86-64-v2 -mtune=generic); fi # any processor since 2009
 fi
 LF=("${AV[@]}" "${LF[@]}")
 ./deps.sh # what it is made with, the first time

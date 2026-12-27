@@ -80,7 +80,7 @@ const AVCodec* prepare(const Maker& m, AVCodecContext*& c, int bits, double qual
   else if (n.ends_with("_amf")) { set("usage", "transcoding"); set("quality", live ? "speed" : "quality"); set("rc", "cqp"); const std::string q = std::to_string((int)std::lround(crf + 1)); set("qp_i", q); set("qp_p", q); if (codec == "h264") set("qp_b", q); }
   else if (n.ends_with("_mf")) { set("hw_encoding", "1"); set("rate_control", "quality"); set("quality", std::to_string((int)std::lround(quality * 100))); }
   else if (n == "prores_ks" || codec == "prores") set("profile", "hq");
-  else if (n.ends_with("_videotoolbox")) { c->flags |= AV_CODEC_FLAG_QSCALE; c->global_quality = (int)std::lround(clampv(quality, 0.01, 1.0) * 100) * FF_QP2LAMBDA; av_opt_set_int(c->priv_data, "allow_sw", 1, 0); }
+  else if (n.ends_with("_videotoolbox")) { c->flags |= AV_CODEC_FLAG_QSCALE; c->global_quality = (int)std::lround(clampv(quality, 0.01, 1.0) * 100) * FF_QP2LAMBDA; } // (only in the chip: x264 and x265 are better than Apple's own programs)
   return k;
 }
 
@@ -88,7 +88,7 @@ const AVCodec* prepare(const Maker& m, AVCodecContext*& c, int bits, double qual
 bool proven(const Maker& m, int bits) {
   constexpr int W = 640, H = 368, N = 6; AVCodecContext *e = nullptr, *d = nullptr; const AVCodec* k = prepare(m, e, bits, 0.7, true); if (!k) return false; bool good = false; int seen = 0; double worst = 0; AVFrame *f = av_frame_alloc(), *g = av_frame_alloc(); AVPacket* p = av_packet_alloc();
   auto value = [](int plane, int x, int y, int n) { return plane == 0 ? 40 + (x + 6 * n) % 160 * 0.5 + y * 0.25 : plane == 1 ? 90 + x * 0.2 : 170 - y * 0.35; }; // (in steps of 8 bits; the colours are not alike, so that swapped ones are noticed)
-  e->width = W; e->height = H; e->time_base = {1, 30}; e->framerate = {30, 1}; e->gop_size = 30; e->max_b_frames = 0; e->color_range = AVCOL_RANGE_MPEG; e->colorspace = AVCOL_SPC_BT709;
+  e->width = W; e->height = H; e->time_base = {1, 30}; e->framerate = {30, 1}; e->gop_size = 30; e->max_b_frames = 0; e->color_range = AVCOL_RANGE_MPEG; e->colorspace = AVCOL_SPC_BT709; giveRate(e, 0.7);
   if (avcodec_open2(e, k, nullptr) >= 0) {
     const AVCodec* dk = avcodec_find_decoder(e->codec_id); d = avcodec_alloc_context3(dk); d->thread_count = 1; if (dk && avcodec_open2(d, dk, nullptr) >= 0) {
       auto look = [&] { while (avcodec_receive_frame(d, g) >= 0) {

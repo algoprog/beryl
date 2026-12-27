@@ -31,6 +31,8 @@ AVFormatContext* openInput(const std::string& path, std::string& err, AVIOContex
 ColorInfo colorOf(const AVFrame* f);
 /// An open encoder, or null. `fill` sets the size, times and colours of the video; it is asked again when one encoder does not open and another is tried.
 AVCodecContext* openEncoder(Backend& be, const std::string& codec, int bits, double quality, bool live, const std::function<void(AVCodecContext*)>& fill, std::string& err);
+/// VideoToolbox can keep to a quality only on Apple's own chips. On other Macs this tells it how much to write, once it knows the size of the pictures.
+void giveRate(AVCodecContext* c, double quality);
 /// What a file says about the pictures an opened encoder makes.
 void encoderParameters(AVCodecParameters* p, const AVCodecContext* c);
 /// Clockwise rotation in degrees a player should apply (0, 90, 180, 270).

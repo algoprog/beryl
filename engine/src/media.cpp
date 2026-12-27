@@ -32,10 +32,17 @@ ColorInfo colorOf(const AVFrame* f) {
   return c;
 }
 
+void giveRate([[maybe_unused]] AVCodecContext* c, [[maybe_unused]] double quality) {
+#if defined(__APPLE__) && !defined(__aarch64__)
+  if (!(c->flags & AV_CODEC_FLAG_QSCALE)) return; c->flags &= ~AV_CODEC_FLAG_QSCALE; c->global_quality = 0; const double size = (double)c->width * c->height, fps = c->framerate.num > 0 && c->framerate.den > 0 ? av_q2d(c->framerate) : 30;
+  c->bit_rate = (int64_t)(0.1 * std::pow(size / (1920 * 1080), -0.25) * size * (fps > 30 ? 15 + fps / 2 : fps) * std::exp2((quality - 0.65) / 0.19) * (c->codec_id == AV_CODEC_ID_HEVC ? 1 : 1.6)); // 6 million bits a second for HEVC with 1080p and 30 pictures a second, at 0.65
+#endif
+}
+
 AVCodecContext* openEncoder(Backend& be, const std::string& codec, int bits, double quality, bool live, const std::function<void(AVCodecContext*)>& fill, std::string& err) {
   for (int n = 0;; n++) {
     AVCodecContext* c = nullptr; const AVCodec* k = be.setupEncoder(c, codec, bits, quality, live, n); if (!k) { if (err.empty()) err = "This computer has no encoder for " + codec + "."; return nullptr; }
-    fill(c); const int r = avcodec_open2(c, k, nullptr); if (r >= 0) { err.clear(); return c; } err = "The video encoder could not start: " + avErr(r); avcodec_free_context(&c);
+    fill(c); giveRate(c, quality); const int r = avcodec_open2(c, k, nullptr); if (r >= 0) { err.clear(); return c; } err = "The video encoder could not start: " + avErr(r); avcodec_free_context(&c);
   }
 }
 
