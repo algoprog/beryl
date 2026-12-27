@@ -2,7 +2,7 @@
 // The conversion queue, settings and what happens when things go wrong.   queue.mjs SHORT LONG STREAMED
 //   SHORT: a few seconds; LONG: at least 30 s; STREAMED: a kind the browser can not open itself (AVI, WMV...). Works on copies.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { launch, sleep } from './drive.mjs';
@@ -43,5 +43,10 @@ await part('settings', async () => {
   await a.run((f) => { test.play(f); }, long); await a.until(() => test.player.found > 10 && !test.player.waiting); for (const name of ['Accurate', 'Fast', 'Accurate']) { await a.run(() => document.querySelector('#settingsButton').click()); const [g, t] = await a.run((n) => { [...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === n).click(); return [test.player.gen, test.player.time]; }, name); await a.until((g) => test.player.gen > g && test.player.view.list.length > 0 && !test.player.waiting, 15000, g); check(`${name} can be chosen while watching`, (await a.run(() => test.player.time)) < t + 3, `at ${t.toFixed(1)} s`); await a.run(() => document.querySelector('dialog[open] .primary').click()); } await a.run(() => test.leave()); await sleep(500);
   const file = path.join(a.profile, 'beryl.json'), read = () => JSON.parse(readFileSync(file, 'utf8')); check('history is kept', read().recent.length > 0 && read().settings.detector === 'accurate', `${read().recent.length} videos`);
   await a.run(() => document.querySelector('#settingsButton').click()); await a.run(() => [...document.querySelectorAll('dialog[open] .switch')].at(-1).click()); await sleep(500); await a.run(() => document.querySelector('dialog[open] .primary').click()); await a.run((f) => { test.play(f); }, short); await a.until(() => test.player.shown > 0.3); await a.run(() => test.leave()); await sleep(600); check('nothing is kept when history is off', read().recent.length === 0 && await a.run(() => document.querySelector('#recent').hidden)); check('only the owner can read the file', (statSync(file).mode & 0o77) === 0);
+});
+await part('driver', async () => { // a graphics driver can take the engine down with it: this one stops unless it leaves the graphics chip alone
+  const real = process.env.LADA_ENGINE, frail = path.join(dir, 'frail'); mkdirSync(frail); for (const f of readdirSync(real)) if (f !== 'lada-engine') symlinkSync(path.join(real, f), path.join(frail, f)); writeFileSync(path.join(frail, 'lada-engine'), `#!/bin/sh\n[ "$BERYL_GPU" = none ] || kill -ABRT $$\nexec '${real}/lada-engine' "$@"\n`, { mode: 0o755 });
+  const b = await launch({ env: { LADA_ENGINE: frail } }); await b.until(() => /ready|failed/.test(test.player.engine.phase), 30000); const e = await b.run(() => test.player.engine); check('without the graphics chip, when the engine stops with it', e.phase === 'ready' && /stopped/.test(e.without), `“${e.without || e.error}”`);
+  await b.run((f) => { test.player.want({ restore: true, upscale: true, smooth: true }); test.play(f); }, short); await b.until(() => test.player.error || (test.player.time > 1 && !test.player.waiting), 20000); check('and videos play', !await b.run(() => test.player.error)); await b.close();
 });
 const wrong = a.errors.filter((e) => !/404|416/.test(e)); check('no errors in the page', !wrong.length, wrong.join(' | ')); await a.close(); process.exit(bad ? 1 : 0);

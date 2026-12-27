@@ -34,6 +34,7 @@ Core ML and Metal are there too, but what the Mac's own engine asks of them is m
 - **Subtitles from what is said** are worked out on the processor, because whisper.cpp's and llama.cpp's programs for Metal are made for Apple's chips too. That takes several times as long.
 - **Text, languages, fonts, the lock, `beryl-script` and updates** are the same as on other Macs (`engine/src/apple/system.mm` and `lock.mm`).
 - **It needs** macOS 15 or newer, which Intel Macs from about 2018 to 2020 can have.
+- **A virtual machine,** like GitHub's Intel Macs, has only a stand-in for a graphics chip. Metal itself ends a program that asks more of it, so the engine looks first (`wholeMetal()`) and does without. Chromium draws nothing there either: the app then draws videos with a plain canvas instead of WebGL (`Plain` in `app/ui/render.js`).
 - Somebody who took the version for Intel chips on a Mac with an Apple chip gets the right one with the next update.
 
 To build it on a Mac with an Apple chip, use a copy of the project of its own, Python for Intel first in the `PATH`, and `arch -x86_64 /bin/bash engine/build.sh`. What comes out runs there through Rosetta.
@@ -45,6 +46,7 @@ To build it on a Mac with an Apple chip, use a copy of the project of its own, P
 - **Half precision.** Where the chip can calculate with 16 bits, it does. That is about twice as fast.
 - **Everything in order.** A window is recorded ahead and sent in parts of a few pictures, so that the screen stays alive. What one window hands to the next must have been calculated before it is read: each side waits for that (`Recorder::go`), because Vulkan does not do it by itself.
 - **A test at every start.** Drivers can calculate wrongly. So the first thing the engine does is a picture it can work out: waves, with a coarse square in them. The detector has to find the square where it is, and the restoration has to bring back the waves (`right()` in `backend.cpp`; super-resolution and 60 fps have theirs in `enhancer.cpp`). If that fails, it is tried again with 32 bits, and if that fails too, the app says that the driver has to be renewed.
+- **A driver can also take the engine down with it.** When the engine stops while it starts, the app starts it once more with `BERYL_GPU=none` (`careful` in `app/main/engine.js`). It then leaves the graphics chip alone, the app says why, and everything else works.
 
 ## Encoders
 
@@ -74,7 +76,7 @@ Chromium plays HEVC on Windows and Linux only with a chip that can. The page tel
 
 | Variable | Effect |
 |---|---|
-| `BERYL_GPU=n` | Use graphics chip number n, also one that is only a program |
+| `BERYL_GPU=n` | Use graphics chip number n, also one that is only a program. `none`: leave them alone |
 | `BERYL_VULKAN=file` | Use this driver instead of the system's |
 
 ## Ideas for more speed

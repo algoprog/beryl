@@ -34,5 +34,10 @@ std::string languageOf(const std::string& text);
 std::vector<std::string> fontFiles(const std::string& name);
 /// Keeps the computer awake while the result is held, and on a Mac this process at full speed.
 std::shared_ptr<void> stayAwake(const char* why);
+#ifdef __APPLE__
+/// Whether this Mac has a graphics chip with all of Metal, as every one with macOS 15 does. A virtual machine has only a stand-in for one,
+/// and there Metal itself ends a program that wants to know more about it, as MoltenVK does.
+bool wholeMetal();
+#endif
 
 }  // namespace lp

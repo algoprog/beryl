@@ -345,10 +345,10 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 |---|---|
 | `engine` | Are the engine's pictures the file's, also after jumps and when FFmpeg takes over? How fast is it? |
 | `convert` | Does a converted file have every picture at its time, the same colours, sound, subtitles and chapters? How close is the restored area to the truth? |
-| `formats` | Does every format play, with each patch on the picture it was made for, in the right colours? |
+| `formats` | Does every format play, with each patch on the picture it was made for, in the right colours? Is the same picture drawn without WebGL? |
 | `seek` | Does a jump land on the right picture? Do single steps, the end and starting over work? |
 | `watch` | How long does a jump take? Is any picture missed, does playback have to wait? |
-| `queue` | Do the conversion queue, settings, history, broken files and a crash of the engine behave? |
+| `queue` | Do the conversion queue, settings, history, broken files and a crash of the engine behave, also when a graphics driver is behind it? |
 | `playlist` | Which files belong together? Is the right one next, does nothing start by itself, does a part repeat, is the speed right, is the list there the next time? |
 | `subtitles` | Are the right subtitles chosen, shown at their time, two at once, in their own style, and remembered? |
 | `making` | Are the right subtitles made from speech, at the right times, translated and kept? |

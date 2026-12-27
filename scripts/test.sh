@@ -13,7 +13,7 @@ export LADA_ENGINE=$E ELECTRON=$(scripts/electron.sh); N() { ELECTRON_RUN_AS_NOD
 {
   if want engine; then $E/reader $clips || true; $E/feed $F/(f5994|hevc10|av1).mp4 $F/vp9.webm || true; for c in long fast60 many; do $E/lada-engine bench $C/$c.mp4 --seconds 8 2>/dev/null; done; fi
   if want convert; then $PY tests/check.py $E/lada-engine $C $W/out || true; $E/lada-engine convert $C/main.mp4 $W/main.mp4 2>/dev/null; $PY tests/check.py --quality $C/main.mp4 $W/main.mp4 $C/main_true.mp4; fi
-  if want formats; then N formats $clips; N player colour $F/(f5994|sd601|full|av1|h444|hevc10|hevc422|hdr10|hlg).mp4 $F/(vp9.webm|prores.mov|mjpeg.mov|hi10.mkv|h264.ts|wmv.wmv|mpeg4.avi); fi
+  if want formats; then N drawing; N formats $clips; N player colour $F/(f5994|sd601|full|av1|h444|hevc10|hevc422|hdr10|hlg).mp4 $F/(vp9.webm|prores.mov|mjpeg.mov|hi10.mkv|h264.ts|wmv.wmv|mpeg4.avi); fi
   if want seek; then N player seek $F/f5994.mp4 $F/phone.mp4 $F/start.mp4 $F/rot90.mp4 $F/h264.ts $F/late.ts $F/wmv.wmv $F/ac3.mkv; fi
   if want watch; then N player jump $C/long.mp4 $C/fast60.mp4 $C/many.mp4; SECS=12 N player smooth $C/main.mp4 $C/long.mp4 $C/fast60.mp4 $C/many.mp4; fi
   if want queue; then N queue $F/f5994.mp4 $C/long.mp4 $F/h264.ts; fi

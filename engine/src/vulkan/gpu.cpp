@@ -16,7 +16,7 @@ bool Gpu::load(std::string& err, bool exact) {
   std::call_once(once, [] {
     const char* own = getenv("BERYL_VULKAN"); std::string driver = own ? own : ""; // (a driver of one's own, for tests)
 #ifdef __APPLE__
-    if (driver.empty()) driver = programFolder() + "/libMoltenVK.dylib"; setenv("MVK_CONFIG_LOG_LEVEL", "1", 0); // a Mac has no Vulkan: this passes everything on to Metal, and tells of errors only
+    if (driver.empty()) { if (!wholeMetal()) return; driver = programFolder() + "/libMoltenVK.dylib"; } setenv("MVK_CONFIG_LOG_LEVEL", "1", 0); // a Mac has no Vulkan: this passes everything on to Metal, and tells of errors only
 #endif
     ok = !ncnn::create_gpu_instance(driver.empty() ? nullptr : driver.c_str()) && ncnn::get_gpu_count() > 0;
   });

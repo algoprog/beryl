@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: AGPL-3.0
+// Do both ways of drawing (with WebGL, and with a plain canvas where there is none) give the same picture? With patches in all four turns, with the divider, and for finished video.
+import { launch } from './drive.mjs';
+
+const a = await launch(); let bad = 0; const all = await a.run(async () => {
+  const { viewOn } = await import('app://lada/render.js'), out = [], W = 640, H = 360, plain = () => { const c = document.createElement('canvas'), get = c.getContext; c.getContext = (t, o) => t === 'webgl2' ? null : get.call(c, t, o); return c; };
+  const picture = (w, h, from, to) => { const x = new OffscreenCanvas(w, h).getContext('2d'), g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, from); g.addColorStop(1, to); x.fillStyle = g; x.fillRect(0, 0, w, h); x.fillStyle = '#fff'; x.fillRect(w * 0.1, h * 0.1, 40, 20); return new VideoFrame(x.canvas, { timestamp: 0 }); };
+  const yuv = new Uint8Array(98304), mask = new Uint8Array(16384); for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) yuv[y * 256 + x] = 60 + ((x + 2 * y) >> 2) % 120; yuv.fill(90, 65536, 81920); yuv.fill(170, 81920); for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) mask[y * 128 + x] = Math.min(255, 4 * Math.min(x, y, 127 - x, 127 - y));
+  const read = ({ canvas: { width, height }, canvas }) => { const c = new OffscreenCanvas(width, height).getContext('2d'); c.drawImage(canvas, 0, 0); return c.getImageData(0, 0, width, height).data; };
+  const both = () => { const l = [viewOn(document.createElement('canvas')), viewOn(plain())]; if (!l[0].gl || l[1].gl) throw new Error('these are not two ways'); return (what, fn) => { for (const v of l) { fn(v); v.draw(); } const [A, B] = l.map(read); let sum = 0, most = 0; for (let i = 0; i < A.length; i++) { const d = Math.abs(A[i] - B[i]); sum += d; if (d > most) most = d; } out.push({ what, same: A.length === B.length && sum / A.length < 0.5 && most < 24, more: `${(sum / A.length).toFixed(3)} off on average, ${most} at most` }); }; };
+  for (let turn = 0; turn < 4; turn++) { const see = both(), f = picture(turn % 2 ? H : W, turn % 2 ? W : H, '#2040c0', '#e0d040'); see(`${turn * 90}°`, (v) => { v.size(W, H, turn); v.frame(f); for (const rect of [[80, 40, 200, 160], [400, 180, 128, 128]]) v.add({ rect, yuv, mask }); }); see(`${turn * 90}°, divider`, (v) => { v.split = 0.35; }); see(`${turn * 90}°, original`, (v) => { v.original = true; }); }
+  const see = both(), f = picture(W * 2, H * 2, '#2040c0', '#e0d040'), o = picture(W, H, '#c04020', '#20c0a0'); see('finished, its original is not there yet', (v) => { v.size(W, H, 0); v.finished = true; v.fit(W * 2, H * 2); v.frame(f); v.split = 0.6; }); see('finished, divider', (v) => v.beside(o)); see('finished, original', (v) => { v.original = true; }); see('nothing', (v) => v.blank()); return out;
+});
+for (const { what, same, more } of all) { if (!same) bad++; console.log(same ? 'ok  ' : 'BAD ', what, more); }
+if (a.errors.length) { bad++; console.log('BAD ', a.errors.join(' | ')); } await a.close(); process.exit(bad ? 1 : 0);

@@ -2,6 +2,7 @@
 // What system.h leaves to a Mac's own frameworks.
 #import <CoreText/CoreText.h>
 #import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
 #import <NaturalLanguage/NaturalLanguage.h>
 #include <algorithm>
 #include <cmath>
@@ -9,6 +10,7 @@
 
 namespace lp {
 
+bool wholeMetal() { @autoreleasepool { for (id<MTLDevice> d in MTLCopyAllDevices()) if ([d supportsFamily:MTLGPUFamilyMac2]) return true; return false; } }
 std::string readText(const std::vector<uint8_t>& b) {
   @autoreleasepool { NSString* s = nil; BOOL lossy = NO; NSData* d = [NSData dataWithBytesNoCopy:(void*)b.data() length:b.size() freeWhenDone:NO]; const NSStringEncoding e = [NSString stringEncodingForData:d encodingOptions:@{NSStringEncodingDetectionAllowLossyKey: @NO} convertedString:&s usedLossyConversion:&lossy]; return e && s ? std::string(s.UTF8String ?: "") : ""; }
 }
