@@ -12,6 +12,7 @@ Picture and sound, for each video. [Which file is the right one](https://github.
 - **Old recordings** from television and camcorders no longer have stripes where something moves, and move as smoothly as they were filmed.
 - **Videos in Chrome** can be made brighter, turned or zoomed as well: "Picture settings" in the window under Beryl's button. That also works while Beryl is not open.
 - **Repeat: Playlist** now lets the next video start by itself. Without it nothing does, as before.
+- Mended: super-resolution that is switched on while a video is paused shows at once.
 - Mended: with 60 fps on, comparing while paused showed the better picture on both sides of the line.
 
 If Chrome has the extension already, it renews itself.

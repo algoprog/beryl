@@ -174,7 +174,7 @@ export class Player extends EventTarget {
   get hold() { return HOLD * Math.max(1, this.rate); }
   #show(again = false) {
     if (!this.file?.info || this.video.readyState < 2) return; let f; try { f = new VideoFrame(this.video); } catch { return; }
-    const t = f.timestamp / 1e6; if (t === this.shown && !again) { f.close(); return; } this.shown = t; const first = !this.view.filled; if (this.pixels) { this.view.fit(...this.pixels); this.pixels = null; } this.view.frame(f); f.close(); const k = Math.round((t + this.offset) * 1000);
+    const t = f.timestamp / 1e6; if (t === this.shown && !again && !this.pixels /* the same moment, but made in another way */) { f.close(); return; } this.shown = t; const first = !this.view.filled; if (this.pixels) { this.view.fit(...this.pixels); this.pixels = null; } this.view.frame(f); f.close(); const k = Math.round((t + this.offset) * 1000);
     if (this.beside.on) { const o = this.beside.at(t); if (o) this.view.beside(o); } else for (const p of this.frames.get(k) || this.frames.get(k - 1) || this.frames.get(k + 1) || []) this.view.add(p); this.view.draw(); if (first) { this.loading = false; this.#changed(); }
   }
   /** Decides between playing and waiting for the engine. */
