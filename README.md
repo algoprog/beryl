@@ -2,6 +2,8 @@
 
 A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links, one or a whole list. It finds the next episode, and knows chapters. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it.
 
+![Beryl with a drawn film: the pixelated original on the left, restored on the right](docs/beryl.jpg)
+
 This is an unofficial app, not made or endorsed by the authors of Lada. Until version 1.1 it was called Lada Player.
 
 ## Get it
