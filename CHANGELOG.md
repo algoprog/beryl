@@ -4,7 +4,7 @@ Each version of Beryl, newest first. A release takes its notes from the first pa
 
 ## 1.8.0 · 26 December 2026
 
-Picture and sound, for each video.
+Picture and sound, for each video. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
 
 - **Picture:** brightness, contrast, colour, warmth, zoom, turning, mirroring, and another shape. Zoom with two fingers, and drag the picture to move it.
 - **Sound:** up to 400% loud without crackling, clearer voices, eight ready-made equalisers, another sound track, and sound that comes earlier or later.

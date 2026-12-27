@@ -82,7 +82,7 @@ The button with the sliders at the bottom right opens the panel for these. What 
 
 **Picture**
 
-- **Brightness, contrast, colour, warmth.** A double-click on a slider puts it back. While you compare (`C`), the original is on the left.
+- **Brightness, contrast, colour, warmth.** A double-click on a slider puts it back. While you compare (`C`), the original is on the left of the line.
 - **Zoom** up to 400%: with the slider, with two fingers, or with `⌘+` and `⌘−`. Drag the picture to move it. "Fill the window" leaves no black bars and cuts off what does not fit.
 - **Turn Left, Turn Right, Mirror,** and **Shape** for a picture that is too wide or too narrow.
 - **Old recordings** from television and camcorders have fine stripes where something moves. Beryl sees that by itself, takes them out, and shows twice as many pictures a second, as a television does. If it is wrong about a video, choose "Remove" or "Leave".
