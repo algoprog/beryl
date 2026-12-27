@@ -2,7 +2,7 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
-## 1.8.0 · 26 December 2026
+## 1.8.0 · 27 December 2026
 
 Picture and sound, for each video. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
 
