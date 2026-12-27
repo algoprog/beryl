@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "exporter.h"
+#include "gif.h"
 #include "system.h"
 #include <algorithm>
 
@@ -99,35 +100,42 @@ class Muxer {
 };
 }  // namespace
 
+constexpr double kLook = 0.7; // how much of the work for a GIF is getting its pictures
+
 bool Exporter::run(const ExportOptions& o, const std::function<void(const ExportProgress&)>& progress, std::string& err) {
-  auto awake = stayAwake("Converting a video"); std::string ext = o.output.substr(o.output.find_last_of('.') + 1); std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+  auto awake = stayAwake("Converting a video"); const std::string ext = extension(o.output); const bool gif = ext == "gif";
   Reader rd; if (!rd.open(o.input, be_, err, false, 0, {}, o.fields)) return false; AVFormatContext* in = rd.format(); const double base = in->start_time != AV_NOPTS_VALUE ? in->start_time / (double)AV_TIME_BASE : 0, whole = in->duration > 0 ? in->duration / (double)AV_TIME_BASE : 0;
   const double from = o.start > 0 ? base + o.start : -1, to = o.end > 0 ? base + o.end : 0, total = std::max(0.1, (o.end > 0 ? o.end : whole) - std::max(0.0, o.start)), early = std::max(0., o.sound.delay) /* sound that comes later begins further back in the file */; if (from >= 0) rd.seek(from - early);
   const std::string part = o.output + ".part." + ext; bool ok = false; ExportProgress pr; const double t0 = now(); double lastSay = 0;
   {
-    const int turned = rotationOf(rd.video()); Looker look(be_, o.look, rd.decoder()->width, rd.decoder()->height, turned); Muxer mux(be_, rd, o, look, ext, part, from, to, base); std::mutex outM; // guards mux
+    const int turned = rotationOf(rd.video()); Look as = o.look; as.upright = gif && turned; Looker look(be_, as, rd.decoder()->width, rd.decoder()->height, turned); std::unique_ptr<Gif> moving; double due = -1e18, last = 0; // for a GIF
+    Muxer mux(be_, rd, o, look, ext, part, from, to, base); std::mutex outM; // guards mux
     // The pipeline runs ahead of this loop with a decoder of its own; patches meet their frames here.
     PipelineOptions po; po.live = false; po.start = from; po.end = to; po.ahead = 1e12; po.detectors = o.detectors; po.stride = o.stride; po.fields = o.fields; PipelineEvents ev;
     ev.patch = [&](const PatchPtr& p) { std::lock_guard<std::mutex> l(m_); patches_[p->index].push_back(p); };
     ev.ready = [&](int64_t i, double, bool done, bool) { { std::lock_guard<std::mutex> l(m_); ready_ = done ? INT64_MAX : std::max(ready_, i); } cv_.notify_all(); };
     ev.error = [&](const std::string& e) { { std::lock_guard<std::mutex> l(m_); error_ = e; } cv_.notify_all(); };
     Pipeline pipe(be_, pool_, po, ev); if (o.restore) { if (!pipe.start(o.input, err)) return false; } else ready_ = INT64_MAX;
-    rd.onPacket = [&](AVPacket* p) { std::lock_guard<std::mutex> l(outM); mux.other(p); };
+    if (!gif) rd.onPacket = [&](AVPacket* p) { std::lock_guard<std::mutex> l(outM); mux.other(p); };
     // Encoding has a thread of its own, so the next frames can be decoded and composited meanwhile.
     struct Made { FramePtr f; int64_t pts; }; Queue<Made> queue(6); std::atomic<bool> bad{false}; bool first = true; int64_t seen = 0;
     std::thread encoder([&] { Made k; while (queue.pop(k)) { std::lock_guard<std::mutex> l(outM); if (!mux.encode(*k.f, k.pts)) { bad = true; queue.abort(); cv_.notify_all(); break; } } });
     const Target target = targetFor(o.extras, look.width, look.height, rd.fps(), look.turned() ? 0 : turned); std::unique_ptr<Enhancer> more; if (target.any()) { more = std::make_unique<Enhancer>(be_, target, rd.fps(), [&](const FramePtr& f, int64_t pts) { return queue.push({f, pts}); }); if (!more->start(err)) bad = true; }
     while (!cancel_ && !bad) {
       FramePtr f = rd.next(); if (f && from >= 0 && f->time < from - 0.25 / rd.fps()) continue; if (f) f->index = seen++; if (!f || (to > 0 && f->time >= to)) { if (f) rd.rest(to + 0.5 - std::min(0., o.sound.delay)); ok = !first; if (first) err = "No pictures could be read from this file."; break; }
-      if (first) { std::lock_guard<std::mutex> l(outM); if (!mux.open(*f, target)) { bad = true; break; } first = false; }
+      if (first) { std::lock_guard<std::mutex> l(outM); if (!gif && !mux.open(*f, target)) { bad = true; break; } first = false; }
       std::vector<PatchPtr> ps;
       { std::unique_lock<std::mutex> l(m_); cv_.wait(l, [&] { return cancel_ || bad || !error_.empty() || (!paused_ && ready_ > f->index); }); if (!error_.empty()) { err = error_; bad = true; } if (cancel_ || bad) break;
         auto it = patches_.find(f->index); if (it != patches_.end()) ps = std::move(it->second); patches_.erase(patches_.begin(), patches_.upper_bound(f->index)); }
-      FramePtr c = be_.composite(f, ps, mux.bits()); if (c) c = look.make(c); if (!c) { err = "Compositing failed."; bad = true; break; } if (more ? !more->push(c) : !queue.push({c, f->pts})) break;
-      pr.frames++; pr.time = f->time - (from >= 0 ? from : base); if (now() - lastSay > 0.1) { lastSay = now(); pr.done = clampv(pr.time / total, 0.0, 0.999); pr.fps = pr.frames / (now() - t0); pr.scenes = (int)pipe.stats.scenes; progress(pr); }
+      if (last = f->time; !gif || last >= due) { // the pictures of a GIF are further apart
+        FramePtr c = be_.composite(f, ps, gif ? f->color.bits : mux.bits()); if (c) c = look.make(c); if (!c) { err = "Compositing failed."; bad = true; break; }
+        if (gif) { due = last + 1 / Gif::kMost; const auto* v = rd.decoder(); if (!moving) { const AVRational a = av_guess_sample_aspect_ratio(in, rd.video(), nullptr); moving = std::make_unique<Gif>(look.width, look.height, look.pixel(a.num > 0 && a.den > 0 ? av_q2d(a) : 1), o.size); } if (!moving->add(be_.pixels(*c, false), c->color, v->color_trc, v->color_primaries, last)) { err = "A picture could not be made smaller."; bad = true; break; } }
+        else if (more ? !more->push(c) : !queue.push({c, f->pts})) break;
+      }
+      pr.frames++; pr.time = f->time - (from >= 0 ? from : base); if (now() - lastSay > 0.1) { lastSay = now(); pr.done = clampv(pr.time / total * (gif ? kLook : 1), 0.0, 0.999); pr.fps = pr.frames / (now() - t0); pr.scenes = (int)pipe.stats.scenes; progress(pr); }
     }
     if (more) { if (ok && !cancel_ && !bad && !more->finish()) { ok = false; if (err.empty()) err = "The pictures could not be made larger or smoother."; } if (!ok || cancel_ || bad) queue.abort(); more.reset(); }
-    ok = ok && !cancel_ && !bad; if (ok) queue.close(); else queue.abort(); encoder.join(); pipe.cancel(); pipe.join(); ok = ok && !bad && mux.finish(); if (err.empty()) err = mux.err; pr.scenes = (int)pipe.stats.scenes;
+    ok = ok && !cancel_ && !bad; if (ok) queue.close(); else queue.abort(); encoder.join(); pipe.cancel(); pipe.join(); if (gif) ok = ok && !bad && moving && moving->write(part, to > 0 ? to : last + 1 / rd.fps(), [&](double d) { if (now() - lastSay > 0.1) { lastSay = now(); pr.done = kLook + (1 - kLook) * d; progress(pr); } }, cancel_, err); else ok = ok && !bad && mux.finish(); if (err.empty()) err = mux.err; pr.scenes = (int)pipe.stats.scenes;
   }
   if (ok && !replaceFile(part, o.output)) { ok = false; err = "The finished file can't get its name. Is the old one open somewhere?"; } if (!ok) removeFile(part);
   if (ok) { pr.done = 1; pr.fps = pr.frames / (now() - t0); progress(pr); } { std::lock_guard<std::mutex> l(m_); patches_.clear(); } return ok;

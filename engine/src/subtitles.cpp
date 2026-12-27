@@ -24,9 +24,6 @@ class Memory {
   std::string text_; size_t at_ = 0; AVIOContext* io_;
 };
 
-std::string lower(std::string s) { std::transform(s.begin(), s.end(), s.begin(), ::tolower); return s; }
-std::string extension(const std::string& p) { const size_t d = p.find_last_of('.'), s = p.find_last_of('/'); return d == std::string::npos || (s != std::string::npos && d < s) ? "" : lower(p.substr(d + 1)); }
-
 struct Input {
   AVFormatContext* f = nullptr; std::unique_ptr<Memory> text;
   ~Input() { avformat_close_input(&f); }

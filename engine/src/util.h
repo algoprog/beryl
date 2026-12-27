@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cctype>
 #include <condition_variable>
 #include <cstdarg>
 #include <cstdint>
@@ -38,6 +39,11 @@ inline void logf(const char* fmt, ...) {
 }
 
 template <class T> inline T clampv(T v, T lo, T hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/// What a file's name ends with, in small letters: "mp4".
+inline std::string extension(const std::string& path) {
+  const size_t d = path.find_last_of('.'), s = path.find_last_of("/\\"); if (d == std::string::npos || (s != std::string::npos && d < s)) return ""; std::string e = path.substr(d + 1); for (char& c : e) c = (char)tolower((unsigned char)c); return e;
+}
 
 /// Bounded blocking queue. close(): producers stop, consumers drain. abort(): everyone stops, contents dropped.
 template <class T> class Queue {

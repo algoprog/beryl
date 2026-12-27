@@ -37,6 +37,8 @@ void giveRate(AVCodecContext* c, double quality);
 void encoderParameters(AVCodecParameters* p, const AVCodecContext* c);
 /// Clockwise rotation in degrees a player should apply (0, 90, 180, 270).
 int rotationOf(const AVStream* s);
+/// The number of the video among a file's tracks, and not of a cover; below 0 when there is none.
+int videoStream(AVFormatContext* f);
 /// Goes to the last key picture at or before `t` (container seconds), also in files without an index, where a plain seek lands anywhere.
 void seekToKey(AVFormatContext* f, int stream, double t);
 /// Everything the app needs to know about a file. An empty `err` means success. `keep`: it will be watched next, so leave it open for that.
@@ -92,7 +94,8 @@ class Thumbnailer {
  public:
   ~Thumbnailer();
   bool open(const std::string& path, std::string& err);
-  bool jpeg(double t, int width, std::vector<uint8_t>& out);
+  /// The key picture at or before `t` (container seconds); when that is more than `near` before it, the one after `t` - `near`. `at`: when it really is.
+  bool jpeg(double t, int width, std::vector<uint8_t>& out, double& at, double near = 1e9);
  private:
   AVFormatContext* fmt_ = nullptr; AVCodecContext* dec_ = nullptr; SwsContext* sws_ = nullptr; int vs_ = -1;
 };

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
-// Converting: restored video + the original's sound, subtitles, chapters and tags into a new file.
+// Converting: restored video + the original's sound, subtitles, chapters and tags into a new file; or a part of it into a moving picture.
 #pragma once
 #include "enhance.h"
 #include "look.h"
@@ -9,9 +9,10 @@
 namespace lp {
 
 struct ExportOptions {
-  std::string input, output;            // the container follows the output's extension: mp4, mov or mkv
+  std::string input, output;            // the container follows the output's extension: mp4, mov or mkv; gif: only its pictures (gif.h)
   std::string codec = "hevc";           // hevc, h264 or prores
   double quality = 0.65;                // 0..1, constant quality
+  int size = 480;                       // of a GIF: how long its longer side may be
   double start = 0, end = 0;            // seconds from the beginning; end 0: everything
   int detectors = 2, stride = 1; bool restore = true; Extras extras; Fields fields = Fields::Marked;
   Look look; SoundLook sound;           // the picture and sound settings of this video, when its copy is to get them

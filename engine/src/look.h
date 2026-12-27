@@ -12,8 +12,9 @@ struct Look {
   int turn = 0; bool mirror = false;               // degrees clockwise on top of what the file says, and after that left and right changed over
   double left = 0, top = 0, width = 1, height = 1; // the part that is seen, of the picture as it is seen
   double shape = 0;                                // width by height of the whole picture as it is seen; 0: as in the file
+  bool upright = false;                            // turned as the file says, too: for files that can not say it
   bool colours() const { return gain != 1 || power != 1 || lift != 0 || mix != Look().mix; }
-  bool moves() const { return turn || mirror || left > 0 || top > 0 || width < 1 || height < 1; }
+  bool moves() const { return turn || mirror || upright || left > 0 || top > 0 || width < 1 || height < 1; }
   bool any() const { return colours() || moves() || shape > 0; }
   static Look of(const Json& j);
 };

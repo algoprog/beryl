@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
+#include "cut.h"
 #include "server.h"
 #include "system.h"
 #include <algorithm>
@@ -16,6 +17,8 @@ static int usage() {
         "  lada-engine convert IN OUT [--codec hevc|h264|prores] [--quality 0.65] [--start S] [--end S] [--upscale 1] [--smooth 1] [--restore 0]\n"
         "      [--fields auto|on|off]                       old recordings with stripes: made whole where the file says so, always or never\n"
         "      [--look JSON] [--sound JSON]                 picture and sound settings, as the app sends them (src/look.h, src/sound.h)\n"
+        "      a GIF as OUT: only the pictures                [--size 480]\n"
+        "  lada-engine cut IN OUT [--start S] [--end S]       a part as a file of its own, without converting\n"
         "  lada-engine probe IN\n  lada-engine bench IN [--time S] [--seconds S]      how fast watching would run\n  lada-engine bench IN --jumps 20                    how soon there is a picture after a jump\n  lada-engine bench IN --finish restore,upscale,smooth [--screen 3024x1964] [--out FILE.mp4]   how fast finished video is made\n  lada-engine serve [--locked 1]                     used by the app; locked: for video from web pages\n\n"
         "  common: --detector fast|accurate  --lanes N  --resources DIR\n", stderr);
   return 2;
@@ -27,6 +30,7 @@ int main(int argc, char** argv) {
   for (int i = 1; i < argc; i++) { std::string a = argv[i]; if (a.rfind("--", 0) == 0 && i + 1 < argc) opt[a.substr(2)] = argv[++i]; else pos.push_back(a); } if (pos.empty()) return usage();
   auto get = [&](const char* k, const char* d) { auto it = opt.find(k); return it == opt.end() ? std::string(d) : it->second; }; const std::string cmd = pos[0]; av_log_set_level(getenv("LADA_VERBOSE") ? AV_LOG_INFO : AV_LOG_FATAL);
   if (cmd == "probe" && pos.size() > 1) { std::string err; Json j = probe(pos[1], err); if (!err.empty()) { fprintf(stderr, "%s\n", err.c_str()); return 1; } puts(j.dump().c_str()); return 0; }
+  if (cmd == "cut" && pos.size() > 2) { std::string err; double early = 0; const std::atomic<bool> stop{false}; const double t = now(); if (!cut({pos[1], pos[2], atof(get("start", "0").c_str()), atof(get("end", "0").c_str())}, [](double) {}, stop, early, err)) { fprintf(stderr, "failed: %s\n", err.c_str()); return 1; } printf("%s: in %.2f s, begins %.3f s earlier\n", pos[2].c_str(), now() - t, early); return 0; }
 
   BackendOptions bo; bo.detector = get("detector", "fast"); bo.lanes = clampv(atoi(get("lanes", kLanes).c_str()), 1, 8); bo.resources = get("resources", "");
   if (bo.resources.empty()) for (std::string p : {programFolder() + "/resources", programFolder() + "/../resources"}) if (isFolder(p + "/models")) { bo.resources = p; break; }
@@ -43,7 +47,7 @@ int main(int argc, char** argv) {
 
   RestorePool pool(*be, bo.lanes);
   if (cmd == "convert" && pos.size() > 2) {
-    ExportOptions o; o.input = pos[1]; o.output = pos[2]; o.codec = get("codec", "hevc"); o.quality = atof(get("quality", "0.65").c_str()); o.start = atof(get("start", "0").c_str()); o.end = atof(get("end", "0").c_str()); o.restore = atoi(get("restore", "1").c_str()); o.fields = fieldsOf(get("fields", "auto")); { Json l, s; if (!Json::parse(get("look", "{}"), l) || !Json::parse(get("sound", "{}"), s)) return usage(); o.look = Look::of(l); o.sound = SoundLook::of(s); } o.extras.upscale = atoi(get("upscale", "0").c_str()); o.extras.smooth = atoi(get("smooth", "0").c_str()); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; Exporter ex(*be, pool); const double t = now(); ExportProgress last;
+    ExportOptions o; o.input = pos[1]; o.output = pos[2]; o.codec = get("codec", "hevc"); o.quality = atof(get("quality", "0.65").c_str()); o.size = clampv(atoi(get("size", "480").c_str()), 16, 1280); o.start = atof(get("start", "0").c_str()); o.end = atof(get("end", "0").c_str()); o.restore = atoi(get("restore", "1").c_str()); o.fields = fieldsOf(get("fields", "auto")); { Json l, s; if (!Json::parse(get("look", "{}"), l) || !Json::parse(get("sound", "{}"), s)) return usage(); o.look = Look::of(l); o.sound = SoundLook::of(s); } o.extras.upscale = atoi(get("upscale", "0").c_str()); o.extras.smooth = atoi(get("smooth", "0").c_str()); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; Exporter ex(*be, pool); const double t = now(); ExportProgress last;
     const bool ok = ex.run(o, [&](const ExportProgress& p) { last = p; fprintf(stderr, "\r%5.1f%%  %.0f fps  %d scenes ", p.done * 100, p.fps, p.scenes); }, err); fputc('\n', stderr); if (!ok) { fprintf(stderr, "failed: %s\n", err.c_str()); return 1; }
     printf("%s: %lld frames in %.2f s (%.1f fps)\n", o.output.c_str(), (long long)last.frames, now() - t, (double)last.frames / (now() - t)); return 0;
   }

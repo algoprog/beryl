@@ -103,7 +103,7 @@ void keepSpare(const std::string& path) {
 }
 void closeKept() { std::vector<Kept> old; { std::lock_guard<std::mutex> l(keptM); old.swap(kept); } for (auto& k : old) avformat_close_input(&k.f); }
 
-static int videoStream(AVFormatContext* f) {
+int videoStream(AVFormatContext* f) {
   int best = av_find_best_stream(f, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
   if (best >= 0 && !(f->streams[best]->disposition & AV_DISPOSITION_ATTACHED_PIC)) return best;
   for (unsigned i = 0; i < f->nb_streams; i++) if (f->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && !(f->streams[i]->disposition & AV_DISPOSITION_ATTACHED_PIC)) return (int)i;
@@ -283,8 +283,8 @@ bool Thumbnailer::open(const std::string& path, std::string& err) {
   int r = avcodec_open2(dec_, c, nullptr); if (r < 0) { err = avErr(r); return false; } return true;
 }
 
-bool Thumbnailer::jpeg(double t, int width, std::vector<uint8_t>& out) {
-  AVStream* s = fmt_->streams[vs_]; av_seek_frame(fmt_, vs_, (int64_t)(t / av_q2d(s->time_base)), AVSEEK_FLAG_BACKWARD); avcodec_flush_buffers(dec_);
+bool Thumbnailer::jpeg(double t, int width, std::vector<uint8_t>& out, double& at, double near) {
+  AVStream* s = fmt_->streams[vs_]; const double tb = av_q2d(s->time_base); auto go = [&] { av_seek_frame(fmt_, vs_, (int64_t)(t / tb), AVSEEK_FLAG_BACKWARD); avcodec_flush_buffers(dec_); }; auto when = [&](const AVFrame* f) { return f->best_effort_timestamp != AV_NOPTS_VALUE ? (double)f->best_effort_timestamp * tb : t; }; go();
   AVPacket* p = av_packet_alloc(); AVFrame* f = av_frame_alloc(); bool got = false; int tries = 0;
   while (!got && tries < 400) {
     int r = av_read_frame(fmt_, p); if (r < 0) { avcodec_send_packet(dec_, nullptr); got = avcodec_receive_frame(dec_, f) == 0; break; }
@@ -294,9 +294,14 @@ bool Thumbnailer::jpeg(double t, int width, std::vector<uint8_t>& out) {
     }
     av_packet_unref(p);
   }
+  if (got && t - when(f) > near) { // all pictures from there on, up to the one that is wanted
+    go(); dec_->skip_frame = AVDISCARD_DEFAULT; dec_->skip_loop_filter = AVDISCARD_DEFAULT; AVFrame* g = av_frame_alloc(); bool there = false, last = false;
+    for (int n = 0; !there && !last && n < 20000; n++) { last = av_read_frame(fmt_, p) < 0; if (last || p->stream_index == vs_) avcodec_send_packet(dec_, last ? nullptr : p); av_packet_unref(p); while (!there && avcodec_receive_frame(dec_, g) == 0) { there = when(g) > t - near; av_frame_unref(f); av_frame_move_ref(f, g); } }
+    av_frame_free(&g); dec_->skip_frame = AVDISCARD_NONKEY; dec_->skip_loop_filter = AVDISCARD_ALL; avcodec_flush_buffers(dec_);
+  }
   av_packet_free(&p); bool ok = false;
   if (got) {
-    AVRational sar = av_guess_sample_aspect_ratio(fmt_, s, f); double ar = (double)f->width / f->height * (sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1);
+    at = when(f); AVRational sar = av_guess_sample_aspect_ratio(fmt_, s, f); double ar = (double)f->width / f->height * (sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1);
     int rot = rotationOf(s); int w = rot % 180 ? (int)std::lround(width * std::min(1.0, ar)) : width; w = std::max(16, w & ~1); int h = std::max(16, (int)std::lround(w / ar) & ~1);
     sws_ = sws_getCachedContext(sws_, f->width, f->height, (AVPixelFormat)f->format, w, h, AV_PIX_FMT_YUVJ420P, SWS_AREA, nullptr, nullptr, nullptr);
     AVFrame* o = av_frame_alloc(); o->format = AV_PIX_FMT_YUVJ420P; o->width = w; o->height = h; av_frame_get_buffer(o, 0);
