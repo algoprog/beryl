@@ -6,7 +6,7 @@
 // All times here are the video's own (0 = start); the engine uses the container's, which may start elsewhere (`offset`).
 import { Beside } from './beside.js';
 import { clamp, errorText, lada, screenSize } from './lib.js';
-import { Renderer } from './render.js';
+import { viewOn } from './render.js';
 import { hevc, StreamSource } from './stream.js';
 
 const AHEAD = 15, REACH = 300, PATCH = 114736, HOLD = 0.07; // seconds always restored in advance; how far on it looks for the next mosaics; bytes of a patch; pause when less than this is left
@@ -19,7 +19,7 @@ let gens = Math.floor(performance.timeOrigin / 1000) % 1e8 * 10;
 export class Player extends EventTarget {
   /** `beside`: a second <video> for the original next to finished video. */
   constructor(video, beside, canvas) {
-    super(); this.video = video; this.repeat = false; this.view = new Renderer(canvas); this.view.onrestored = () => this.#show(true); this.beside = new Beside(beside, () => this.#compared()); this.wants = { restore: true, upscale: false, smooth: false }; this.file = null; this.engine = { phase: 'loading' }; this.memory = 0; this.#reset();
+    super(); this.video = video; this.repeat = false; this.view = viewOn(canvas); this.view.onrestored = () => this.#show(true); this.beside = new Beside(beside, () => this.#compared()); this.wants = { restore: true, upscale: false, smooth: false }; this.file = null; this.engine = { phase: 'loading' }; this.memory = 0; this.#reset();
     const on = (names, fn) => { for (const n of names.split(' ')) video.addEventListener(n, fn); };
     on('timeupdate seeking waiting ratechange', () => this.#settle()); on('volumechange durationchange play pause', () => this.#changed()); on('loadeddata seeked', () => { this.#show(); this.#arrived(); this.#settle(); });
     on('loadedmetadata', () => { if (this.file && !video.videoWidth) this.#mediaError(); }); on('error', () => this.#mediaError()); on('ended', () => { if (this.within && Number.isFinite(this.part?.to)) this.seek(this.part.from); else if (this.repeat) this.seek(0); else { this.wantPlay = false; this.#settle(); } });

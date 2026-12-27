@@ -2,6 +2,7 @@
 // Draws a video frame with its restored patches in one pass. The frame carries its own time, so picture and patches always
 // belong together, whatever the browser's compositor is doing. Finished video has its patches already; there it is the original
 // that is drawn on top, for comparing.
+export const viewOn = (canvas) => { const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }); return gl ? new Renderer(canvas, gl) : new Plain(canvas); };
 
 const VERTEX = `#version 300 es
 uniform vec4 area; uniform int turn; out vec2 uv;
@@ -28,10 +29,25 @@ void main() {
 }`;
 const SIDE = 256, MASK = 128;
 
-export class Renderer {
-  constructor(canvas) {
-    this.canvas = canvas; this.split = 0; this.original = false; this.finished = false; this.full = false; this.turn = 0; this.list = []; this.pool = []; this.color = null; this.ready = false;
-    this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+/** What both ways of drawing have in common. */
+class View {
+  constructor(canvas) { Object.assign(this, { canvas, split: 0, original: false, finished: false, full: false, turn: 0, list: [], color: null, filled: false, compared: false }); }
+
+  /** Size of the stored picture and its clockwise quarter turns when shown. */
+  size(width, height, turn) { this.width = width; this.height = height; this.turn = turn; const side = turn % 2; this.canvas.width = side ? height : width; this.canvas.height = side ? width : height; this.blank(); }
+
+  /** Another number of pixels for the same picture, from the next draw on. */
+  fit(width, height) { if (this.canvas.width !== width) this.canvas.width = width; if (this.canvas.height !== height) this.canvas.height = height; }
+
+  /** How the colours of a picture are written, for its patches. The browser turns full range into limited before it hands a picture over; the engine leaves it as it is. */
+  colours({ colorSpace: c }) { this.color = c.matrix || this.full ? { primaries: c.primaries, transfer: c.transfer, matrix: c.matrix, fullRange: c.fullRange || this.full } : undefined; }
+  /** A patch as a picture: it goes the same way as the video, so the colours match exactly. */
+  restored(p) { return new VideoFrame(p.yuv, { format: 'I420', codedWidth: SIDE, codedHeight: SIDE, timestamp: 0, colorSpace: this.color }); }
+}
+
+class Renderer extends View {
+  constructor(canvas, gl) {
+    super(canvas); this.gl = gl; this.pool = []; this.ready = false;
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.ready = false; }); canvas.addEventListener('webglcontextrestored', () => { this.#setup(); this.onrestored?.(); }); this.#setup();
   }
   #setup() {
@@ -43,25 +59,14 @@ export class Renderer {
   }
   #texture() { const gl = this.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; }
 
-  /** Size of the stored picture and its clockwise quarter turns when shown. */
-  size(width, height, turn) { this.width = width; this.height = height; this.turn = turn; const side = turn % 2; this.canvas.width = side ? height : width; this.canvas.height = side ? width : height; this.blank(); }
-
-  /** Another number of pixels for the same picture, from the next draw on. */
-  fit(width, height) { if (this.canvas.width !== width) this.canvas.width = width; if (this.canvas.height !== height) this.canvas.height = height; }
-
   /** Takes the next picture (a VideoFrame). The patches of the previous one are dropped. */
-  frame(f) {
-    if (!this.ready) return; this.#take(this.video, f);
-    // The browser turns full range into limited before it hands a picture over; the engine leaves it as it is.
-    const c = f.colorSpace; this.color = c.matrix || this.full ? { primaries: c.primaries, transfer: c.transfer, matrix: c.matrix, fullRange: c.fullRange || this.full } : undefined; this.filled = true; for (const t of this.list) this.pool.push(t); this.list = [];
-  }
+  frame(f) { if (!this.ready) return; this.#take(this.video, f); this.colours(f); this.filled = true; this.clear(); }
   #take(texture, f) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, f); }
   /** The original of the current picture, for finished video. */
   beside(f) { if (this.ready) { this.#take(this.other, f); this.compared = true; } }
   /** Adds one restored patch to the current picture: { rect: [x, y, w, h], yuv, mask }. */
   add(p) {
-    if (!this.ready) return; const gl = this.gl, t = this.pool.pop() || { rgb: this.#texture(), mask: this.#texture() };
-    const f = new VideoFrame(p.yuv, { format: 'I420', codedWidth: SIDE, codedHeight: SIDE, timestamp: 0, colorSpace: this.color }); // goes the same way as the video, so the colours match exactly
+    if (!this.ready) return; const gl = this.gl, t = this.pool.pop() || { rgb: this.#texture(), mask: this.#texture() }, f = this.restored(p);
     gl.bindTexture(gl.TEXTURE_2D, t.rgb); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, f); f.close();
     gl.bindTexture(gl.TEXTURE_2D, t.mask); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, MASK, MASK, 0, gl.RED, gl.UNSIGNED_BYTE, p.mask); t.rect = p.rect; this.list.push(t);
   }
@@ -78,4 +83,23 @@ export class Renderer {
   clear() { for (const t of this.list) this.pool.push(t); this.list = []; }
   /** Nothing to show: black. */
   blank() { this.clear(); this.filled = false; if (this.ready) { this.gl.clearColor(0, 0, 0, 1); this.gl.clear(this.gl.COLOR_BUFFER_BIT); } }
+}
+
+const sheet = (side) => new OffscreenCanvas(side, side).getContext('2d'), copy = (to, f) => { const c = to.canvas, w = f.displayWidth, h = f.displayHeight; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } to.drawImage(f, 0, 0, w, h); };
+/** The same without WebGL. A Mac on which the browser part can use no graphics chip has none, a virtual machine for example. Restored areas are enlarged less carefully. */
+class Plain extends View {
+  constructor(canvas) { super(canvas); this.on = canvas.getContext('2d', { alpha: false }); this.video = sheet(1); this.other = sheet(1); }
+  frame(f) { copy(this.video, f); this.colours(f); this.filled = true; this.clear(); }
+  beside(f) { copy(this.other, f); this.compared = true; }
+  add(p) {
+    const f = this.restored(p), own = sheet(SIDE), mask = sheet(MASK), m = new ImageData(MASK, MASK); copy(own, f); f.close(); p.mask.forEach((a, i) => { m.data[i * 4 + 3] = a; }); mask.putImageData(m, 0, 0);
+    own.globalCompositeOperation = 'destination-in'; own.drawImage(mask.canvas, 0, 0, SIDE, SIDE); this.list.push({ rect: p.rect, own });
+  }
+  draw() {
+    if (!this.filled) return; const { on, finished, width: sw, height: sh } = this, { width: w, height: h } = this.canvas, x = Math.round((this.original ? 1 : this.split) * w); on.drawImage(this.video.canvas, 0, 0, w, h); if (finished ? !this.compared : !this.list.length) return;
+    on.save(); on.beginPath(); on.rect(finished ? 0 : x, 0, finished ? x : w - x, h); on.clip(); if (finished) on.drawImage(this.other.canvas, 0, 0, w, h);
+    else { on.transform(...[[w / sw, 0, 0, h / sh, 0, 0], [0, h / sw, -w / sh, 0, w, 0], [-w / sw, 0, 0, -h / sh, w, h], [0, -h / sw, w / sh, 0, 0, h]][this.turn]); for (const t of this.list) on.drawImage(t.own.canvas, ...t.rect); } on.restore();
+  }
+  clear() { this.list = []; }
+  blank() { this.clear(); this.filled = false; this.on.fillRect(0, 0, this.canvas.width, this.canvas.height); }
 }
