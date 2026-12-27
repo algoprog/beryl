@@ -6,7 +6,7 @@
 namespace lp {
 
 namespace {
-struct Track { AVStream* out = nullptr; std::unique_ptr<AudioTranscoder> audio; int64_t last = AV_NOPTS_VALUE; /* when the packet before is decoded */ bool begun = false, over = false; };
+struct Track { AVStream* out = nullptr; std::unique_ptr<AudioTranscoder> audio; std::unique_ptr<TextTranscoder> text; int64_t last = AV_NOPTS_VALUE; /* when the packet before is decoded */ bool begun = false, over = false; };
 
 /// A file that is read. There are two for a video on the web whose sound comes from elsewhere.
 struct Source {
@@ -55,10 +55,10 @@ bool cut(const CutOptions& o, const std::function<void(double)>& progress, const
   for (auto& x : in) for (unsigned i = 0; i < x->f->nb_streams; i++) {
     AVStream* s = x->f->streams[i]; s->discard = AVDISCARD_ALL; const auto type = s->codecpar->codec_type; const AVCodecID id = s->codecpar->codec_id; Track& t = x->tracks[i]; const bool picture = x.get() == &film && (int)i == video, holds = avformat_query_codec(out->oformat, id, FF_COMPLIANCE_EXPERIMENTAL) != 0;
     if (!picture && type != AVMEDIA_TYPE_AUDIO && type != AVMEDIA_TYPE_SUBTITLE && !(type == AVMEDIA_TYPE_ATTACHMENT && ext == "mkv" && noted(s, "filename") && noted(s, "mimetype"))) continue;
-    if (picture && !holds) return fail(kind + " file can't hold this kind of video (" + avcodec_get_name(id) + ")."); if (type == AVMEDIA_TYPE_SUBTITLE && !holds) { logf("subtitle track %u left out: %s can't hold it", i, ext.c_str()); continue; }
+    if (picture && !holds) return fail(kind + " file can't hold this kind of video (" + avcodec_get_name(id) + ")."); if (type == AVMEDIA_TYPE_SUBTITLE && !holds) { t.text = std::make_unique<TextTranscoder>(); if (ext == "webm" || !t.text->open(s, hides ? AV_CODEC_ID_MOV_TEXT : AV_CODEC_ID_SUBRIP)) { t.text.reset(); logf("subtitle track %u left out: %s can't hold it", i, ext.c_str()); continue; } }
     if (type == AVMEDIA_TYPE_AUDIO && !holds) { t.audio = std::make_unique<AudioTranscoder>(); std::string e; if (ext == "webm" || !t.audio->open(s, out->oformat->flags & AVFMT_GLOBALHEADER, e)) { t.audio.reset(); lost = avcodec_get_name(id); continue; } }
     t.out = avformat_new_stream(out, nullptr); s->discard = AVDISCARD_DEFAULT; if (type == AVMEDIA_TYPE_AUDIO) sounds++; t.out->disposition = s->disposition; av_dict_copy(&t.out->metadata, s->metadata, 0); tidy(&t.out->metadata);
-    if (t.audio) { avcodec_parameters_from_context(t.out->codecpar, t.audio->encoder()); t.out->time_base = t.audio->encoder()->time_base; continue; }
+    if (t.audio) { avcodec_parameters_from_context(t.out->codecpar, t.audio->encoder()); t.out->time_base = t.audio->encoder()->time_base; continue; } if (t.text) { avcodec_parameters_from_context(t.out->codecpar, t.text->encoder()); t.out->time_base = s->time_base; continue; }
     avcodec_parameters_copy(t.out->codecpar, s->codecpar); t.out->time_base = s->time_base; t.out->avg_frame_rate = s->avg_frame_rate; t.out->r_frame_rate = s->r_frame_rate; t.out->sample_aspect_ratio = s->sample_aspect_ratio;
     auto* tags = out->oformat->codec_tag; uint32_t& tag = t.out->codecpar->codec_tag; uint32_t usual = 0; if (tags && av_codec_get_id(tags, tag) != id && av_codec_get_tag2(tags, id, &usual)) tag = 0; if (hides && id == AV_CODEC_ID_HEVC && (!tag || tag == MKTAG('h', 'e', 'v', '1'))) tag = MKTAG('h', 'v', 'c', '1'); // with the other one Apple's programs show nothing
   }
@@ -84,7 +84,7 @@ bool cut(const CutOptions& o, const std::function<void(double)>& progress, const
         if (!t.begun && !(p->flags & AV_PKT_FLAG_KEY)) continue; t.begun = true; if (at < whole - 1e-6) continue; /* shown before that whole picture, and in need of what came before it */ if (at >= to - 1e-6) { held.push_back(av_packet_clone(p)); continue; }
         for (auto* h : held) put(h, s->time_base, *x, t); drop(); put(p, s->time_base, *x, t); if (now() - said > 0.1 && length > 0) { said = now(); progress(clampv((due - zero) / length, 0., 0.99)); } break;
       case AVMEDIA_TYPE_SUBTITLE:
-        if (at >= to || (at < zero && at + lasts <= zero)) continue; if (at < zero) { p->duration -= std::llround((zero - at) / x->unit(p)); p->pts = p->dts = std::llround((zero + x->base) / x->unit(p)); } if (lasts > 0 && at + lasts > to) p->duration = std::max<int64_t>(1, std::llround((to - std::max(at, zero)) / x->unit(p))); put(p, s->time_base, *x, t); break;
+        if (at >= to || (at < zero && at + lasts <= zero)) continue; if (at < zero) { p->duration -= std::llround((zero - at) / x->unit(p)); p->pts = p->dts = std::llround((zero + x->base) / x->unit(p)); } if (lasts > 0 && at + lasts > to) p->duration = std::max<int64_t>(1, std::llround((to - std::max(at, zero)) / x->unit(p))); if (!t.text) put(p, s->time_base, *x, t); else if (AVPacket* q = t.text->make(p)) { put(q, s->time_base, *x, t); av_packet_free(&q); } break;
       default: // sound: as far back as the pictures, so that they also fit together in players that begin with the first ones; and one packet more, because the next one leans on it
         if (hides ? at + 2 * lasts <= whole + 1e-6 && at < whole : at < zero - 1e-6) continue; if (t.audio) t.audio->feed(p, [&](AVPacket* q) { put(q, t.audio->encoder()->time_base, *x, t); }); else put(p, s->time_base, *x, t);
     }

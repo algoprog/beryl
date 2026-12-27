@@ -48,6 +48,27 @@ def gif(engine, source, out, a, start, end, size):
     print("BAD " if bad else "ok  ", name.ljust(22), f"{len(frames)} pictures of {wide} x {high}, {os.path.getsize(path) / 1e6:.1f} MB", "; ".join(bad)); return not bad
 
 
+def lines(path):
+    """The subtitles in a file that are text: from when to when, and what they say."""
+    found = []
+    with av.open(path) as c:
+        for p in c.demux(next(s for s in c.streams if s.type == "subtitle")):
+            data = bytes(p) if p.size else b""; text = data[2:2 + int.from_bytes(data[:2], "big")] if p.stream.codec_context.name == "mov_text" else data; unit = float(p.time_base or 0)
+            if text: found.append((p.pts * unit, (p.pts + (p.duration or 0)) * unit, re.sub("<.*?>", "", text.decode())))
+    return found
+
+
+def texts(engine, source, out):
+    """Subtitles come along into both kinds of files, from both, in parts and in copies."""
+    good, films = True, {"mkv": source}; code, said = run(engine, "convert", source, os.path.join(out, "texts.mp4"), "--restore", 0); films["mp4"] = os.path.join(out, "texts.mp4"); was = lines(source)
+    for old, new, how in [("mkv", "mp4", "convert"), ("mp4", "mkv", "convert"), ("mkv", "mp4", "cut"), ("mp4", "mkv", "cut"), ("mp4", "mp4", "cut"), ("mkv", "mkv", "cut")]:
+        path = os.path.join(out, f"texts {old} {how}.{new}"); start, end = (1.2, 4) if how == "cut" else (0, 1e9); code, said = run(engine, how, films[old], path, *(("--start", start, "--end", end) if how == "cut" else ("--restore", 0)))
+        if code: print("BAD ", f"subtitles, {old} to {new}, {how}:", said.splitlines()[-1]); good = False; continue
+        zero = start - (float(re.search(r"begins ([\d.]+)", said)[1]) if how == "cut" else 0); want = [(max(0, a - zero), min(b, end) - zero, t) for a, b, t in was if b > zero and a < end]; got = lines(path)
+        fine = len(got) == len(want) and all(t == u and abs(a - c) < 0.02 and abs(b - d) < 0.02 for (a, b, t), (c, d, u) in zip(want, got)); good &= fine; print("ok  " if fine else "BAD ", f"subtitles, {old} to {new}, {how}", "" if fine else f"{got} instead of {want}")
+    return good
+
+
 def main():
     if len(sys.argv) != 4: sys.exit(__doc__)
     engine, clips, out = sys.argv[1:]; folder = os.path.join(clips, "formats"); os.makedirs(out, exist_ok=True)
@@ -56,7 +77,7 @@ def main():
         with av.open(source) as c: a["zero"] = (c.start_time or 0) / 1e6; length = c.duration / 1e6
         ext = name.rsplit(".", 1)[1]; own = ext if ext in SAME else OWN.get(name, "mp4"); parts = [(0.4 * length, 0.75 * length), (0, 0.3 * length), (0.62 * length, 0)]
         good = [cut(engine, source, out, e, a, *p) for e in dict.fromkeys((own, "mkv")) for p in parts]; return good + ([gif(engine, source, out, a, 0.2 * length, 0.7 * length, 480)] if name in ("f5994.mp4", "h264.ts", "hi10.mkv", "vfr.mp4") else [])
-    with ThreadPoolExecutor(4) as pool: good = [g for l in pool.map(one, sorted(n for n in os.listdir(folder) if not n.endswith((".json", ".yuv")))) for g in l]
+    with ThreadPoolExecutor(4) as pool: good = [g for l in pool.map(one, sorted(n for n in os.listdir(folder) if not n.endswith((".json", ".yuv")))) for g in l] + [texts(engine, os.path.join(folder, "rich.mkv"), out)]
     print(f"{sum(good)} of {len(good)} parts are right"); sys.exit(0 if all(good) else 1)
 
 

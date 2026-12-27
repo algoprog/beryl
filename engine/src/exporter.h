@@ -44,4 +44,16 @@ class AudioTranscoder {
   void add(std::vector<std::vector<float>>& v, size_t n); void drain(bool flush, const std::function<void(AVPacket*)>& out);
 };
 
+/// Subtitles that are text, written in the way another kind of file wants them.
+class TextTranscoder {
+ public:
+  ~TextTranscoder();
+  bool open(const AVStream* in, AVCodecID to);
+  /// The same line, at the same time; null when there is nothing in it.
+  AVPacket* make(const AVPacket* p);
+  AVCodecContext* encoder() const { return enc_; }
+ private:
+  AVCodecContext *dec_ = nullptr, *enc_ = nullptr;
+};
+
 }  // namespace lp

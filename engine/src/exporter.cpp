@@ -7,7 +7,7 @@
 namespace lp {
 
 namespace {
-struct Track { AVStream* out = nullptr; std::unique_ptr<AudioTranscoder> audio; AVCodecContext *subDec = nullptr, *subEnc = nullptr; };
+struct Track { AVStream* out = nullptr; std::unique_ptr<AudioTranscoder> audio; std::unique_ptr<TextTranscoder> text; };
 bool copies(const std::string& ext, AVCodecID id) { // sound that players expect in this container
   if (ext == "mkv") return true;
   switch (id) {
@@ -17,13 +17,13 @@ bool copies(const std::string& ext, AVCodecID id) { // sound that players expect
     default: return false;
   }
 }
-bool textSubs(AVCodecID id) { return id == AV_CODEC_ID_SUBRIP || id == AV_CODEC_ID_ASS || id == AV_CODEC_ID_SSA || id == AV_CODEC_ID_WEBVTT || id == AV_CODEC_ID_TEXT; }
+bool isText(AVCodecID id) { return id == AV_CODEC_ID_SUBRIP || id == AV_CODEC_ID_ASS || id == AV_CODEC_ID_SSA || id == AV_CODEC_ID_WEBVTT || id == AV_CODEC_ID_TEXT || id == AV_CODEC_ID_MOV_TEXT; }
 
 /// The output file: one encoded video stream, everything else copied or converted when the container asks for it.
 class Muxer {
  public:
   Muxer(Backend& be, Reader& rd, const ExportOptions& o, const Looker& look, std::string ext, std::string path, double from, double to, double base) : be_(be), rd_(rd), o_(o), look_(look), ext_(std::move(ext)), path_(std::move(path)), from_(from), to_(to), base_(base) { pkt_ = av_packet_alloc(); if (from >= 0) shift_ = (int64_t)(from * AV_TIME_BASE); }
-  ~Muxer() { for (auto* p : held_) av_packet_free(&p); for (auto& t : tracks_) { avcodec_free_context(&t.subDec); avcodec_free_context(&t.subEnc); } av_packet_free(&pkt_); avcodec_free_context(&enc_); if (out_) { if (out_->pb) avio_closep(&out_->pb); avformat_free_context(out_); } }
+  ~Muxer() { for (auto* p : held_) av_packet_free(&p); av_packet_free(&pkt_); avcodec_free_context(&enc_); if (out_) { if (out_->pb) avio_closep(&out_->pb); avformat_free_context(out_); } }
   std::string err;
   int bits() const { return bits_; }
 
@@ -53,12 +53,7 @@ class Muxer {
     if (!header_) { held_.push_back(av_packet_clone(p)); return; } if ((size_t)p->stream_index >= tracks_.size()) return;
     Track& t = tracks_[(size_t)p->stream_index]; if (!t.out) return; AVStream* s = rd_.format()->streams[p->stream_index]; const double late = lateness(t); const int64_t ts = p->pts != AV_NOPTS_VALUE ? p->pts : p->dts; const double at = ts == AV_NOPTS_VALUE ? from_ : ts * av_q2d(s->time_base) + late; if (at < (late < 0 && from_ < 0 ? base_ : from_) - 0.001 || (to_ > 0 && at >= to_)) return;
     if (t.audio) { hear(t, p); return; }
-    AVPacket* q = nullptr;
-    if (t.subEnc) {
-      AVSubtitle sub{}; int got = 0; if (avcodec_decode_subtitle2(t.subDec, &sub, &got, p) < 0 || !got) return; std::vector<uint8_t> buf(65536); sub.start_display_time = 0; const int n = avcodec_encode_subtitle(t.subEnc, buf.data(), (int)buf.size(), &sub); avsubtitle_free(&sub);
-      if (n <= 0) return; q = av_packet_alloc(); av_new_packet(q, n); memcpy(q->data, buf.data(), (size_t)n); q->pts = q->dts = p->pts; q->duration = p->duration;
-    } else q = av_packet_clone(p);
-    later(q, s->time_base, late); write(q, s->time_base, t.out); av_packet_free(&q);
+    AVPacket* q = t.text ? t.text->make(p) : av_packet_clone(p); if (!q) return; later(q, s->time_base, late); write(q, s->time_base, t.out); av_packet_free(&q);
   }
   bool finish() {
     avcodec_send_frame(enc_, nullptr); if (!collect()) return false; for (auto& t : tracks_) if (t.audio && t.out) hear(t, nullptr);
@@ -87,18 +82,26 @@ class Muxer {
   void addTrack(unsigned i, bool global) {
     AVStream* s = rd_.format()->streams[i]; Track& t = tracks_[i]; const auto type = s->codecpar->codec_type; const AVCodecID id = s->codecpar->codec_id; if (type != AVMEDIA_TYPE_AUDIO && type != AVMEDIA_TYPE_SUBTITLE) return;
     if (type == AVMEDIA_TYPE_AUDIO && (!copies(ext_, id) || o_.sound.shapes())) { t.audio = std::make_unique<AudioTranscoder>(); std::string e; if (!t.audio->open(s, global, e, &o_.sound)) { logf("sound track %u left out: %s", i, e.c_str()); t.audio.reset(); return; } }
-    if (type == AVMEDIA_TYPE_SUBTITLE && ext_ != "mkv" && id != AV_CODEC_ID_MOV_TEXT) {
-      const AVCodec *dc = avcodec_find_decoder(id), *ec = avcodec_find_encoder(AV_CODEC_ID_MOV_TEXT); if (!textSubs(id) || !dc || !ec) { logf("subtitle track %u left out: it does not fit in %s", i, ext_.c_str()); return; }
-      t.subDec = avcodec_alloc_context3(dc); avcodec_parameters_to_context(t.subDec, s->codecpar); t.subDec->pkt_timebase = s->time_base; if (avcodec_open2(t.subDec, dc, nullptr) < 0) { avcodec_free_context(&t.subDec); return; }
-      t.subEnc = avcodec_alloc_context3(ec); t.subEnc->time_base = {1, 1000}; if (const int n = t.subDec->subtitle_header_size; n > 0) { t.subEnc->subtitle_header = (uint8_t*)av_mallocz((size_t)n + 1); memcpy(t.subEnc->subtitle_header, t.subDec->subtitle_header, (size_t)n); t.subEnc->subtitle_header_size = n; }
-      if (avcodec_open2(t.subEnc, ec, nullptr) < 0) { avcodec_free_context(&t.subDec); avcodec_free_context(&t.subEnc); return; }
+    if (type == AVMEDIA_TYPE_SUBTITLE && (ext_ == "mkv" ? !avformat_query_codec(out_->oformat, id, FF_COMPLIANCE_EXPERIMENTAL) : id != AV_CODEC_ID_MOV_TEXT)) {
+      t.text = std::make_unique<TextTranscoder>(); if (!t.text->open(s, ext_ == "mkv" ? AV_CODEC_ID_SUBRIP : AV_CODEC_ID_MOV_TEXT)) { t.text.reset(); logf("subtitle track %u left out: it does not fit in %s", i, ext_.c_str()); return; }
     }
-    t.out = avformat_new_stream(out_, nullptr); if (t.audio) avcodec_parameters_from_context(t.out->codecpar, t.audio->encoder()); else if (t.subEnc) avcodec_parameters_from_context(t.out->codecpar, t.subEnc); else { avcodec_parameters_copy(t.out->codecpar, s->codecpar); t.out->codecpar->codec_tag = 0; }
+    t.out = avformat_new_stream(out_, nullptr); if (t.audio) avcodec_parameters_from_context(t.out->codecpar, t.audio->encoder()); else if (t.text) avcodec_parameters_from_context(t.out->codecpar, t.text->encoder()); else { avcodec_parameters_copy(t.out->codecpar, s->codecpar); t.out->codecpar->codec_tag = 0; }
     t.out->time_base = t.audio ? t.audio->encoder()->time_base : s->time_base; t.out->disposition = s->disposition; av_dict_copy(&t.out->metadata, s->metadata, 0);
     if (const int k = o_.sound.track; type == AVMEDIA_TYPE_AUDIO && k >= 0 && k < (int)tracks_.size()) { if ((int)i == k) t.out->disposition |= AV_DISPOSITION_DEFAULT; else t.out->disposition &= ~AV_DISPOSITION_DEFAULT; } // players begin with the one that was chosen
   }
 };
 }  // namespace
+
+TextTranscoder::~TextTranscoder() { avcodec_free_context(&dec_); avcodec_free_context(&enc_); }
+bool TextTranscoder::open(const AVStream* in, AVCodecID to) {
+  const AVCodecID id = in->codecpar->codec_id; const AVCodec *d = avcodec_find_decoder(id), *e = avcodec_find_encoder(to); if (!isText(id) || !d || !e) return false;
+  dec_ = avcodec_alloc_context3(d); avcodec_parameters_to_context(dec_, in->codecpar); dec_->pkt_timebase = in->time_base; if (avcodec_open2(dec_, d, nullptr) < 0) return false;
+  enc_ = avcodec_alloc_context3(e); enc_->time_base = {1, 1000}; if (const int n = dec_->subtitle_header_size; n > 0) { enc_->subtitle_header = (uint8_t*)av_mallocz((size_t)n + 1); memcpy(enc_->subtitle_header, dec_->subtitle_header, (size_t)n); enc_->subtitle_header_size = n; } return avcodec_open2(enc_, e, nullptr) >= 0;
+}
+AVPacket* TextTranscoder::make(const AVPacket* p) {
+  AVSubtitle sub{}; int got = 0; if (avcodec_decode_subtitle2(dec_, &sub, &got, p) < 0 || !got) return nullptr; std::vector<uint8_t> buf(65536); sub.start_display_time = 0; const int n = avcodec_encode_subtitle(enc_, buf.data(), (int)buf.size(), &sub); avsubtitle_free(&sub); if (n <= 0) return nullptr;
+  AVPacket* q = av_packet_alloc(); av_new_packet(q, n); memcpy(q->data, buf.data(), (size_t)n); q->pts = q->dts = p->pts; q->duration = p->duration; return q;
+}
 
 constexpr double kLook = 0.7; // how much of the work for a GIF is getting its pictures
 
