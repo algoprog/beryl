@@ -14,6 +14,8 @@ static const char* const kLanes = "4"; // here two chips share the work
 static int usage() {
   fputs("lada-engine: finds pixelated regions in videos and restores them\n\n"
         "  lada-engine convert IN OUT [--codec hevc|h264|prores] [--quality 0.65] [--start S] [--end S] [--upscale 1] [--smooth 1] [--restore 0]\n"
+        "      [--fields auto|on|off]                       old recordings with stripes: made whole where the file says so, always or never\n"
+        "      [--look JSON] [--sound JSON]                 picture and sound settings, as the app sends them (src/look.h, src/sound.h)\n"
         "  lada-engine probe IN\n  lada-engine bench IN [--time S] [--seconds S]      how fast watching would run\n  lada-engine bench IN --jumps 20                    how soon there is a picture after a jump\n  lada-engine bench IN --finish restore,upscale,smooth [--screen 3024x1964] [--out FILE.mp4]   how fast finished video is made\n  lada-engine serve [--locked 1]                     used by the app; locked: for video from web pages\n\n"
         "  common: --detector fast|accurate  --lanes N  --resources DIR\n", stderr);
   return 2;
@@ -41,7 +43,7 @@ int main(int argc, char** argv) {
 
   RestorePool pool(*be, bo.lanes);
   if (cmd == "convert" && pos.size() > 2) {
-    ExportOptions o; o.input = pos[1]; o.output = pos[2]; o.codec = get("codec", "hevc"); o.quality = atof(get("quality", "0.65").c_str()); o.start = atof(get("start", "0").c_str()); o.end = atof(get("end", "0").c_str()); o.restore = atoi(get("restore", "1").c_str()); o.extras.upscale = atoi(get("upscale", "0").c_str()); o.extras.smooth = atoi(get("smooth", "0").c_str()); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; Exporter ex(*be, pool); const double t = now(); ExportProgress last;
+    ExportOptions o; o.input = pos[1]; o.output = pos[2]; o.codec = get("codec", "hevc"); o.quality = atof(get("quality", "0.65").c_str()); o.start = atof(get("start", "0").c_str()); o.end = atof(get("end", "0").c_str()); o.restore = atoi(get("restore", "1").c_str()); o.fields = fieldsOf(get("fields", "auto")); { Json l, s; if (!Json::parse(get("look", "{}"), l) || !Json::parse(get("sound", "{}"), s)) return usage(); o.look = Look::of(l); o.sound = SoundLook::of(s); } o.extras.upscale = atoi(get("upscale", "0").c_str()); o.extras.smooth = atoi(get("smooth", "0").c_str()); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; Exporter ex(*be, pool); const double t = now(); ExportProgress last;
     const bool ok = ex.run(o, [&](const ExportProgress& p) { last = p; fprintf(stderr, "\r%5.1f%%  %.0f fps  %d scenes ", p.done * 100, p.fps, p.scenes); }, err); fputc('\n', stderr); if (!ok) { fprintf(stderr, "failed: %s\n", err.c_str()); return 1; }
     printf("%s: %lld frames in %.2f s (%.1f fps)\n", o.output.c_str(), (long long)last.frames, now() - t, (double)last.frames / (now() - t)); return 0;
   }

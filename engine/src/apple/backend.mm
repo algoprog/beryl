@@ -212,6 +212,12 @@ class AppleBackend : public Backend {
     }
   }
 
+  FramePtr blank(const Frame& f, int w, int h) override { return blank(static_cast<const AppleFrame&>(f), w, h, f.color.bits); }
+  Pixels pixels(const Frame& fr, bool write) override {
+    auto& f = static_cast<const AppleFrame&>(fr); Pixels p; const CVPixelBufferLockFlags how = write ? 0 : kCVPixelBufferLock_ReadOnly; if (CVPixelBufferLockBaseAddress(f.pb, how) != kCVReturnSuccess) return p; p.hold = std::shared_ptr<void>(CVPixelBufferRetain(f.pb), [how](void* b) { CVPixelBufferUnlockBaseAddress((CVPixelBufferRef)b, how); CVPixelBufferRelease((CVPixelBufferRef)b); });
+    for (int i = 0; i < 2; i++) { p.data[i] = (uint8_t*)CVPixelBufferGetBaseAddressOfPlane(f.pb, (size_t)i); p.stride[i] = (ptrdiff_t)CVPixelBufferGetBytesPerRowOfPlane(f.pb, (size_t)i); } p.width = f.width; p.height = f.height; p.bits = f.color.bits; std::copy(f.chromaShift, f.chromaShift + 2, p.shift); return p;
+  }
+
   std::unique_ptr<PictureMaker> makePictures(const EnhanceOptions& o, std::string& err) override {
     if (!(err = without()).empty()) return nullptr;
     if (!enhance_->load(o.upscale, o.between, err)) return nullptr; return makeAppleMaker(gpu_, enhance_, o, [this](const AppleFrame& like, int w, int h, int bits) { return blank(like, w, h, bits); });

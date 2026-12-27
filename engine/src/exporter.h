@@ -2,7 +2,9 @@
 // Converting: restored video + the original's sound, subtitles, chapters and tags into a new file.
 #pragma once
 #include "enhance.h"
+#include "look.h"
 #include "pipeline.h"
+#include "sound.h"
 
 namespace lp {
 
@@ -11,7 +13,8 @@ struct ExportOptions {
   std::string codec = "hevc";           // hevc, h264 or prores
   double quality = 0.65;                // 0..1, constant quality
   double start = 0, end = 0;            // seconds from the beginning; end 0: everything
-  int detectors = 2, stride = 1; bool restore = true; Extras extras;
+  int detectors = 2, stride = 1; bool restore = true; Extras extras; Fields fields = Fields::Marked;
+  Look look; SoundLook sound;           // the picture and sound settings of this video, when its copy is to get them
 };
 struct ExportProgress { double done = 0, time = 0, fps = 0; int64_t frames = 0; int scenes = 0; };
 
@@ -31,13 +34,13 @@ class Exporter {
 class AudioTranscoder {
  public:
   ~AudioTranscoder();
-  bool open(const AVStream* in, bool globalHeader, std::string& err);
+  bool open(const AVStream* in, bool globalHeader, std::string& err, const SoundLook* look = nullptr);
   /// Feed a packet (null = end); finished packets go to `out`, in the encoder's time base.
   bool feed(const AVPacket* p, const std::function<void(AVPacket*)>& out);
   AVCodecContext* encoder() const { return enc_; }
  private:
-  AVCodecContext *dec_ = nullptr, *enc_ = nullptr; SwrContext* swr_ = nullptr; AVFrame* frm_ = nullptr; AVPacket* pkt_ = nullptr; std::vector<std::vector<float>> fifo_; int64_t next_ = AV_NOPTS_VALUE; AVRational tb_{1, 1};
-  void drain(bool flush, const std::function<void(AVPacket*)>& out);
+  AVCodecContext *dec_ = nullptr, *enc_ = nullptr; SwrContext* swr_ = nullptr; AVFrame* frm_ = nullptr; AVPacket* pkt_ = nullptr; std::vector<std::vector<float>> fifo_; int64_t next_ = AV_NOPTS_VALUE; AVRational tb_{1, 1}; std::unique_ptr<SoundShaper> shaper_; size_t skip_ = 0; // samples that it gives before the first ones
+  void add(std::vector<std::vector<float>>& v, size_t n); void drain(bool flush, const std::function<void(AVPacket*)>& out);
 };
 
 }  // namespace lp

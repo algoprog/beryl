@@ -43,17 +43,17 @@ bool MediaStream::run(const std::string& path, double t, std::string& err) {
   // Finished video: what has to be restored is under way before anything else is set up.
   const double start = o_.exact ? t + 1e-3 : t - kBefore; std::unique_ptr<Pipeline> pipe; struct End { std::unique_ptr<Pipeline>& p; ~End() { if (p) { p->cancel(); p->join(); } } } end{pipe};
   if (o_.finished && o_.restore) {
-    PipelineOptions po; po.live = true; po.start = start; po.ahead = kRestoreLead; po.reach = o_.reach; po.reserve = o_.reserve; po.stride = o_.stride; po.busy = [this] { return at_ < playhead_ + kComfort; }; po.stopped = [this] { return stop_.load(); }; PipelineEvents ev;
+    PipelineOptions po; po.live = true; po.start = start; po.ahead = kRestoreLead; po.reach = o_.reach; po.reserve = o_.reserve; po.stride = o_.stride; po.fields = o_.fields; po.busy = [this] { return at_ < playhead_ + kComfort; }; po.stopped = [this] { return stop_.load(); }; PipelineEvents ev;
     ev.patch = [this](const PatchPtr& p) { std::lock_guard<std::mutex> l(m_); patches_[p->pts].push_back(p); };
     ev.ready = [this](int64_t, double at, bool done, bool) { { std::lock_guard<std::mutex> l(m_); ready_ = done ? 1e18 : std::max(ready_, at); } cv_.notify_all(); };
     ev.error = [this](const std::string& e) { { std::lock_guard<std::mutex> l(m_); error_ = e; } cv_.notify_all(); };
     pipe = std::make_unique<Pipeline>(be_, pool_, po, ev); if (!pipe->start(path, err)) return false;
   }
-  Reader rd; if (!rd.open(path, be_, err, false, std::max(0., start), [this] { return stop_.load(); })) return false; AVFormatContext* in = rd.format(); AVStream* v = rd.video(); const AVCodecParameters* vp = v->codecpar; const AVPixFmtDescriptor* pd = av_pix_fmt_desc_get((AVPixelFormat)vp->format);
+  Reader rd; if (!rd.open(path, be_, err, false, std::max(0., start), [this] { return stop_.load(); }, o_.fields)) return false; AVFormatContext* in = rd.format(); AVStream* v = rd.video(); const AVCodecParameters* vp = v->codecpar; const AVPixFmtDescriptor* pd = av_pix_fmt_desc_get((AVPixelFormat)vp->format);
   const bool plain = pd && pd->log2_chroma_w == 1 && pd->log2_chroma_h == 1; // copy what the player decodes itself, encode the rest
   const Target target = o_.finished ? targetFor(o_.extras, rd.decoder()->width, rd.decoder()->height, rd.fps(), rotationOf(v)) : Target(); const bool deep = o_.finished && o_.hevc && pd && pd->comp[0].depth > 8; // finished video keeps 10 bits, where that can be shown
   if (o_.finished && !o_.restore && !target.any()) { err = "This video is already as sharp and smooth as this screen can show."; return false; }
-  const bool copyVideo = !o_.finished && plain && ((vp->codec_id == AV_CODEC_ID_H264 && pd->comp[0].depth == 8 && vp->field_order <= AV_FIELD_PROGRESSIVE) || (vp->codec_id == AV_CODEC_ID_HEVC && o_.hevc) || vp->codec_id == AV_CODEC_ID_VP9 || vp->codec_id == AV_CODEC_ID_AV1);
+  const bool copyVideo = !o_.finished && !rd.halved() && plain && ((vp->codec_id == AV_CODEC_ID_H264 && pd->comp[0].depth == 8 && vp->field_order <= AV_FIELD_PROGRESSIVE) || (vp->codec_id == AV_CODEC_ID_HEVC && o_.hevc) || vp->codec_id == AV_CODEC_ID_VP9 || vp->codec_id == AV_CODEC_ID_AV1);
   const bool named = o_.audio >= 0 && o_.audio < (int)in->nb_streams && in->streams[o_.audio]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO; std::unique_ptr<OtherSound> other; if (o_.sound && soundOf(path) != path) { other = std::make_unique<OtherSound>(); if (!other->open(soundOf(path), [this] { return stop_.load(); }, err)) return false; }
   const int ai = other || !o_.sound ? -1 : named ? o_.audio : av_find_best_stream(in, AVMEDIA_TYPE_AUDIO, -1, rd.video()->index, nullptr, 0); AVStream* a = other ? other->stream() : ai >= 0 ? in->streams[ai] : nullptr; const bool copyAudio = a && (a->codecpar->codec_id == AV_CODEC_ID_AAC || a->codecpar->codec_id == AV_CODEC_ID_OPUS || a->codecpar->codec_id == AV_CODEC_ID_FLAC);
 
@@ -69,7 +69,7 @@ bool MediaStream::run(const std::string& path, double t, std::string& err) {
     else {
       enc = openEncoder(be_, o_.finished && o_.hevc ? "hevc" : "h264", deep ? 10 : 8, o_.finished ? kFinishedQuality : 0.8, true, [&](AVCodecContext* e) {
       e->width = o_.finished ? target.width : f->width; e->height = o_.finished ? target.height : f->height;
-      if (target.smooth) { e->time_base = {1, Target::kClock}; e->framerate = {Target::kClock, target.step}; } else { e->time_base = v->time_base; e->framerate = av_d2q(rd.fps(), 100000); } e->gop_size = std::max(12, (int)av_q2d(e->framerate)); if (o_.finished) av_opt_set_int(e->priv_data, "prio_speed", 1, 0); e->max_b_frames = 0; e->sample_aspect_ratio = av_guess_sample_aspect_ratio(in, v, nullptr);
+      if (target.smooth) { e->time_base = {1, Target::kClock}; e->framerate = {Target::kClock, target.step}; } else { e->time_base = rd.unit(); e->framerate = av_d2q(rd.fps(), 100000); } e->gop_size = std::max(12, (int)av_q2d(e->framerate)); if (o_.finished) av_opt_set_int(e->priv_data, "prio_speed", 1, 0); e->max_b_frames = 0; e->sample_aspect_ratio = av_guess_sample_aspect_ratio(in, v, nullptr);
       e->color_range = f->color.full ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG; e->colorspace = f->color.matrix == 709 ? AVCOL_SPC_BT709 : f->color.matrix == 2020 ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_SMPTE170M; e->color_primaries = rd.decoder()->color_primaries; e->color_trc = rd.decoder()->color_trc; e->flags |= AV_CODEC_FLAG_GLOBAL_HEADER; av_opt_set_int(e->priv_data, "realtime", 1, 0);
       
       }, err); if (!enc) return false; encoderParameters(vo->codecpar, enc); vo->time_base = enc->time_base; }
@@ -98,7 +98,7 @@ bool MediaStream::run(const std::string& path, double t, std::string& err) {
     }
   } else {
     std::vector<AVPacket*> held; rd.onPacket = [&](AVPacket* p) { if (p->stream_index != ai || p->pts * av_q2d(a->time_base) + o_.delay < t - 0.1) return; std::lock_guard<std::mutex> l(outM); if (header) audio(p); else held.push_back(av_packet_clone(p)); }; if (t > 0.01) rd.seek((o_.finished ? start : t - 1 / rd.fps()) - early); auto heard = [&](AVPacket* p) { std::lock_guard<std::mutex> l(outM); audio(p); }; if (other) other->seek(t - 0.1 - o_.delay); const double show0 = t > 0.01 && early > 0 ? o_.finished ? start : t - 1 / rd.fps() : -1e18; // with the picture that is on screen at `t`
-    const int64_t each = target.smooth ? target.step : std::max<int64_t>(1, (int64_t)std::llround(1 / (rd.fps() * av_q2d(v->time_base)))); auto collect = [&] { while (avcodec_receive_packet(enc, pkt) >= 0) { if (pkt->duration <= 0) pkt->duration = each; write(pkt, enc->time_base, vo); av_packet_unref(pkt); } };
+    const int64_t each = target.smooth ? target.step : std::max<int64_t>(1, (int64_t)std::llround(1 / (rd.fps() * av_q2d(rd.unit())))); auto collect = [&] { while (avcodec_receive_packet(enc, pkt) >= 0) { if (pkt->duration <= 0) pkt->duration = each; write(pkt, enc->time_base, vo); av_packet_unref(pkt); } };
     int shown = 0; auto show = [&](const FramePtr& c, int64_t pts) { std::lock_guard<std::mutex> l(outM); AVFrame* x = be_.toEncoder(*c, enc); x->pts = pts; avcodec_send_frame(enc, x); av_frame_free(&x); collect(); if (o_.finished && ++shown <= 48 && shown % 6 == 0) av_write_frame(out, nullptr); /* small parts first, so that it can start */ return !stop_; };
     std::unique_ptr<Enhancer> more; if (target.any()) { more = std::make_unique<Enhancer>(be_, target, rd.fps(), show); if (!more->start(err)) return false; }
     while (hold()) {

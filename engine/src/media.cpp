@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
+#include "fields.h"
 #include "subtitles.h"
 #include "system.h"
 #include <algorithm>
@@ -132,7 +133,7 @@ Json probe(const std::string& path, std::string& err, bool keep) {
     {"videoStart", s->start_time != AV_NOPTS_VALUE ? s->start_time * av_q2d(s->time_base) : 0.0}, {"size", f->pb ? avio_size(f->pb) : (int64_t)0}, {"bitrate", (int64_t)f->bit_rate}, {"videoBitrate", (int64_t)p->bit_rate},
     {"width", p->width}, {"height", p->height}, {"sar", ar}, {"rotation", rot}, {"fps", fps}, {"frames", s->nb_frames > 0 ? (int64_t)s->nb_frames : (int64_t)std::llround(dur * fps)},
     {"videoCodec", avcodec_get_name(p->codec_id)}, {"profile", avcodec_profile_name(p->codec_id, p->profile) ? avcodec_profile_name(p->codec_id, p->profile) : ""}, {"pixelFormat", d ? d->name : ""}, {"bits", d ? d->comp[0].depth : 8},
-    {"chroma", d && (d->log2_chroma_w == 1 && d->log2_chroma_h == 1) ? "420" : d && d->log2_chroma_w == 1 ? "422" : "444"}, {"hdr", hdr}, {"full", fullRange((AVPixelFormat)p->format, p->color_range)}, {"matrix", matrixOf(p->color_space, p->width, p->height)}, {"interlaced", p->field_order > AV_FIELD_PROGRESSIVE},
+    {"chroma", d && (d->log2_chroma_w == 1 && d->log2_chroma_h == 1) ? "420" : d && d->log2_chroma_w == 1 ? "422" : "444"}, {"hdr", hdr}, {"full", fullRange((AVPixelFormat)p->format, p->color_range)}, {"matrix", matrixOf(p->color_space, p->width, p->height)}, {"interlaced", inHalves(s)},
     {"title", tag(f->metadata, "title")}, {"chapters", chapters}, {"audio", audio}, {"subtitles", subs}, {"fonts", fonts}});
   if (keep) keepOpen(path, f, true); else avformat_close_input(&f); return j;
 }
@@ -145,18 +146,22 @@ bool Reader::openFeed(double from, std::string& err) {
   shift_ = feed_->file() ? std::llround(std::max(0., -first) / av_q2d(fmt_->streams[vs_]->time_base)) : INT64_MIN; fresh_ = true; return true; // a browser keeps a file's own clock, unless it starts below zero; for fragments the first picture tells
 }
 
-bool Reader::open(const std::string& path, Backend& be, std::string& err, bool keep, double from, std::function<bool()> stopped) {
+Reader::Reader() = default;
+Reader::~Reader() { close(); }
+
+bool Reader::open(const std::string& path, Backend& be, std::string& err, bool keep, double from, std::function<bool()> stopped, Fields fields) {
   close(); be_ = &be; path_ = path; keep_ = keep; fresh_ = true; stopped_ = std::move(stopped); shift_ = 0;
   if (path.rfind("feed:", 0) == 0) { if (!openFeed(from, err)) return false; } else { if (keep) fmt_ = takeKept(path, fresh_); if (!fmt_) fmt_ = openInput(path, err, nullptr, &stopped_); if (!fmt_) return false; vs_ = videoStream(fmt_); if (vs_ < 0) { err = "There is no video in this file."; return false; } }
   AVStream* s = fmt_->streams[vs_]; fps_ = feed_ && feed_->frame() > 0 ? std::clamp(1 / feed_->frame(), 1., 400.) : streamFps(fmt_, s); pkt_ = av_packet_alloc(); frm_ = av_frame_alloc(); heard_.assign(fmt_->nb_streams, INT64_MIN); again_.clear();
   if (keep) for (unsigned i = 0; i < fmt_->nb_streams; i++) if ((int)i != vs_) fmt_->streams[i]->discard = AVDISCARD_ALL;
-  native_ = be.makeDecoder(s); if (!native_) return openDecoder(err);
+  if (fields == Fields::All || (fields == Fields::Marked && inHalves(s))) halves_ = std::make_unique<Halves>(fields); else native_ = be.makeDecoder(s); // the chips' decoders say nothing about halves
+  if (!native_) return openDecoder(err);
   dec_ = avcodec_alloc_context3(nullptr); avcodec_parameters_to_context(dec_, s->codecpar); return true; // only for what it says about the pictures
 }
 
 bool Reader::openDecoder(std::string& err) {
   AVStream* s = fmt_->streams[vs_]; if (dec_) avcodec_free_context(&dec_);
-  for (int attempt = 0; attempt < 2; attempt++) {
+  for (int attempt = halves_ ? 1 : 0; attempt < 2; attempt++) {
     const AVCodec* c = attempt == 0 ? be_->findDecoder(s->codecpar->codec_id) : avcodec_find_decoder(s->codecpar->codec_id);
     if (!c) { err = std::string("There is no decoder for ") + avcodec_get_name(s->codecpar->codec_id) + " video."; return false; }
     dec_ = avcodec_alloc_context3(c); avcodec_parameters_to_context(dec_, s->codecpar); dec_->pkt_timebase = s->time_base; dec_->framerate = av_guess_frame_rate(fmt_, s, nullptr);
@@ -168,7 +173,7 @@ bool Reader::openDecoder(std::string& err) {
 }
 
 void Reader::close() {
-  native_.reset(); flight_.clear(); ready_.clear(); if (dec_) avcodec_free_context(&dec_); if (pkt_) av_packet_free(&pkt_); if (frm_) av_frame_free(&frm_);
+  native_.reset(); halves_.reset(); made_.clear(); over_ = false; flight_.clear(); ready_.clear(); if (dec_) avcodec_free_context(&dec_); if (pkt_) av_packet_free(&pkt_); if (frm_) av_frame_free(&frm_);
   if (fmt_) { if (keep_ && vs_ >= 0 && !feed_) keepOpen(path_, fmt_, fresh_); else avformat_close_input(&fmt_); fmt_ = nullptr; } feed_.reset();
   vs_ = -1; index_ = 0; draining_ = false; lastPts_ = AV_NOPTS_VALUE; from_ = -1e18; safe_ = INT64_MIN;
 }
@@ -197,7 +202,7 @@ void Reader::seek(double t) {
   if (!parts && t <= first + 1e-6 && fresh_) { from_ = -1e18; return; } // nothing to skip
   if (parts) { std::string err; if (!fresh_ && !openFeed(t, err)) { logf("%s", err.c_str()); if (!fmt_) return; } } else { seekToKey(fmt_, vs_, t); t += (double)shift_ * av_q2d(video()->time_base); } // fragments are read from the right one on
   fresh_ = false; skip_ = 1000; if (native_) native_->flush(); else avcodec_flush_buffers(dec_);
-  flight_.clear(); ready_.clear(); safe_ = INT64_MIN; draining_ = false; lastPts_ = AV_NOPTS_VALUE; index_ = 0; from_ = t - 0.25 / fps_;
+  flight_.clear(); ready_.clear(); safe_ = INT64_MIN; draining_ = false; lastPts_ = AV_NOPTS_VALUE; index_ = 0; from_ = t - 0.25 / fps(); if (halves_) halves_->clear(); made_.clear(); over_ = false;
 }
 
 /// Reads up to the next packet of the video into pkt_. False at the end.
@@ -211,8 +216,9 @@ bool Reader::read() {
   }
 }
 
-FramePtr Reader::next() { return native_ ? nextNative() : nextFFmpeg(); }
-FramePtr Reader::give(FramePtr f, int64_t pts) { lastPts_ = pts; f->index = index_++; f->pts = pts; f->time = pts * av_q2d(video()->time_base); return f; }
+void Reader::rest(double t) { const double tb = av_q2d(video()->time_base); while (onPacket && read()) if (pkt_->dts != AV_NOPTS_VALUE && pkt_->dts * tb > t) break; }
+FramePtr Reader::next() { return native_ ? nextNative() : halves_ ? nextHalf() : nextFFmpeg(); }
+FramePtr Reader::give(FramePtr f, int64_t pts) { if (!halves_) lastPts_ = pts; f->index = index_++; f->pts = pts; f->time = pts * av_q2d(unit()); return f; }
 
 FramePtr Reader::nextNative() {
   const double tb = av_q2d(video()->time_base);
@@ -238,19 +244,30 @@ void Reader::fallBack() {
 }
 
 FramePtr Reader::nextFFmpeg() {
+  int64_t pts; while (decode(from_, pts)) { FramePtr f = be_->wrap(frm_); av_frame_unref(frm_); if (f) return give(std::move(f), pts); } return nullptr;
+}
+
+/// A picture for every half of a picture. Each needs the ones before and after it.
+FramePtr Reader::nextHalf() {
+  const double small = av_q2d(unit()); const int64_t lasts = std::max<int64_t>(1, std::llround(1 / (fps_ * av_q2d(video()->time_base)))); auto out = [&](const AVFrame* f, int64_t at, int64_t n) { if (at * small < from_) return; if (FramePtr p = be_->wrap(f)) { p->pts = at; p->lasts = n; made_.push_back(std::move(p)); } };
+  while (made_.empty() && !over_) { int64_t pts; if (decode(from_ - 1.5 / fps_, pts)) { halves_->push(frm_, pts, lasts, out); av_frame_unref(frm_); } else { over_ = true; halves_->push(nullptr, 0, lasts, out); } }
+  if (made_.empty()) return nullptr; FramePtr f = std::move(made_.front()); made_.pop_front(); const int64_t at = f->pts; return give(std::move(f), at);
+}
+
+/// Decodes up to the first picture shown at or after `from` (seconds), into frm_. False at the end.
+bool Reader::decode(double from, int64_t& pts) {
   const double tb = av_q2d(video()->time_base);
   while (true) {
     const int r = avcodec_receive_frame(dec_, frm_);
     if (r == 0) {
-      int64_t pts = frm_->best_effort_timestamp;
+      pts = frm_->best_effort_timestamp;
       if (pts == AV_NOPTS_VALUE) pts = lastPts_ == AV_NOPTS_VALUE ? 0 : lastPts_ + std::max<int64_t>(1, (int64_t)std::llround(1 / (fps_ * tb)));
       if (lastPts_ != AV_NOPTS_VALUE && pts <= lastPts_) { av_frame_unref(frm_); continue; } // broken timestamps: keep time moving forward
-      if (pts * tb < from_) { lastPts_ = pts; av_frame_unref(frm_); continue; }
-      FramePtr f = be_->wrap(frm_); av_frame_unref(frm_); if (!f) { lastPts_ = pts; continue; } return give(std::move(f), pts);
+      lastPts_ = pts; if (pts * tb >= from) return true; av_frame_unref(frm_); continue;
     }
-    if (r == AVERROR_EOF || draining_) return nullptr; // (another error is a damaged picture: carry on with the next packet)
+    if (r == AVERROR_EOF || draining_) return false; // (another error is a damaged picture: carry on with the next packet)
     if (!read()) { avcodec_send_packet(dec_, nullptr); draining_ = true; continue; }
-    const int64_t pts = pkt_->pts; dec_->skip_frame = pts != AV_NOPTS_VALUE && pts * tb < from_ && dec_->thread_count == 1 ? AVDISCARD_NONREF : AVDISCARD_DEFAULT; // on the way to a jump's target only what later pictures need
+    const int64_t at = pkt_->pts; dec_->skip_frame = at != AV_NOPTS_VALUE && at * tb < from && dec_->thread_count == 1 ? AVDISCARD_NONREF : AVDISCARD_DEFAULT; // on the way to a jump's target only what later pictures need
     avcodec_send_packet(dec_, pkt_);
   }
 }

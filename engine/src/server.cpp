@@ -42,7 +42,7 @@ void Server::handle(const Json& j) {
   }
   else if (cmd == "watch") {
     const uint32_t g = (uint32_t)j["gen"].integer(1); gen_ = g; // the app numbers its requests, so it knows a patch's before the reply is there
-    unwatch(); PipelineOptions o; o.start = j["time"].num(); o.live = true; o.ahead = j["ahead"].num(20); o.reach = j["reach"].num(0); o.reserve = (int)j["reserve"].integer(0); o.stride = stride_; PipelineEvents ev;
+    unwatch(); PipelineOptions o; o.start = j["time"].num(); o.live = true; o.ahead = j["ahead"].num(20); o.reach = j["reach"].num(0); o.reserve = (int)j["reserve"].integer(0); o.stride = stride_; o.fields = fieldsOf(j["fields"].str("off")); PipelineEvents ev;
     ev.patch = [this, g](const PatchPtr& p) { patch(g, *p); }; ev.ready = [this, g](int64_t, double t, bool done, bool rested) { if (g == gen_) say(Json::object({{"event", "restored"}, {"gen", (int)g}, {"time", t}, {"done", done}, {"rested", rested}})); }; ev.error = [this, g](const std::string& e) { if (g == gen_) say(Json::object({{"event", "watchFailed"}, {"gen", (int)g}, {"error", e}})); };
     live_ = std::make_unique<Pipeline>(be_, pool_, o, ev); std::string err; reply(Json::object({{"ok", true}})); const std::string path = j["path"].str(); if (!live_->start(path, err)) { say(Json::object({{"event", "watchFailed"}, {"gen", (int)g}, {"error", err}})); live_.reset(); } else background_.push([path] { keepSpare(path); });
   }
@@ -78,7 +78,7 @@ void Server::endStream(const std::string& place) { auto it = media_.find(place);
 void Server::stream(const Json& j) {
   const int s = j["stream"].integer(); const std::string place = j["place"].str(); endStream(place); StreamOptions o; o.finished = j["finished"].boolean(); o.ahead = j["ahead"].num(30); o.stride = stride_;
   if (o.finished) { o.restore = j["restore"].boolean(true); o.extras = extrasOf(j); o.reach = j["reach"].num(0); o.reserve = (int)j["reserve"].integer(0); o.sound = j["sound"].boolean(true); o.exact = j["exact"].boolean(); }
-  o.hevc = j["hevc"].boolean(true); o.audio = j["audio"].integer(-1); o.delay = clampv(j["delay"].num(), -8., 60.);
+  o.hevc = j["hevc"].boolean(true); o.fields = fieldsOf(j["fields"].str("off")); o.audio = j["audio"].integer(-1); o.delay = clampv(j["delay"].num(), -8., 60.);
   if (const std::string p = j["path"].str(); p.rfind("feed:", 0) == 0) Feed::make(p.substr(5), [this](Json e) { say(e); }); // its data may still be on the way
   auto& m = media_[place]; m = std::make_shared<MediaStream>(be_, pool_, [this, s](const uint8_t* b, size_t n) { const uint32_t h = (uint32_t)s; send('M', &h, 4, b, n); return true; }, [this, s](const Json& i) { Json k = i; k.set("stream", s); say(k); });
   m->start(j["path"].str(), j["time"].num(), o); say(Json::object({{"id", j["id"]}, {"ok", true}}));
@@ -104,7 +104,7 @@ void Server::feed(const Json& j) {
 }
 
 void Server::convert(const Json& j) {
-  const std::string id = j["job"].str(); ExportOptions o; o.input = j["input"].str(); o.output = j["output"].str(); o.codec = j["codec"].str("hevc"); o.quality = j["quality"].num(0.65); o.start = j["start"].num(); o.end = j["end"].num(); o.stride = stride_; o.restore = j["restore"].boolean(true); o.extras = extrasOf(j); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; o.extras.fit = false;
+  const std::string id = j["job"].str(); ExportOptions o; o.input = j["input"].str(); o.output = j["output"].str(); o.codec = j["codec"].str("hevc"); o.quality = j["quality"].num(0.65); o.start = j["start"].num(); o.end = j["end"].num(); o.stride = stride_; o.restore = j["restore"].boolean(true); o.fields = fieldsOf(j["fields"].str("auto")); o.look = Look::of(j["look"]); o.sound = SoundLook::of(j["sound"]); o.extras = extrasOf(j); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; o.extras.fit = false;
   std::lock_guard<std::mutex> l(m_); if (auto it = jobs_.find(id); it != jobs_.end()) { if (it->second.th.joinable()) it->second.th.join(); jobs_.erase(it); } auto ex = std::make_shared<Exporter>(be_, pool_); Job& job = jobs_[id]; job.id = id; job.ex = ex;
   job.th = std::thread([this, id, o, ex] {
     std::string err; const bool ok = ex->run(o, [&](const ExportProgress& p) { say(Json::object({{"event", "progress"}, {"job", id}, {"done", p.done}, {"time", p.time}, {"fps", p.fps}, {"frames", p.frames}, {"scenes", p.scenes}})); }, err);

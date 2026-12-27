@@ -5,7 +5,7 @@
   if (globalThis.ladaPage) return globalThis.ladaPage(); // the same window with another document
   const SMALLEST = 400 * 225 /* previews are left alone */, PROBE = 'lada:' + crypto.randomUUID(), urls = new Map() /* address of a MediaSource -> its name */, known = new Set() /* videos */, spoilt = new WeakMap() /* videos that did not work out: with what, and until when they are left alone */, tries = new WeakMap(), holes = new WeakMap() /* parts of a video the app never got */;
   let state = null /* what the app says */, up = null /* the frame that carries data to the app */, now = null /* the video being improved */, status = '', moved = -1e9, timer = 0, heard = false, met = false, missed = false, lost = 0, late = 5000;
-  const ask = async (m) => { try { return await chrome.runtime.sendMessage(m); } catch { return undefined; } }, over = new AbortController(), on = (what, name, fn, more) => what.addEventListener(name, fn, { signal: over.signal, ...more }); // the extension may have been reloaded meanwhile
+  const ask = async (m) => { try { return await chrome.runtime.sendMessage(m); } catch { return undefined; } }, over = new AbortController(), on = (what, name, fn, more) => what.addEventListener(name, fn, { signal: over.signal, ...more }), worn = (v) => globalThis.berylLook?.worn(v) /* picture settings (look.js) */, dressed = (v, s) => [s.objectFit, s.objectPosition, s.objectViewBox || 'none', worn(v)?.look.tone || null]; // the extension may have been reloaded meanwhile
 
   // ---- the page's own script (hook.js) ----
   const talk = new MessageChannel(), meet = () => { document.dispatchEvent(new MessageEvent('lada:ports', { ports: [talk.port1] })); }, asked = (e) => { e.stopImmediatePropagation(); if (!met) meet(); };
@@ -57,8 +57,8 @@
     if (until) return say('later', `The app was opened after this video. It starts at ${Math.floor(until / 60)}:${String(Math.floor(until % 60)).padStart(2, '0')}, or when you jump.`);
     leave(); const n = tries.get(v)?.src === src ? tries.get(v).n + 1 : 0; tries.set(v, { src, n }); if (n > 8) { spoilt.set(v, { src, until: performance.now() + 60000 }); tries.delete(v); return; } // the page takes the frame away each time
     if (web) { source = 'web' + crypto.randomUUID(); up.port.postMessage({ op: 'web', source, url: src, from: location.href }); }
-    const c = new MessageChannel(), s = getComputedStyle(v), k = devicePixelRatio, mine = now = { video: v, src, source, web, port: c.port1, shift: [0, 0], style: '', full: false };
-    mine.host = frame('screen.html', { source, web, parts: state, fit: s.objectFit, at: s.objectPosition, screen: [Math.round(screen.width * k), Math.round(screen.height * k)], area: worth(v) }, [c.port2], () => { if (now === mine) { leave(); look(); } });
+    const c = new MessageChannel(), s = getComputedStyle(v), k = devicePixelRatio, mine = now = { video: v, src, source, web, port: c.port1, shift: [0, 0], style: '', dress: JSON.stringify(dressed(v, s)), full: false };
+    mine.host = frame('screen.html', { source, web, parts: state, dress: dressed(v, s), screen: [Math.round(screen.width * k), Math.round(screen.height * k)], area: worth(v) }, [c.port2], () => { if (now === mine) { leave(); look(); } });
     setTimeout(() => { if (now === mine && !mine.alive) fail(mine, 'failed', 'This page does not let the extension in.', 60); }, 12000); c.port1.onmessage = ({ data: m }) => { mine.alive = true; if (now !== mine) return; if (m.shown !== undefined) say(m.shown ? 'on' : 'starting', m.what); if (m.busy) say('busy'); if (m.failed) fail(mine, m.locked ? 'locked' : 'failed', m.failed, m.again); if (m.gone) { leave(); say('gone'); } };
     place(); v.after(mine.host); place(); sizes.observe(v); tell(); say('starting');
   }
@@ -69,10 +69,10 @@
   // ---- over the video ----
   /** Puts the frame exactly over the video, at the same height in the stack, so that the page's controls stay on top. */
   function place() {
-    if (!now) return; const { video: v, host, shift } = now, s = getComputedStyle(v), full = v.getRootNode().fullscreenElement === v, a = v.getBoundingClientRect(); let k = v.offsetWidth ? a.width / v.offsetWidth : 1; const turned = Math.abs(k - 1) > 0.01; if (!turned) k = 1; const css = {
+    if (!now) return; const { video: v, host, shift } = now, s = getComputedStyle(v), full = v.getRootNode().fullscreenElement === v, a = v.getBoundingClientRect(), mine = s.rotate !== 'none' || s.scale !== 'none', whole = mine ? v.offsetParent || document.documentElement : v; let k = whole.offsetWidth ? (mine ? whole.getBoundingClientRect() : a).width / whole.offsetWidth : 1; const turned = mine || Math.abs(k - 1) > 0.01; if (Math.abs(k - 1) <= 0.01) k = 1; const dress = dressed(v, s), said = JSON.stringify(dress), bar = v.controls && (v.paused || performance.now() - moved < 3500) ? 'min(96px,34%)' : '0px' /* the browser's own controls are part of the video */, cut = worn(v)?.cut || [0, 0]; if (said !== now.dress) { now.dress = said; now.port.postMessage({ dress }); } const css = {
       all: 'initial', display: s.display === 'none' ? 'none' : 'block', visibility: s.visibility, position: full ? 'fixed' : 'absolute', margin: '0', padding: '0', border: '0', background: 'none', overflow: 'hidden', 'box-sizing': 'border-box', 'max-width': 'none', 'max-height': 'none', 'min-width': '0', 'min-height': '0', 'pointer-events': 'none', opacity: s.opacity, 'color-scheme': 'light', right: 'auto', bottom: 'auto',
-      width: full ? '100vw' : `${turned ? v.offsetWidth : a.width}px`, height: full ? '100vh' : `${turned ? v.offsetHeight : a.height}px`, left: full ? '0' : `${(v.offsetLeft + shift[0]).toFixed(2)}px`, top: full ? '0' : `${(v.offsetTop + shift[1]).toFixed(2)}px`, 'z-index': full ? 'auto' : s.zIndex, transform: full ? 'none' : s.transform, 'transform-origin': s.transformOrigin, filter: s.filter, 'border-radius': s.borderRadius,
-      'clip-path': v.controls && (v.paused || performance.now() - moved < 3500) ? 'inset(0 0 min(96px,34%) 0)' : 'none' }; // the browser's own controls are part of the video
+      width: full ? '100vw' : `${turned ? v.offsetWidth : a.width}px`, height: full ? '100vh' : `${turned ? v.offsetHeight : a.height}px`, left: full ? '0' : `${(v.offsetLeft + shift[0]).toFixed(2)}px`, top: full ? '0' : `${(v.offsetTop + shift[1]).toFixed(2)}px`, 'z-index': full ? 'auto' : s.zIndex, transform: full ? 'none' : s.transform, 'transform-origin': s.transformOrigin, rotate: s.rotate, scale: s.scale, filter: dress[3] ? 'none' : s.filter /* browsers do not colour a frame in this way: it does that itself */, 'border-radius': s.borderRadius,
+      'clip-path': bar !== '0px' || cut[0] || cut[1] ? `inset(${cut[0]}px ${cut[1]}px max(${cut[0]}px,${bar}))` : 'none' };
     const text = Object.entries(css).map(([k, x]) => `${k}:${x}!important`).join(';'); if (text !== now.style) host.style.cssText = now.style = text; if (!host.isConnected) return;
     if (full !== now.full) { now.full = full; if (full) { host.popover = 'manual'; host.showPopover(); } else { host.hidePopover(); host.removeAttribute('popover'); } } if (full) return;
     const b = host.getBoundingClientRect(), dx = (a.left - b.left) / k, dy = (a.top - b.top) / k; if (b.width && Math.abs(dx) + Math.abs(dy) > 0.1 && !now.again) { shift[0] += dx; shift[1] += dy; now.again = true; place(); if (now) now.again = false; } // the frame may be placed from another corner than the video
@@ -103,7 +103,7 @@
     if (!chrome.runtime?.id) { clearInterval(beat); clearInterval(timer); over.abort(); leave(); up?.host.remove(); return; } if (document.hidden) return; // the extension was reloaded: another copy of this takes over
     heard = false; document.dispatchEvent(new Event(PROBE)); if (!heard) listen(); let any = false; for (const v of document.getElementsByTagName('video')) any = note(v) || any; if (met && !now) talk.port2.postMessage({}); if (up && !up.host.isConnected) carry(); if (any) look();
   }
-  globalThis.ladaPage = pulse; if (top === self) ask({ fresh: true }); listen(); look(); const beat = setInterval(pulse, 1000);
+  globalThis.ladaPage = pulse; globalThis.ladaPlace = place; if (top === self) ask({ fresh: true }); listen(); look(); const beat = setInterval(pulse, 1000);
 
   // ---- for the button in the browser's bar ----
   function say(what, more) { const s = JSON.stringify([what, more]); if (s === status || (status === '' && !what)) return; status = s; ask({ status: what, more }); }

@@ -2,6 +2,7 @@
 // The window under the button in the browser's bar: the same switches as in the app, what happens in this tab, and downloading its video
 // or opening it in the app.
 import { App } from './link.js';
+import { picture } from './picture.js';
 
 const $ = (s) => document.querySelector(s), [tab] = await chrome.tabs.query({ active: true, currentWindow: true }), order = ['on', 'starting', 'later', 'busy', 'locked', 'reload', 'failed', 'gone', 'off'], page = /^https?:/.test(tab?.url || ''); let state = null, here = {}, shown = '' /* the download the window is about */;
 const texts = {
@@ -31,5 +32,6 @@ async function watched() {
 async function offer(straight) {
   $('#offer').hidden = false; show(); const want = await watched(), hold = () => want.worth ? chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [want.frameId] }, func: () => globalThis.beryl?.hold() }).then(([r]) => r?.result) : null; berylOffer($('#offer'), want, { straight, hold, changed: (id) => { shown = id; } });
 }
+const own = picture(tab?.id, watched); $('#picture').hidden = !page; chrome.storage.session.onChanged.addListener((c) => { if (c[tabKey]) own.again(); }); // a video has begun meanwhile
 $('#download').addEventListener('click', () => offer(false)); $('#watch').addEventListener('click', () => offer(true));
 const wanted = await chrome.storage.local.get({ button: true }); $('#button').checked = wanted.button; $('#button').addEventListener('change', (e) => chrome.storage.local.set({ button: e.target.checked }));

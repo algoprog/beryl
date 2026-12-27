@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 // Small shared helpers: timing, logging, a bounded blocking queue and a minimal JSON value.
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -60,6 +61,24 @@ template <class T> class Queue {
  private:
   size_t cap_; std::deque<T> q_; std::mutex m_; std::condition_variable notEmpty_, notFull_; bool closed_ = false, aborted_ = false;
 };
+
+/// A few threads that share out work for whole pictures: run(n, f) calls f(0) to f(n - 1), and comes back when all of them are done.
+class Hands {
+ public:
+  explicit Hands(int n) { for (int i = 0; i < n; i++) threads_.emplace_back([this] { work(); }); }
+  ~Hands() { { std::lock_guard<std::mutex> l(m_); stop_ = true; } cv_.notify_all(); for (auto& t : threads_) t.join(); }
+  void run(int n, const std::function<void(int)>& f) {
+    std::unique_lock<std::mutex> turn(turn_, std::try_to_lock); if (!turn || n < 2) { for (int i = 0; i < n; i++) f(i); return; } // they are busy with somebody else's
+    { std::lock_guard<std::mutex> l(m_); f_ = &f; n_ = n; next_ = 0; busy_ = threads_.size(); round_++; } cv_.notify_all(); for (int i; (i = next_++) < n;) f(i);
+    std::unique_lock<std::mutex> l(m_); done_.wait(l, [&] { return !busy_; });
+  }
+ private:
+  std::mutex turn_, m_; std::condition_variable cv_, done_; const std::function<void(int)>* f_ = nullptr; std::atomic<int> next_{0}; int n_ = 0; size_t busy_ = 0; uint64_t round_ = 0; bool stop_ = false; std::vector<std::thread> threads_;
+  void work() {
+    for (uint64_t seen = 0;;) { const std::function<void(int)>* f; int n; { std::unique_lock<std::mutex> l(m_); cv_.wait(l, [&] { return stop_ || round_ != seen; }); if (stop_) return; seen = round_; f = f_; n = n_; } for (int i; (i = next_++) < n;) (*f)(i); std::lock_guard<std::mutex> l(m_); if (!--busy_) done_.notify_one(); }
+  }
+};
+inline Hands& hands() { static Hands h(std::min(3, std::max(1, (int)std::thread::hardware_concurrency() - 1))); return h; }
 
 /// Minimal JSON value, enough for the line protocol with the app.
 class Json {

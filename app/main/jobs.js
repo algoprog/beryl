@@ -15,11 +15,11 @@ export class Jobs {
     for (let i = 2; existsSync(f) || this.list.some((j) => j.output === f && (j.state === 'waiting' || j === this.running())); i++) f = path.join(dir, `${base} ${i}${ext}`); return f;
   }
   add(files, o) {
-    for (const f of files) this.list.push({ id: String(this.next++), input: f.path, name: path.basename(f.path), output: this.output(f.path, o), codec: o.codec, quality: o.quality, format: o.format, restore: o.restore !== false, upscale: !!o.upscale, smooth: !!o.smooth, start: f.start || 0, end: f.end || 0, duration: f.duration || 0, state: 'waiting', done: 0, fps: 0, left: 0 }); this.pump();
+    for (const f of files) this.list.push({ id: String(this.next++), input: f.path, name: path.basename(f.path), output: this.output(f.path, o), codec: o.codec, quality: o.quality, format: o.format, restore: o.restore !== false, upscale: !!o.upscale, smooth: !!o.smooth, fields: f.fields, look: f.look, sound: f.sound /* what was set for this video only, in the engine's words */, start: f.start || 0, end: f.end || 0, duration: f.duration || 0, state: 'waiting', done: 0, fps: 0, left: 0 }); this.pump();
   }
   async pump() {
     this.changed(this.list); if (this.running()) return; const j = this.list.find((x) => x.state === 'waiting'); if (!j) return; j.state = 'working'; j.began = Date.now(); this.changed(this.list);
-    try { await this.engine.ready(); await this.engine.request('convert', { job: j.id, input: j.input, output: j.output, codec: j.codec, quality: j.quality, restore: j.restore, upscale: j.upscale, smooth: j.smooth, start: j.start, end: j.end }); } catch (e) { j.state = 'failed'; j.error = e.message; this.pump(); }
+    try { await this.engine.ready(); await this.engine.request('convert', { job: j.id, input: j.input, output: j.output, codec: j.codec, quality: j.quality, restore: j.restore, upscale: j.upscale, smooth: j.smooth, fields: j.fields, look: j.look, sound: j.sound, start: j.start, end: j.end }); } catch (e) { j.state = 'failed'; j.error = e.message; this.pump(); }
   }
   event(m) {
     const j = this.list.find((x) => x.id === m.job); if (!j) return;

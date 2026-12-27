@@ -3,6 +3,7 @@
 // seen while it has the right picture; before that, and whenever the app can not keep up, one sees the page's video.
 import { App, greeted } from './link.js';
 import { StreamSource } from './stream.js';
+import { filterFor } from './tone.js';
 
 const video = document.querySelector('video'), cues = document.querySelector('#cues'), clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const MOST = 14, FAR = 0.35, HIDDEN = 8000; // seconds: the longest run-up; further off than this it jumps; ms out of sight until the work stops
@@ -10,7 +11,7 @@ const MOST = 14, FAR = 0.35, HIDDEN = 8000; // seconds: the longest run-up; furt
 greeted((first, [port]) => {
   const { source } = first, place = crypto.randomUUID(); let { parts, area } = first, at = null /* where the page's video is */, stream = null, from = 0 /* the picture is made from here on */, running = false, shown = null, painted = false, stalls = 0, hidden = 0, busy = false, info = null, soon = 0, better = 0, played = 0, told = 0, rested = false, fast = false /* at such a speed there are pictures enough */, gap = 0 /* how far in front of the video that was when it was asked for */;
   let takes = 1 /* seconds the app needs until the first picture is there */, begun = 0, came = 0 /* when that was asked for, and when it came */, pace = [] /* how far the work was, and when */;
-  video.style.objectFit = first.fit; video.style.objectPosition = first.at; const key = (p) => `${p.restore} ${p.upscale} ${p.smooth}`;
+  const colours = filterFor('colours'); document.body.append(colours.el); const dress = ([fit, at, part, tone]) => { if (tone) colours.set(tone); Object.assign(video.style, { objectFit: fit, objectPosition: at, objectViewBox: part, filter: tone ? 'url(#colours)' : '' }); }; dress(first.dress); const key = (p) => `${p.restore} ${p.upscale} ${p.smooth}`;
   const app = new App({
     message(m, bytes) {
       if (m.event === 'state') { if (!begun && m.takes) takes = clamp(m.takes, 0.4, 8); step(); } else if (m.event === 'media') stream?.data(bytes); else if (m.event === 'free') { if (busy && !(m.playing && at?.paused)) { busy = false; begin(); } }
@@ -67,7 +68,7 @@ greeted((first, [port]) => {
   }
   const paint = () => { painted = !video.seeking; video.requestVideoFrameCallback(paint); if (running && !shown) step(); }; video.requestVideoFrameCallback(paint); setInterval(step, 100); video.addEventListener('seeked', step);
   port.onmessage = ({ data: m }) => {
-    if (m.parts) { const other = key(m.parts) !== key(parts); parts = m.parts; if (other && stream && at) begin(!at.paused); } if (m.area) area = m.area; if (m.hidden !== undefined) { if (!m.hidden) hidden = 0; else hidden ||= performance.now(); }
+    if (m.dress) dress(m.dress); if (m.parts) { const other = key(m.parts) !== key(parts); parts = m.parts; if (other && stream && at) begin(!at.paused); } if (m.area) area = m.area; if (m.hidden !== undefined) { if (!m.hidden) hidden = 0; else hidden ||= performance.now(); }
     if (m.time !== undefined) { at = m; if (parts.smooth && fast !== m.rate >= 1.5) { fast = !fast; if (stream) begin(!m.paused); } const said = at.cues.join('\n').replace(/<[^>]*>/g, ''); if (cues.textContent !== said) cues.replaceChildren(...(said ? [Object.assign(document.createElement('span'), { textContent: said })] : [])); } step();
   };
   port.postMessage({ hello: true }); globalThis.lada = () => ({ wanted: at && wanted(), there: video.currentTime, shown, running, from, stalls, takes, busy, ahead: at && stream ? stream.end(wanted()) - wanted() : 0, info, at, rate: video.playbackRate, id: stream?.id }); // for looking into it

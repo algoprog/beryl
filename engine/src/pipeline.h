@@ -23,6 +23,7 @@ struct PipelineOptions {
   double ahead = 20;            // always work this many seconds in front of the playhead,
   double reach = 0; int reserve = 0; // and go on, up to `reach` seconds, until `reserve` patches are ready: parts without mosaics cost none, so the next ones get a head start
   int detectors = 2, stride = 1; bool enabled = true;
+  Fields fields = Fields::Keep; // the same as where the pictures are shown from, or the patches would not find them
   std::function<bool()> busy;   // while others need the chips more: only the `ahead` seconds
   std::function<bool()> stopped; // for video from a browser: do not wait for it any longer
 };

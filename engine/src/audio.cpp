@@ -6,7 +6,7 @@ namespace lp {
 
 AudioTranscoder::~AudioTranscoder() { avcodec_free_context(&dec_); avcodec_free_context(&enc_); swr_free(&swr_); av_frame_free(&frm_); av_packet_free(&pkt_); }
 
-bool AudioTranscoder::open(const AVStream* in, bool globalHeader, std::string& err) {
+bool AudioTranscoder::open(const AVStream* in, bool globalHeader, std::string& err, const SoundLook* look) {
   const AVCodec* d = avcodec_find_decoder(in->codecpar->codec_id); if (!d) { err = "no decoder for this sound"; return false; }
   dec_ = avcodec_alloc_context3(d); avcodec_parameters_to_context(dec_, in->codecpar); dec_->pkt_timebase = in->time_base; tb_ = in->time_base;
   if (avcodec_open2(dec_, d, nullptr) < 0) { err = "can't decode this sound"; return false; }
@@ -18,8 +18,12 @@ bool AudioTranscoder::open(const AVStream* in, bool globalHeader, std::string& e
     if (globalHeader) enc_->flags |= AV_CODEC_FLAG_GLOBAL_HEADER; if (avcodec_open2(enc_, e, nullptr) < 0) avcodec_free_context(&enc_);
   }
   if (!enc_) { err = "can't encode this sound"; return false; }
-  frm_ = av_frame_alloc(); pkt_ = av_packet_alloc(); fifo_.resize((size_t)enc_->ch_layout.nb_channels); return true;
+  frm_ = av_frame_alloc(); pkt_ = av_packet_alloc(); fifo_.resize((size_t)enc_->ch_layout.nb_channels);
+  if (look && look->shapes()) { shaper_ = std::make_unique<SoundShaper>(*look, enc_->ch_layout.nb_channels, av_channel_layout_index_from_channel(&enc_->ch_layout, AV_CHAN_FRONT_CENTER), enc_->sample_rate); skip_ = (size_t)shaper_->held(); } return true;
 }
+
+/// `n` samples of every channel on their way to the encoder.
+void AudioTranscoder::add(std::vector<std::vector<float>>& v, size_t n) { if (shaper_) shaper_->run(v, 0, n); const size_t s = std::min(skip_, n); skip_ -= s; for (size_t c = 0; c < fifo_.size(); c++) fifo_[c].insert(fifo_[c].end(), v[c].begin() + (long)s, v[c].begin() + (long)n); }
 
 void AudioTranscoder::drain(bool flush, const std::function<void(AVPacket*)>& out) {
   const int n = enc_->frame_size > 0 ? enc_->frame_size : 1024, ch = enc_->ch_layout.nb_channels; size_t at = 0; const size_t all = fifo_[0].size();
@@ -40,10 +44,11 @@ bool AudioTranscoder::feed(const AVPacket* p, const std::function<void(AVPacket*
     if (!swr_) { swr_alloc_set_opts2(&swr_, &enc_->ch_layout, AV_SAMPLE_FMT_FLTP, enc_->sample_rate, &frm_->ch_layout, (AVSampleFormat)frm_->format, frm_->sample_rate, 0, nullptr); if (!swr_ || swr_init(swr_) < 0) { swr_free(&swr_); av_frame_unref(frm_); return false; } }
     const int64_t t = frm_->best_effort_timestamp == AV_NOPTS_VALUE ? AV_NOPTS_VALUE : av_rescale_q(frm_->best_effort_timestamp, tb_, enc_->time_base);
     if (next_ == AV_NOPTS_VALUE) next_ = t == AV_NOPTS_VALUE ? 0 : t;
-    else if (t != AV_NOPTS_VALUE) { const int64_t gap = t - (next_ + (int64_t)fifo_[0].size()); if (gap > enc_->sample_rate / 10 && gap < (int64_t)enc_->sample_rate * 60) for (auto& v : fifo_) v.insert(v.end(), (size_t)gap, 0.f); } // holes in the sound stay, as silence
+    else if (t != AV_NOPTS_VALUE) { const int64_t gap = t - (next_ + (int64_t)fifo_[0].size() + (shaper_ ? shaper_->held() - (int64_t)skip_ : 0)); if (gap > enc_->sample_rate / 10 && gap < (int64_t)enc_->sample_rate * 60) { std::vector<std::vector<float>> none((size_t)ch, std::vector<float>((size_t)gap, 0.f)); add(none, (size_t)gap); } } // holes in the sound stay, as silence
     const int cap = swr_get_out_samples(swr_, frm_->nb_samples); std::vector<std::vector<float>> o((size_t)ch, std::vector<float>((size_t)std::max(1, cap))); uint8_t* ptr[8] = {}; for (int c = 0; c < ch; c++) ptr[c] = (uint8_t*)o[(size_t)c].data();
-    const int got = swr_convert(swr_, ptr, cap, (const uint8_t**)frm_->extended_data, frm_->nb_samples); for (int c = 0; c < ch && got > 0; c++) fifo_[(size_t)c].insert(fifo_[(size_t)c].end(), o[(size_t)c].begin(), o[(size_t)c].begin() + got); av_frame_unref(frm_);
+    const int got = swr_convert(swr_, ptr, cap, (const uint8_t**)frm_->extended_data, frm_->nb_samples); if (got > 0) add(o, (size_t)got); av_frame_unref(frm_);
   }
+  if (!p && shaper_) { std::vector<std::vector<float>> none((size_t)ch, std::vector<float>((size_t)shaper_->held(), 0.f)); add(none, none[0].size()); }
   if (!fifo_[0].empty() || !p) drain(p == nullptr, out); return true;
 }
 

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Beryl",
-  "version": "1.5.0",
-  "description": "Restores, sharpens and smooths the videos you watch, downloads them, and opens them in the Beryl app on this computer.",
+  "version": "1.6.0",
+  "description": "Restores, sharpens and smooths the videos you watch, sets their picture, downloads them, and opens them in the Beryl app on this computer.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkY2NdUppdCmcPuXscIYi2jYJfmmBLXdsgvJ/Af2OlBTJU6ja5F+YELMFMIfReAySH0jJVa/+8ugNVN57qaMlYvGgHac+T1T5k7WvyMGeihbBG955wMr6gNv4Z+k7ReqwgQQsb8JFnn49ImTCTju00DvlLEH8y96C6Kag7c+TLG14+dpj2rSR2K5Twk9NklGM5Zb7msAz517nxRzKT/01XDvMp8hNRu6coz28Gih0AqH63D797Yx6zDDENORsIaemjjp0IWsN0erYWYTnAy2z9PGws1eG5MvIyxmIewwqsCCv2jpRnmSFmLCYosPkRZs4QQD4KgWxceWc+8BkKjO16wIDAQAB",
   "minimum_chrome_version": "130",
   "incognito": "split",

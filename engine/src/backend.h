@@ -18,8 +18,11 @@ inline bool overlaps(const Box& a, const Box& b) { return a.l < b.r && b.l < a.r
 struct ColorInfo { int matrix = 709; bool full = false; int bits = 8; };
 
 /// A decoded picture. Backends derive from it and keep the pixels wherever is fastest (GPU surface, system memory).
-struct Frame { virtual ~Frame() = default; int width = 0, height = 0; int64_t index = 0, pts = 0; double time = 0; ColorInfo color; bool hardware = false; };
+struct Frame { virtual ~Frame() = default; int width = 0, height = 0; int64_t index = 0, pts = 0, lasts = 0; /* for how long, in the same unit; 0: not known */ double time = 0; ColorInfo color; bool hardware = false; };
 using FramePtr = std::shared_ptr<Frame>;
+
+/// The pixels of a picture in normal memory: grey, then both colours in turn, at half the size. 10 bits sit at the top of 16. `hold` keeps them there.
+struct Pixels { uint8_t* data[2] = {}; ptrdiff_t stride[2] = {}; int width = 0, height = 0, bits = 8; float shift[2] = {0.25f, 0}; /* how far left and above of the middle of its four pixels a colour is, in its own size */ std::shared_ptr<void> hold; };
 
 /// Probability map of one detection at the detector's mask resolution. Cell (i,j) is centred at frame pixel (ox + i*sx, oy + j*sy).
 struct MaskMap { int w = 0, h = 0; float ox = 0, oy = 0, sx = 1, sy = 1; std::vector<uint8_t> v; };
@@ -118,6 +121,9 @@ class Backend {
   virtual bool restore(Window& w, const std::function<void(int, std::vector<uint8_t>&&)>& out, const std::atomic<bool>& cancel, int priority) = 0;
   /// The picture to encode: `f` with patches blended in, as 4:2:0 with `bits` per sample. Returns `f` itself when nothing changes.
   virtual FramePtr composite(const FramePtr& f, const std::vector<PatchPtr>& patches, int bits) = 0;
+  /// For what the processor does with pictures that come from composite(): an empty one like `f` of another size, and what is in one.
+  virtual FramePtr blank(const Frame& f, int width, int height) = 0;
+  virtual Pixels pixels(const Frame& f, bool write) = 0;
   /// Super-resolution and pictures in between; null where a platform has neither. The networks load with the first call.
   virtual std::unique_ptr<PictureMaker> makePictures(const EnhanceOptions&, std::string& err) { err = "Super-resolution and 60 fps are not available on this computer."; return nullptr; }
   /// Gets these ready ahead of time: their first use takes much longer than the second.

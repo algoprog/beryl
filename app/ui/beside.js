@@ -21,11 +21,11 @@ export class Beside {
     l.push(f); while (l.length > KEEP) l.shift().close(); if (l.length === 1 || this.main.paused) this.changed();
   }
   /** The picture that is on screen at `t`, if it is there. */
-  at(t) { const l = this.pictures, m = this.main; while (l.length > 1 && l[1].timestamp / 1e6 <= t + 2e-3) l.shift().close(); if (!l.length || l[0].timestamp / 1e6 <= t + 2e-3) return l[0]; if (m.paused && this.video.currentTime > m.currentTime + 1e-3) this.#go(m.currentTime); return null; }
+  at(t) { const l = this.pictures, v = this.video; while (l.length > 1 && l[1].timestamp / 1e6 <= t + 2e-3) l.shift().close(); if (!l.length || l[0].timestamp / 1e6 <= t + 2e-3) return l[0]; if (this.main.paused && v.currentTime > t + 1e-3) this.#go(t); /* it has begun already when the next picture here comes: at 60 a second they are not at the same moments */ return null; }
   /** Keeps it a little in front of the first player. */
   follow() {
     const v = this.video, m = this.main; if (!this.on || v.readyState < 1 || v.seeking) return; const off = v.currentTime - m.currentTime, front = FRONT * Math.max(1, m.playbackRate);
-    if (m.paused || m.seeking) { if (!v.paused) v.pause(); if (off < -0.01 || off > 0.3) this.#go(m.currentTime); return; }
+    if (m.paused || m.seeking) { if (!v.paused) v.pause(); if (off < -0.02 || off > 0.3) this.#go(m.currentTime); return; }
     if (Math.abs(off - front) > 0.3 * Math.max(1, m.playbackRate)) this.#go(m.currentTime + front); else v.playbackRate = m.playbackRate * clamp(1 - 2 * (off - front), 0.8, 1.25); if (v.paused && !v.ended) v.play().catch(() => {});
   }
   #go(t) { this.video.currentTime = this.stream ? this.stream.seek(t) : t; }

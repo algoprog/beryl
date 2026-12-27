@@ -46,22 +46,33 @@ void keepSpare(const std::string& path);
 /// Closes the files that were left open for the next jump.
 void closeKept();
 
+/// Pictures of old recordings that hold two halves (fields.h): they stay as they are, become two where the file says it of them, or all do.
+enum class Fields { Keep, Marked, All };
+Fields fieldsOf(const std::string& name); // "off", "auto" or "on"
+class Halves;
+
 class Reader {
  public:
-  ~Reader() { close(); }
+  Reader(); ~Reader();
   /// `keep`: only the pictures are wanted, and the file stays open for the next reader of it (jumps while watching). "feed:ID" is
   /// video from a browser: `from` is where it will be read from first, `stopped` ends waiting for more of it.
-  bool open(const std::string& path, Backend& be, std::string& err, bool keep = false, double from = 0, std::function<bool()> stopped = {});
+  bool open(const std::string& path, Backend& be, std::string& err, bool keep = false, double from = 0, std::function<bool()> stopped = {}, Fields fields = Fields::Keep);
   void close();
   /// Following next() calls return frames shown at or after `t` seconds (container time).
   void seek(double t);
   /// Next picture in display order, or null at the end.
   FramePtr next();
+  /// No more pictures are wanted: goes on up to `t` (seconds) for the other streams only.
+  void rest(double t);
   AVFormatContext* format() const { return fmt_; }
   AVStream* video() const { return vs_ < 0 ? nullptr : fmt_->streams[vs_]; }
   /// Size and colour of the pictures; not always what decodes them.
   AVCodecContext* decoder() const { return dec_; }
-  double fps() const { return fps_; }
+  /// Pictures a second; twice as many as in the file when each half becomes one.
+  double fps() const { return halves_ ? 2 * fps_ : fps_; }
+  /// What the pictures' times count: as in the file, or half of that where one picture becomes two.
+  AVRational unit() const { AVRational r = video()->time_base; if (halves_) av_reduce(&r.num, &r.den, r.num, (int64_t)r.den * 2, INT32_MAX); return r; }
+  bool halved() const { return !!halves_; }
   /// It ended because the browser's video goes on in another quality.
   double more() const { return feed_ ? feed_->more() : -1; }
   /// Packets of the other streams, in file order (used when converting).
@@ -71,8 +82,9 @@ class Reader {
   int vs_ = -1; double fps_ = 30, from_ = -1e18; int64_t index_ = 0, lastPts_ = AV_NOPTS_VALUE; int skip_ = 0 /* packets to pass over at most while looking for a key picture */;
   bool draining_ = false, fresh_ = true /* nothing was read yet */, keep_ = false; std::string path_; std::vector<int64_t> heard_, again_; // last packet of each stream given to onPacket; those up to again_ are read a second time
   std::unique_ptr<FeedReader> feed_; std::function<bool()> stopped_; int64_t shift_ = 0; // from the times in it to those of the page
+  std::unique_ptr<Halves> halves_; std::deque<FramePtr> made_; bool over_ = false; // two pictures from one
   std::unique_ptr<PacketDecoder> native_; std::deque<int64_t> flight_; std::map<int64_t, FramePtr> ready_; int64_t safe_ = INT64_MIN; // no later packet is shown before this
-  bool openFeed(double from, std::string& err); bool openDecoder(std::string& err); bool read(); void fallBack(); FramePtr give(FramePtr f, int64_t pts); FramePtr nextNative(); FramePtr nextFFmpeg();
+  bool openFeed(double from, std::string& err); bool openDecoder(std::string& err); bool read(); void fallBack(); FramePtr give(FramePtr f, int64_t pts); FramePtr nextNative(); FramePtr nextFFmpeg(); FramePtr nextHalf(); bool decode(double from, int64_t& pts);
 };
 
 /// Small JPEG previews for the seek bar and the library; keeps the file open between calls.

@@ -20,5 +20,5 @@
   const at = (v, x, y) => { const r = v.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
   /** The video at a place in the window, whatever the page has laid over it. */
   function under(x, y, root = document) { let v = null; for (const one of root.querySelectorAll('video')) if (at(one, x, y)) v = one; if (v) return v; for (const e of root.elementsFromPoint(x, y)) { const r = inner(e); if (r && (v = under(x, y, r))) return v; } return null; }
-  globalThis.beryl = { about, best, under, empty, hold };
+  globalThis.beryl = { about, best, under, empty, hold, /** The one that best() has found. */ get last() { return last; } };
 })();

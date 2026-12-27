@@ -186,6 +186,9 @@ class VulkanBackend : public Backend {
     return o;
   }
 
+  FramePtr blank(const Frame& fr, int w, int h) override { auto o = std::make_shared<VulkanFrame>(static_cast<const VulkanFrame&>(fr)); o->width = w; o->height = h; o->at = Layout::of(w, h, o->color.bits); o->px = store_->get(o->at.bytes()); return o->px ? o : nullptr; }
+  Pixels pixels(const Frame& fr, bool) override { auto& f = static_cast<const VulkanFrame&>(fr); Pixels p; p.hold = f.px; p.data[0] = f.px.get(); p.data[1] = f.px.get() + f.at.chroma(); p.stride[0] = p.stride[1] = f.at.stride; p.width = f.width; p.height = f.height; p.bits = f.color.bits; std::copy(f.chromaShift, f.chromaShift + 2, p.shift); return p; }
+
   std::unique_ptr<PictureMaker> makePictures(const EnhanceOptions& o, std::string& err) override { if (!enhance_) { err = why_; return nullptr; } if (!enhance_->load(o.upscale, o.between, err)) return nullptr; return makeVulkanMaker(enhance_, o); }
   void warm(bool upscale, bool between) override {
     EnhanceOptions o; o.width = 2560; o.height = 1440; o.upscale = upscale; o.between = between; o.rate = 30; std::string err; auto maker = makePictures(o, err); if (!maker) return; EnhancedPtr last; for (int i = 0; i < 2; i++) { auto e = maker->prepare(grey(1280, 720)); if (!e) return; if (between && last) maker->between(*last, *e, 0.5f); else maker->finish(*e); last = e; }

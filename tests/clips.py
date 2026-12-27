@@ -10,6 +10,7 @@ SOURCE is any ordinary video of 10 s or more; the tests were made with the open 
   OUT/main.mp4                       three shots, with one, no and two mosaics; main_true.mp4 is the same without pixelation
   OUT/long.mp4 fast60.mp4 many.mp4   a mosaic all the time: 40 s, 60 pictures a second, three mosaics at once
   OUT/stream                         long.mp4 as a list of small files, as many websites have it (only when asked for with --only)
+  OUT/own                            a bar that moves, recorded in halves; two sound tracks with different tones (only when asked for with --only)
   OUT/talk.mkv                       somebody speaks Spanish (only when asked for with --only, from long.mp4); .json: what and when
 """
 import argparse, json, math, os, re, struct, subprocess, tempfile
@@ -133,6 +134,31 @@ FORMATS = {
 }
 
 
+def own(folder):
+    os.makedirs(folder, exist_ok=True); W, H = 640, 480
+
+    def bar(x):  # a light bar on grey: brightness, then two small planes without colour
+        y = np.full((H, W), 90, np.uint8); y[:, int(x):int(x) + 80] = 200; return y
+    with av.open(folder + "/halves.mp4", "w") as o:  # 25 pictures a second, each of two moments: the upper lines first
+        s = o.add_stream("libx264", rate=25, options={"crf": "12", "preset": "veryfast", "x264-params": "tff=1"}); s.width, s.height, s.pix_fmt = W, H, "yuv420p"; g = av.filter.Graph(); a, m, z = g.add("buffer", f"video_size={W}x{H}:pix_fmt=yuv420p:time_base=1/25"), g.add("setfield", "tff"), g.add("buffersink"); a.link_to(m); m.link_to(z); g.configure()
+        for k in range(125):
+            y = bar(20 + 2 * (2 * k + 1)); y[0::2] = bar(20 + 2 * 2 * k)[0::2]; f = av.VideoFrame.from_ndarray(np.vstack([y, np.full((H // 2, W), 128, np.uint8)]), format="yuv420p"); f.pts = k; f.time_base = Fraction(1, 25); g.push(f); f = g.pull(); f.pts = k; f.time_base = Fraction(1, 25)
+            for p in s.encode(f): o.mux(p)
+        for p in s.encode(None): o.mux(p)
+    with av.open(folder + "/tracks.mp4", "w") as o:  # silence for two seconds, then 500 Hz in the first track and 2000 Hz in the second
+        s = o.add_stream("libx264", rate=25, options={"crf": "16", "preset": "veryfast"}); s.width, s.height, s.pix_fmt = W, H, "yuv420p"; sounds = [(o.add_stream("aac", rate=48000, layout="stereo"), hz) for hz in (500, 2000)]
+        for (t, _), l in zip(sounds, ("eng", "ell")): t.metadata["language"] = l
+        for k in range(200):
+            f = av.VideoFrame.from_ndarray(np.vstack([bar(20 + 2 * k), np.full((H // 2, W), 128, np.uint8)]), format="yuv420p"); f.pts = k; f.time_base = Fraction(1, 25)
+            for p in s.encode(f): o.mux(p)
+        for p in s.encode(None): o.mux(p)
+        for t, hz in sounds:
+            for k in range(8 * 48000 // 1024):
+                n = (k * 1024 + np.arange(1024)) / 48000; x = (0.1 * np.sin(2 * np.pi * hz * n) * (n >= 2)).astype(np.float32); f = av.AudioFrame.from_ndarray(np.stack([x, x]), format="fltp", layout="stereo"); f.sample_rate = 48000; f.pts = k * 1024; f.time_base = Fraction(1, 48000)
+                for p in t.encode(f): o.mux(p)
+            for p in t.encode(None): o.mux(p)
+
+
 def number(frame):
     a = frame.to_ndarray(format="gray") if frame.format.name.startswith("yuv") else frame.reformat(format="gray").to_ndarray(); s = a.shape[1] / 1280
     return sum(1 << b for b in range(12) if a[round(50 * s), round((50 + 20 * b) * s)] > 128)
@@ -157,6 +183,7 @@ def main():
     for f in files.values(): f.close()
     if "rot90.mp4" in files: turned(os.path.join(formats, "rot90.mp4"))
     if only and "stream" in only: stream(os.path.join(out, "long.mp4"), os.path.join(out, "stream")); print("stream")
+    if only and "own" in only: own(os.path.join(out, "own")); print("own")
     if only and "talk.mkv" in only: talk(os.path.join(out, "long.mp4"), os.path.join(out, "talk.mkv")); print("talk.mkv")
     if want("rich.mkv"): rich(os.path.join(formats, "silent.mp4"), os.path.join(formats, "rich.mkv"))
     for n in sorted(os.listdir(formats)):  # read back with FFmpeg's own decoders, so the tests do not depend on the engine's
