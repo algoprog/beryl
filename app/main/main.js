@@ -13,6 +13,7 @@ import { Jobs } from './jobs.js';
 import { Link } from './link.js';
 import { Models } from './models.js';
 import { isWeb, Online } from './online.js';
+import { Save } from './save.js';
 import { episodes, videosIn } from './series.js';
 import { Small } from './small.js';
 import { Speech } from './speech.js';
@@ -55,8 +56,11 @@ for (const kind of ['patch', 'media', 'subtitle']) engine.on(kind, (data) => por
 // ---- the small player ----
 const small = new Small({ kept: { get: () => store.data.small, set: (b) => { store.data.small = b; store.save(); } }, tell: (what) => tell('small', what), hidden: !!process.env.LADA_HIDDEN });
 
+// ---- what is taken out of a video ----
+const folder = (name) => process.env.LADA_PROFILE ? own(name === 'pictures' ? 'Pictures' : 'Downloads') : app.getPath(name), saved = new Save({ window: () => win, small: () => small.on ? small.window : null, folder });
+
 // ---- videos from websites ----
-const online = new Online({ engine, own, temp: path.join(app.getPath('temp'), process.env.LADA_PROFILE ? `beryl-${process.pid}` : 'beryl'), folder: () => process.env.LADA_PROFILE ? own('Downloads') : app.getPath('downloads'), kept: () => store.data.settings.history, changed: worked, finished: ended, fetching: (s) => tell('program', s), lost: (error) => port?.postMessage({ kind: 'event', data: { event: 'webLost', error } }) });
+const online = new Online({ engine, own, temp: path.join(app.getPath('temp'), process.env.LADA_PROFILE ? `beryl-${process.pid}` : 'beryl'), folder: () => folder('downloads'), kept: () => store.data.settings.history, changed: worked, finished: ended, fetching: (s) => tell('program', s), lost: (error) => port?.postMessage({ kind: 'event', data: { event: 'webLost', error } }) });
 
 // ---- subtitles that are made here ----
 const speech = new Speech({ dir: engineDir, models: new Models(process.env.BERYL_MODELS || own('models'), { fetch: (url, o) => net.fetch(url, o) }), folder: (always) => always || (store.data.settings.history && !online.now?.unkept) ? own('made') : '', input: (file) => online.sound(file) });
@@ -131,7 +135,7 @@ function menu() {
   const m = (label, accelerator, id) => ({ label, accelerator, registerAccelerator: !!accelerator, click: () => { if (!win) createWindow(); tell('menu', id); } }), part = (label, id) => ({ label, type: 'checkbox', checked: store.data.settings[id], click: () => tell('menu', id) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ label: app.name, submenu: [{ role: 'about' }, m('Check for Updates…', '', 'updates'), { type: 'separator' }, m('Settings…', 'Cmd+,', 'settings'), { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
-    { label: 'File', submenu: [m('Open Video…', 'CmdOrCtrl+O', 'open'), m('Open Link…', 'CmdOrCtrl+U', 'openLink'), { type: 'separator' }, m('Add Subtitle File…', '', 'addSubtitles'), m('Make Subtitles…', '', 'makeSubtitles'), { type: 'separator' }, m('Convert Videos…', 'CmdOrCtrl+Shift+O', 'convertFiles'), m('Downloads and Conversions', 'CmdOrCtrl+J', 'queue'), { type: 'separator' }, ...(mac ? [{ role: 'close' }] : [m('Settings…', 'Ctrl+,', 'settings'), { type: 'separator' }, { role: 'quit' }])] },
+    { label: 'File', submenu: [m('Open Video…', 'CmdOrCtrl+O', 'open'), m('Open Link…', 'CmdOrCtrl+U', 'openLink'), { type: 'separator' }, m('Add Subtitle File…', '', 'addSubtitles'), m('Make Subtitles…', '', 'makeSubtitles'), { type: 'separator' }, m('Convert Videos…', 'CmdOrCtrl+Shift+O', 'convertFiles'), m('Downloads and Conversions', 'CmdOrCtrl+J', 'queue'), { type: 'separator' }, m('Save Picture…', 'CmdOrCtrl+S', 'savePicture'), { type: 'separator' }, ...(mac ? [{ role: 'close' }] : [m('Settings…', 'Ctrl+,', 'settings'), { type: 'separator' }, { role: 'quit' }])] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'View', submenu: [part('Restore Pixelated Areas', 'restore'), part('Super-Resolution', 'upscale'), part('60 Pictures a Second', 'smooth'), { type: 'separator' }, m('Compare With Original', 'CmdOrCtrl+B', 'compare'), m('Show Original', 'CmdOrCtrl+D', 'original'), { type: 'separator' }, m('Zoom In', 'CmdOrCtrl+Plus', 'zoomIn'), { ...m('Zoom In', 'CmdOrCtrl+=', 'zoomIn'), visible: false, acceleratorWorksWhenHidden: true } /* the same key without Shift */, m('Zoom Out', 'CmdOrCtrl+-', 'zoomOut'), m('Whole Picture', 'CmdOrCtrl+0', 'zoomOff'), { type: 'separator' }, m('Turn Right', 'CmdOrCtrl+Shift+R', 'turnRight'), m('Turn Left', 'CmdOrCtrl+Shift+L', 'turnLeft'), m('Mirror', '', 'mirror'), { type: 'separator' }, m('Sound', 'CmdOrCtrl+E', 'sound'), m('Picture', 'CmdOrCtrl+I', 'picture'), m('Subtitles', 'CmdOrCtrl+T', 'subtitles'), { type: 'separator' }, m('Small Player', '', 'small'), { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'reload' }, { role: 'toggleDevTools' }])] },
     { label: 'Playback', submenu: [m('Next Video', '', 'next'), m('Previous Video', '', 'previous'), { type: 'separator' }, m('Next Chapter', '', 'nextChapter'), m('Previous Chapter', '', 'previousChapter'), { type: 'separator' }, m('Faster', '', 'faster'), m('Slower', '', 'slower'), { type: 'separator' }, m('Repeat From Here', '', 'partFrom'), m('Repeat To Here', '', 'partTo'), m('Repeat No Part', '', 'partNone'), { type: 'separator' }, m('Speed, Repeating and Chapters', 'CmdOrCtrl+P', 'playback'), m('Playlist', 'CmdOrCtrl+L', 'playlist'), m('Add Videos to Playlist…', '', 'addToList')] },
@@ -163,7 +167,7 @@ handle('saveMade', async (a) => {
   try { if (web) await mkdir(dir, { recursive: true }); await writeFile(file, text, { flag: 'wx' }); return file; } catch (e) { if (e.code === 'EEXIST' && await readFile(file, 'utf8').catch(() => '') === text) return file; if (!/^(EEXIST|EACCES|EPERM|EROFS)$/.test(e.code)) throw e; }
   const r = await dialog.showSaveDialog(win, { defaultPath: file, filters: [{ name: 'Subtitles', extensions: ['srt'] }] }); if (r.canceled) return ''; await writeFile(r.filePath, text); return r.filePath;
 });
-handle('setSettings', set); handle('browserFolder', () => { const d = extension(true); link.start(); if (!process.env.LADA_HIDDEN) shell.showItemInFolder(d); }); handle('browserAddress', () => clipboard.writeText('chrome://extensions'));
+handle('savePicture', (bytes, o) => saved.picture(bytes, o)); handle('setSettings', set); handle('browserFolder', () => { const d = extension(true); link.start(); if (!process.env.LADA_HIDDEN) shell.showItemInFolder(d); }); handle('browserAddress', () => clipboard.writeText('chrome://extensions'));
 handle('episodes', (file) => isWeb(file) ? [] : episodes(file)); handle('videosIn', videosIn); handle('lengthOf', async (file) => isWeb(file) ? 0 : (await engine.request('probe', { path: file })).info.duration); handle('pictureAt', (url, page) => online.pictureAt(url, page)); handle('keepPlaylist', (l) => store.keep(l));
 handle('remember', (item) => { store.remember(item); return recent(); }); handle('forget', (p) => { store.forget(p); speech.forget(p); if (!p || isWeb(p)) online.forget(p); if (!p) app.clearRecentDocuments?.(); return recent(); });
 handle('convert', (files, options) => jobs.add(files, options)); handle('job', (id, what) => { if (!id || id[0] === 'd') online.downloads.act(id, what); if (id[0] !== 'd') jobs.act(id, what); }); handle('reveal', (f) => shell.showItemInFolder(f));
