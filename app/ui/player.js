@@ -79,6 +79,8 @@ export class Player extends EventTarget {
   get time() { return this.video.readyState || this.stream ? this.video.currentTime : this.start || 0; }
   get duration() { const d = this.video.duration; return Number.isFinite(d) && d > 0 ? d : this.file?.info?.duration || 0; }
   get playing() { return this.wantPlay; }
+  /** A time here as seconds from the beginning of the file, as the engine counts them when it is to take out a part. */
+  since(t) { return Math.max(0, t + this.offset - (this.file.info.startTime || 0)); }
   /** 1 is as fast as it was filmed. It stays for the videos after this one. */
   get rate() { return this.video.playbackRate; } set rate(v) { this.video.defaultPlaybackRate = this.video.playbackRate = clamp(Math.round(v * 100) / 100, 0.25, 4); }
   /** The number of the sound track that is heard, or -1. */

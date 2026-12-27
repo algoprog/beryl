@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0
 // Takes something out of a video to keep: the picture that is on the screen, a part of it, an overview. Where it goes is asked each time.
 import { dialog } from './dialogs.js';
-import { clock, errorText, fileName, h, lada } from './lib.js';
+import { bytes, clock, errorText, fileName, h, lada } from './lib.js';
+import { lookOf } from './own.js';
+import { tone } from './tone.js';
 
 const PLACES = [['copy', 'copy', 'Copy'], ['pictures', 'image', 'In Pictures'], ['beside', 'folder', 'Next to the Video'], ['choose', 'more', 'Choose…']];
 /** 62.5 as "1.02": file names can have no colon. */
 export const dotted = (t, long) => clock(t, long).replaceAll(':', '.');
 
+/** Seconds that a GIF can last. */
+export const LONGEST = 30;
+const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
+
 export class Saver {
-  /** `small()`: the small player. */
-  constructor({ player, controls, say, small }) { Object.assign(this, { player, controls, say, small }); }
+  /** `small()`: the small player. `queue`: the list that parts are in while they are saved. `mark()`: shows where the marks of a part are set. */
+  constructor({ player, controls, say, small, queue, mark }) { Object.assign(this, { player, controls, say, small, queue, mark, busy: false, parts: new Set() }); }
 
   /** What is on the screen, as many pixels as the video has: with all that is improved and set, only what is seen of it, and without subtitles. */
   #take() {
@@ -19,6 +25,36 @@ export class Saver {
   /** The picture of this moment. */
   async picture() {
     const p = this.player, { file } = p; if (!file?.info || p.error || this.busy) return; if (!(p.shown >= 0)) { this.say('There is no picture yet'); return; } const c = this.#take(), t = p.shown; await this.#keep(c, { type: 'image/png' }, { title: `Picture at ${clock(t)}`, what: `at ${dotted(t, p.duration >= 3600)}`, note: `${c.width} × ${c.height}` });
+  }
+
+  /** The part that is marked: "cut", as it is in the file, or "gif", as it is seen here, its longer side `size` pixels. */
+  async part(kind, { size = 480 } = {}) {
+    const p = this.player, { file, part, own, duration } = p; if (!file?.info || p.error) return; if (!part) { this.mark(); return; } const gif = kind === 'gif', open = !Number.isFinite(part.to) || part.to >= duration, to = Math.min(part.to, duration), long = duration >= 3600; if (gif && to - part.from > LONGEST + 0.05) { this.say(`A GIF can have at most ${LONGEST} seconds. Mark a shorter part.`); return; }
+    const { videoCodec: video, audio } = file.info, span = [part.from, to].map((t) => clock(t, long)); try {
+      const id = await lada.savePart(kind, { path: file.path, name: file.name, what: span.join('-').replaceAll(':', '.'), label: `${gif ? 'GIF, ' : ''}${span.join(' to ')}`, codecs: { video, sounds: audio.map((a) => a.codec) }, start: p.since(part.from), end: open && !gif ? 0 : p.since(to), ...(gif && { size, restore: p.wants.restore && !p.engine.without, fields: own.picture.stripes, look: lookOf(own.picture) }) });
+      if (!id) return; this.parts.add(id); this.say(gif ? 'Making the GIF…' : 'Saving the part…', 'Show', () => { this.small().back(); this.queue().toggle(true); }); this.jobs(this.queue().jobs);
+    } catch (e) { this.say(`Not saved: ${errorText(e)}`); }
+  }
+  /** Tells what has become of them. `list`: everything that is being saved. */
+  jobs(list) { for (const j of list) if (this.parts.has(j.id) && ['done', 'failed', 'cancelled'].includes(j.state)) { this.parts.delete(j.id); if (j.state === 'done') this.#told({ file: j.output }); else if (j.state === 'failed') this.say(`Not saved: ${j.error}`); } }
+
+  /** Many small pictures of the whole video on one, each with its time. `step(n, of)`: how far it is. */
+  async overview(step = () => {}) {
+    const p = this.player, { file } = p; if (!file?.info || p.error || this.busy) return; this.busy = true; try {
+      const { info } = file, { picture: own } = p.own, ratio = this.controls.ratio, long = info.duration >= 3600, [columns, W, rows] = ratio > 1.2 ? [4, 480, 5] : ratio > 0.8 ? [5, 380, 4] : [7, 270, 3], H = Math.round(W / ratio), most = columns * rows, few = Math.max(1, Math.min(most, Math.floor(info.duration * 2))), n = few > columns ? few - few % columns : few, each = info.duration / n;
+      const turn = ((info.rotation + own.turn) / 90) % 4, [w, h_] = turn % 2 ? [H, W] : [W, H], colour = painter(tone(own)), found = []; // w and h_: as the small pictures come
+      for (let k = 0; k < n; k++) {
+        step(k + 1, n); if (p.file !== file) return; const b = await lada.thumb(file.path, (info.startTime || 0) + (k + 0.5) * each, Math.min(1920, w), { stamp: true, near: each / 2 }).catch(() => null); if (!b) continue;
+        const at = new DataView(b.buffer, b.byteOffset, 8).getFloat64(0, true) - (info.startTime || 0); found.push([Math.max(0, at), await createImageBitmap(new Blob([b.subarray(8)], { type: 'image/jpeg' }))]);
+      }
+      if (p.file !== file) return; if (!found.length) throw new Error('no pictures could be read'); const across = Math.min(columns, found.length), pad = 30, gap = 10, top = 104, width = Math.max(760, 2 * pad + across * W + (across - 1) * gap), left = (width - across * W - (across - 1) * gap) / 2, down = Math.ceil(found.length / columns), c = new OffscreenCanvas(width, top + down * H + (down - 1) * gap + pad), g = c.getContext('2d', { alpha: false }), cell = new OffscreenCanvas(W, H), i = cell.getContext('2d', { alpha: false, willReadFrequently: !!colour });
+      g.fillStyle = '#101216'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = i.imageSmoothingQuality = 'high'; g.textBaseline = 'alphabetic'; g.fillStyle = '#f2f3f5'; g.font = `600 27px ${FONT}`; g.fillText(fitting(g, file.name, width - 2 * left), left, 50); g.fillStyle = '#9aa1ac'; g.font = `500 19px ${FONT}`; g.fillText([clock(info.duration), `${info.width} × ${info.height}`, info.size > 0 && bytes(info.size)].filter(Boolean).join('  ·  '), left, 80); g.font = `600 17px ${FONT}`;
+      for (const [k, [at, img]] of found.entries()) {
+        i.setTransform(1, 0, 0, 1, W / 2, H / 2); if (own.mirror) i.scale(-1, 1); i.rotate(turn * Math.PI / 2); i.drawImage(img, -w / 2, -h_ / 2, w, h_); img.close(); if (colour) { const px = i.getImageData(0, 0, W, H); colour(px.data); i.putImageData(px, 0, 0); }
+        const x = left + (k % columns) * (W + gap), y = top + Math.floor(k / columns) * (H + gap); g.save(); g.beginPath(); g.roundRect(x, y, W, H, 9); g.clip(); g.drawImage(cell, x, y); g.restore(); const text = clock(at, long), wide = Math.ceil(g.measureText(text).width) + 16; g.fillStyle = '#000000b0'; g.beginPath(); g.roundRect(x + W - wide - 9, y + H - 35, wide, 26, 6); g.fill(); g.fillStyle = '#fff'; g.fillText(text, x + W - wide - 1, y + H - 16);
+      }
+      this.busy = false; await this.#keep(c, { type: 'image/jpeg', quality: 0.9 }, { title: 'Overview', what: 'overview', note: `${found.length} pictures, ${c.width} × ${c.height}` });
+    } catch (e) { this.say(`No overview: ${errorText(e)}`); } finally { this.busy = false; }
   }
 
   /** Asks where the picture on this canvas is to go, and puts it there. */
@@ -33,4 +69,12 @@ export class Saver {
     } catch (e) { this.say(`Not saved: ${errorText(e)}`); } finally { this.busy = false; }
   }
   #told(r) { if (r.copied) this.say('Copied'); else this.say(`Saved as “${fileName(r.file)}”`, 'Show', () => lada.reveal(r.file)); }
+}
+
+/** As much of a text as fits into this width. */
+function fitting(g, text, width) { if (g.measureText(text).width <= width) return text; let n = text.length; while (n > 1 && g.measureText(`${text.slice(0, n)}…`).width > width) n--; return `${text.slice(0, n).trimEnd()}…`; }
+/** Colours as they are set (tone.js), for the numbers of a picture; null when they stay as they are. */
+function painter(t) {
+  if (!t) return null; const curve = Float32Array.from({ length: 256 }, (_, v) => Math.min(1, Math.max(0, t.gain * (v / 255) ** t.power + t.lift)) * 255), m = t.mix;
+  return (d) => { for (let i = 0; i < d.length; i += 4) { const r = curve[d[i]], g = curve[d[i + 1]], b = curve[d[i + 2]]; d[i] = m[0] * r + m[1] * g + m[2] * b; d[i + 1] = m[3] * r + m[4] * g + m[5] * b; d[i + 2] = m[6] * r + m[7] * g + m[8] * b; } };
 }

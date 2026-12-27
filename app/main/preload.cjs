@@ -4,10 +4,10 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const call = (name) => (...args) => ipcRenderer.invoke(name, ...args);
 contextBridge.exposeInMainWorld('lada', {
   platform: process.platform,
-  start: call('start'), openDialog: call('openDialog'), folderDialog: call('folderDialog'), open: call('open'), thumb: call('thumb'), engine: call('engine'),
+  start: call('start'), openDialog: call('openDialog'), folderDialog: call('folderDialog'), open: call('open'), thumb: call('thumb'), /* path, time, width, { stamp, near }: see engine/src/server.cpp */ engine: call('engine'),
   find: call('find'), findEntry: call('findEntry'), findMore: call('findMore'), giveUp: call('giveUp'), download: call('download'), downloadAll: call('downloadAll'),
   subtitleDialog: call('subtitleDialog'), subtitlesNear: call('subtitlesNear'), subtitleFile: call('subtitleFile'), fonts: call('fonts'),
-  made: call('made'), readMade: call('readMade'), saveMade: call('saveMade'), savePicture: call('savePicture'), make: call('make'), makingAt: call('makingAt'), stopMaking: call('stopMaking'), leaveMade: call('leaveMade'), modelsMissing: call('modelsMissing'),
+  made: call('made'), readMade: call('readMade'), saveMade: call('saveMade'), savePicture: call('savePicture'), savePart: call('savePart'), make: call('make'), makingAt: call('makingAt'), stopMaking: call('stopMaking'), leaveMade: call('leaveMade'), modelsMissing: call('modelsMissing'),
   setSettings: call('setSettings'), remember: call('remember'), forget: call('forget'),
   episodes: call('episodes'), videosIn: call('videosIn'), lengthOf: call('lengthOf'), pictureAt: call('pictureAt'), keepPlaylist: call('keepPlaylist'),
   convert: call('convert'), job: call('job'), reveal: call('reveal'), external: call('external'), fullscreen: call('fullscreen'), small: call('small'), close: call('close'), playing: call('playing'), chrome: call('chrome'), browserFolder: call('browserFolder'), browserAddress: call('browserAddress'), update: call('update'), up: call('up'), taken: call('taken'), tour: call('tour'),

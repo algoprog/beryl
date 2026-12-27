@@ -12,6 +12,12 @@ const baseOf = (file, name) => isWeb(file) ? nameOf(name) : path.basename(file, 
 /** A name that nothing has yet in this folder. */
 export function free(dir, base, ext) { let f = path.join(dir, `${base}.${ext}`); for (let i = 2; existsSync(f); i++) f = path.join(dir, `${base} ${i}.${ext}`); return f; }
 
+const MP4 = { video: ['h264', 'hevc', 'av1', 'vp9'], sounds: ['aac', 'ac3', 'eac3', 'mp3', 'alac', 'opus', 'flac'] };
+/** The kinds of files that a part of this video can become, the best one first: the same as the video, or for an old kind one that is usual today. An MKV holds everything. */
+function endings(video, { video: v, sounds }) {
+  const own = isWeb(video) ? '' : path.extname(video).slice(1).toLowerCase().replace('m4v', 'mp4'), fits = MP4.video.includes(v) && sounds.every((s) => MP4.sounds.includes(s)); return [...new Set([['mp4', 'mov', 'mkv', 'webm'].includes(own) ? own : fits ? 'mp4' : 'mkv', 'mkv', ...(fits ? ['mp4'] : [])])];
+}
+
 export class Save {
   /** `window()`: the one that system panels belong to; `small()`: the small player, or null. `folder(name)`: "pictures" or "downloads" of this computer. */
   constructor({ window, small, folder }) { Object.assign(this, { window, small, folder }); }
@@ -30,7 +36,12 @@ export class Save {
     const to = /\.jpe?g$/i.test(file) ? 'jpg' : /\.png$/i.test(file) ? 'png' : ext; await writeFile(file, to === ext ? b : to === 'jpg' ? nativeImage.createFromBuffer(b).toJPEG(94) : nativeImage.createFromBuffer(b).toPNG()); return { file };
   }
   /** Asks for a file with the panel of the system. Returns "" when the person did not want it after all. */
-  async where({ base, ext, video, kinds }) { const dir = isWeb(video) ? this.folder('downloads') : path.dirname(video), o = { defaultPath: free(dir, base, ext), filters: kinds }, r = await (this.small() ? dialog.showSaveDialog(o) : dialog.showSaveDialog(this.window(), o)); return r.canceled || !r.filePath ? '' : path.extname(r.filePath) ? r.filePath : `${r.filePath}.${ext}`; }
+  async where({ base, ext, video, kinds }) {
+    const dir = isWeb(video) ? this.folder('downloads') : path.dirname(video), o = { defaultPath: free(dir, base, ext), filters: kinds }, r = await (this.small() ? dialog.showSaveDialog(o) : dialog.showSaveDialog(this.window(), o)), file = r.canceled ? '' : r.filePath || ''; if (!file) return '';
+    return kinds.some((k) => k.extensions.includes(path.extname(file).slice(1).toLowerCase())) ? file : free(path.dirname(file), path.basename(file), ext); // (typed without its ending)
+  }
+  /** Asks where a part of a video is to go. `kind`: "cut" or "gif"; `what` it is ("1.23-1.40"); `codecs`: { video, sounds } of the video. */
+  part(kind, { path: video, name, what, codecs }) { const ends = kind === 'gif' ? ['gif'] : endings(video, codecs); return this.where({ base: `${baseOf(video, name)} ${what}`, ext: ends[0], video, kinds: ends.map((e) => ({ name: e === 'webm' ? 'WebM' : e.toUpperCase(), extensions: [e] })) }); }
   /** The same choice as in the window (ui/save.js), as a menu: for the small player. */
   #ask(web) { return new Promise((done) => { const item = (label, where) => ({ label, click: () => done(where) }); Menu.buildFromTemplate([item('Copy Picture', 'copy'), item('Save in Pictures', 'pictures'), ...(web ? [] : [item('Save Next to the Video', 'beside')]), item('Save As…', 'choose')]).popup({ window: this.small() || this.window(), callback: () => setTimeout(() => done(''), 50) }); }); }
 }
