@@ -90,6 +90,8 @@ class PacketDecoder {
 };
 
 struct BackendOptions { std::string resources; std::string detector = "fast"; int lanes = 4; bool verbose = false; };
+/// Whether the pictures are to be left alone: the app asks for that after the engine has stopped while it got the graphics chip ready.
+inline bool leaveAlone() { const char* g = getenv("BERYL_GPU"); return g && !strcmp(g, "none"); }
 
 class Backend {
  public:

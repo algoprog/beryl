@@ -12,7 +12,7 @@ static const char kNone[] = "No graphics chip with Vulkan was found. Installing 
 #endif
 
 bool Gpu::load(std::string& err, bool exact) {
-  static std::once_flag once; static bool ok = false;
+  if (leaveAlone()) { err = kNone; return false; } static std::once_flag once; static bool ok = false;
   std::call_once(once, [] {
     const char* own = getenv("BERYL_VULKAN"); std::string driver = own ? own : ""; // (a driver of one's own, for tests)
 #ifdef __APPLE__

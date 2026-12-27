@@ -5,15 +5,17 @@ import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
+const STOPPED = process.platform === 'darwin' ? 'Beryl’s engine stopped when it wanted to use this Mac’s graphics chip.' : 'Beryl’s engine stopped when it wanted to use the graphics chip. Installing the newest driver of the graphics card usually helps.';
+
 export class Engine extends EventEmitter {
   /** `extra`: more arguments for it. */
-  constructor(dir, extra = []) { super(); this.dir = dir; this.extra = extra; this.next = 1; this.waiting = new Map(); this.state = { phase: 'off', done: 0 }; this.crashes = 0; }
+  constructor(dir, extra = []) { super(); this.dir = dir; this.extra = extra; this.next = 1; this.waiting = new Map(); this.state = { phase: 'off', done: 0 }; this.crashes = 0; this.careful = false /* it runs without the graphics chip, because it did not run with it */; this.whole = true /* as far as is known, it comes up here with all that it can do: a newer version has to, too */; }
   get binary() { return path.join(this.dir, process.platform === 'win32' ? 'lada-engine.exe' : 'lada-engine'); }
 
   start(detector = 'fast') {
     this.detector = detector; this.stopping = false; this.set({ phase: 'loading', done: 0 });
     if (!existsSync(this.binary)) { this.set({ phase: 'failed', error: 'The restoration engine is missing from this copy of the app.' }); return; }
-    const p = this.proc = spawn(this.binary, ['serve', '--detector', detector, '--resources', path.join(this.dir, 'resources'), ...this.extra], { stdio: ['pipe', 'pipe', 'pipe'], cwd: this.dir, windowsHide: true });
+    const p = this.proc = spawn(this.binary, ['serve', '--detector', detector, '--resources', path.join(this.dir, 'resources'), ...this.extra], { stdio: ['pipe', 'pipe', 'pipe'], cwd: this.dir, windowsHide: true, env: this.careful ? { ...process.env, BERYL_GPU: 'none' } : process.env });
     let head = Buffer.alloc(5), headFill = 0, body = null, fill = 0, kind = 0;
     p.stdout.on('data', (chunk) => { // u32 length | u8 kind | payload
       let i = 0;
@@ -35,17 +37,18 @@ export class Engine extends EventEmitter {
   ended(p, why, never) {
     if (p !== this.proc) return; this.proc = null; for (const w of this.waiting.values()) w.reject(new Error('The engine stopped.')); this.waiting.clear(); if (this.stopping) return;
     this.emit('crash', why); this.crashes++; if (this.stopping) return; // someone had enough of it
-    if (never) this.set({ phase: 'failed', error: never }); else if (this.state.phase === 'loading' || this.crashes > 3) this.set({ phase: 'failed', error: this.state.error || 'The restoration engine stopped working.', detail: why });
+    if (never) this.set({ phase: 'failed', error: never });
+    else if (this.state.phase === 'loading' || this.crashes > 3) { if (this.careful) this.set({ phase: 'failed', error: this.state.error || 'The restoration engine stopped working.', detail: why }); else { this.careful = true; this.crashes = 0; this.start(this.detector); } } // a graphics driver can take the engine down with it: videos play without it
     else { this.set({ phase: 'loading', done: 0 }); setTimeout(() => { if (!this.stopping && !this.proc) this.start(this.detector); }, 400 * this.crashes); }
   }
 
-  set(s) { this.state = { ...this.state, ...s }; this.emit('state', this.state); }
+  set(s) { this.state = { ...this.state, ...s }; if (/^(ready|failed)$/.test(s.phase)) this.whole = s.phase === 'ready' && !this.careful; this.emit('state', this.state); }
 
   message(kind, b) {
     if (kind !== 'J') { if (kind === 'T') { const id = b.readUInt32LE(0), w = this.waiting.get(id); this.waiting.delete(id); w?.resolve(b.subarray(4)); } else this.emit({ P: 'patch', S: 'subtitle' }[kind] || 'media', b.buffer); return; }
     const m = JSON.parse(b.toString('utf8'));
     if (m.event) {
-      if (m.event === 'loading') this.set({ phase: 'loading', done: m.done }); else if (m.event === 'ready') { this.set({ phase: 'ready', done: 1, device: m.device, error: '', without: m.without || '' /* why it can not improve pictures here */ }); setTimeout(() => { this.crashes = 0; }, 30000).unref?.(); }
+      if (m.event === 'loading') this.set({ phase: 'loading', done: m.done }); else if (m.event === 'ready') { this.set({ phase: 'ready', done: 1, device: m.device, error: '', without: this.careful ? STOPPED : m.without || '' /* why it can not improve pictures here */ }); setTimeout(() => { this.crashes = 0; }, 30000).unref?.(); }
       else if (m.event === 'fatal') this.set({ phase: 'failed', error: m.error }); else this.emit('event', m);
       return;
     }

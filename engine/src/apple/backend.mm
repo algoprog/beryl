@@ -84,6 +84,7 @@ class AppleBackend : public Backend {
   explicit AppleBackend(BackendOptions o) : opt_(std::move(o)), enhance_(std::make_shared<EnhanceModels>(opt_.resources + "/models")) {}
   ~AppleBackend() override { if (vt_) av_buffer_unref(&vt_); for (auto& p : pools_) CVPixelBufferPoolRelease(p.second); }
   std::string name() const override { return std::string("Apple silicon (") + (gpu_.dev ? gpu_.dev.name.UTF8String : "GPU") + " + Neural Engine)"; }
+  std::string without() const override { return leaveAlone() ? "Beryl can not use this Mac's Neural Engine." : ""; }
 
   bool load(std::string& err, const std::function<void(double, const char*)>& progress) override {
     if (!gpu_.load(opt_.resources + "/gpu.metallib", err)) return false;
@@ -96,7 +97,7 @@ class AppleBackend : public Backend {
       a.blendingEnabled = YES; a.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha; a.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha; a.sourceAlphaBlendFactor = MTLBlendFactorZero; a.destinationAlphaBlendFactor = MTLBlendFactorOne;
       d.fragmentFunction = [gpu_.lib newFunctionWithName:@"patch_f"]; patch_[k] = [gpu_.dev newRenderPipelineStateWithDescriptor:d error:&e]; if (!copy_[k] || !patch_[k]) { err = "GPU compositing set-up failed"; return false; }
     }
-    restorer_ = std::make_unique<Restorer>(gpu_, opt_.lanes); std::atomic<int> done{0}; const double total = 10;
+    if (leaveAlone()) return true; restorer_ = std::make_unique<Restorer>(gpu_, opt_.lanes); std::atomic<int> done{0}; const double total = 10;
     std::string e1, e2; bool ok1 = false, ok2 = false;
     std::thread a([&] { @autoreleasepool { ok1 = restorer_->load(opt_.resources + "/models", e1, [&](const char* w) { progress(++done / total, w); }); } });
     std::thread b([&] { @autoreleasepool { ok2 = setDetector(opt_.detector, e2); progress(++done / total, "detector"); } });
@@ -112,7 +113,7 @@ class AppleBackend : public Backend {
   }
 
   bool setDetector(const std::string& which, std::string& err) override {
-    auto d = std::make_shared<Detector>(); d->name = which; d->path = opt_.resources + "/models/detector_" + which + ".mlmodelc";
+    if (leaveAlone()) return true; auto d = std::make_shared<Detector>(); d->name = which; d->path = opt_.resources + "/models/detector_" + which + ".mlmodelc";
     if (!d->shape(0, err)) return false; // landscape first, the others when a video needs them
     std::lock_guard<std::mutex> l(m_); det_ = d; return true;
   }
@@ -212,6 +213,7 @@ class AppleBackend : public Backend {
   }
 
   std::unique_ptr<PictureMaker> makePictures(const EnhanceOptions& o, std::string& err) override {
+    if (!(err = without()).empty()) return nullptr;
     if (!enhance_->load(o.upscale, o.between, err)) return nullptr; return makeAppleMaker(gpu_, enhance_, o, [this](const AppleFrame& like, int w, int h, int bits) { return blank(like, w, h, bits); });
   }
 

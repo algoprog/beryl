@@ -82,12 +82,12 @@ const renewed = windows && process.argv.includes('--updated') ? updates.state.la
 let handing = null /* how the new version goes in once Beryl has ended */, leaving = false /* the computer is being shut down */, there = false;
 /** Opened only to see whether it comes up, nobody is there to be told anything. */
 const updateState = () => trying ? { ...updates.state, last: null } : updates.state;
-function renew(how, words = []) { handing = { how, words: [...words, ...(engine.state.phase === 'ready' ? ['--worked'] : [])] }; app.quit(); }
+function renew(how, words = []) { handing = { how, words: [...words, ...(engine.state.phase === 'ready' && engine.whole ? ['--worked'] : [])] }; app.quit(); }
 /** Nobody would notice now: nothing is at work, no video is open, and the computer was not touched for five minutes. */
 const still = async () => powerMonitor.getSystemIdleTime() >= 300 && !busy() && !link.busy && !(win && !await win.webContents.executeJavaScript(`document.body.dataset.view === 'home' && !document.querySelector('dialog[open], #tour')`).catch(() => false));
 /** This version is up: its window is, and so is the engine, unless that did not work before either. Then a trial is over. */
 function up() {
-  const { phase } = engine.state; if (there || (win && !(up.page && (phase === 'ready' || (phase === 'failed' && !process.argv.includes('--worked')))))) return; there = true; updates.up(); if (trying) setTimeout(() => { if (trying) app.quit(); }, 1500);
+  if (there || (win && !(up.page && /^(ready|failed)$/.test(engine.state.phase) && (engine.whole || !process.argv.includes('--worked'))))) return; there = true; updates.up(); if (trying) setTimeout(() => { if (trying) app.quit(); }, 1500);
 }
 /** Somebody wants to see it. */
 function appear() { if (trying) { trying = false; if (mac) app.dock.show(); } if (!win) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); } }
@@ -181,7 +181,7 @@ app.on('before-quit', (e) => {
   app.quitting = true; icon?.destroy(); icon = null; engine.stop(); link.stop(); speech.close(); online.stop(); store?.flush();
 });
 app.on('will-quit', () => { // a new version that is ready goes in now, if it may. Nobody waits for it then, so it is only opened to see whether it comes up
-  const h = handing || (updates.alone && !trying && !leaving && { how: 'try', words: ['--worked'] }); if (h && updates.state.ready) try { updates.handOver(h.how, h.words); } catch (e) { console.error('the new version was not put in place:', e.message); }
+  const h = handing || (updates.alone && !trying && !leaving && { how: 'try', words: engine.whole ? ['--worked'] : [] }); if (h && updates.state.ready) try { updates.handOver(h.how, h.words); } catch (e) { console.error('the new version was not put in place:', e.message); }
 });
 app.whenReady().then(() => {
   if (trying && mac) app.dock.hide(); powerMonitor.on('shutdown', () => { leaving = true; });
