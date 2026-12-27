@@ -47,7 +47,7 @@ function worked() { const r = jobs.running() || jobs.running(true), d = online.d
 /** One of them came to its end. */
 function ended(j) {
   if (!win && !busy()) engine.stop(); // nobody needs it any more
-  if (win?.isFocused() || !Notification.isSupported() || j.state === 'cancelled') return; const secret = gone /* it is hidden: no names then */, done = j.state === 'done', what = { cut: ['Part saved', 'The part was not saved'], gif: ['GIF saved', 'The GIF was not saved'], download: ['Download finished', 'Download failed'] }[j.kind] || ['Conversion finished', 'Conversion failed'], n = new Notification({ title: what[done ? 0 : 1], body: secret ? '' : done ? path.basename(j.output) : `${j.name}: ${j.error}` }); n.on('click', () => { win?.show(); if (done) shell.showItemInFolder(j.output); }); n.show();
+  if (win?.isFocused() || !Notification.isSupported() || j.state === 'cancelled') return; const secret = gone /* it is hidden: no names then */, done = j.state === 'done', what = { cut: ['Part saved', 'The part was not saved'], gif: ['GIF saved', 'The GIF was not saved'], download: ['Download finished', 'Download failed'] }[j.kind] || ['Conversion finished', 'Conversion failed'], n = new Notification({ title: what[done ? 0 : 1], body: secret ? '' : done ? path.basename(j.output) : `${j.name}: ${j.error}` }); n.on('click', () => { if (!small.on) win?.show(); if (done) shell.showItemInFolder(j.output); }); n.show();
 }
 engine.on('state', (s) => { tell('engine', s); up(); }); engine.on('event', (m) => { if (!m.job && !m.download) port?.postMessage({ kind: 'event', data: m }); }); // the same way as the patches, so their order holds
 engine.on('crash', (why) => console.error('engine stopped:', why));

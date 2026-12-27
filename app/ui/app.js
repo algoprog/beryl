@@ -48,7 +48,7 @@ async function play(path, how, known = seen(path, how?.item)) {
 function playOne(x) { if (player.file && !player.error && keyOf(x) === list.at) player.play(); else play(x.path, x.web && { ...x.web, name: x.name }); }
 /** The video that comes next, or the one before. */
 function go(n) { if (body.dataset.view !== 'player' || tour.on) return; const x = n > 0 ? list.next : list.previous; if (x) playOne(x); else toast(n > 0 ? 'There is no next video' : 'There is no video before this one'); }
-mediaKeys(player, (n) => { const x = tour.on ? null : n > 0 ? list.next : list.previous; if (x) playOne(x); else player.seek(player.time + 10 * n); });
+mediaKeys(player, () => !gone, (n) => { const x = tour.on ? null : n > 0 ? list.next : list.previous; if (x) playOne(x); else player.seek(player.time + 10 * n); });
 /** At the end of a video. Only with "Repeat: Playlist" the next one starts by itself. */
 player.addEventListener('over', () => { if (sleep.over() || list.repeat !== 'all' || tour.on || list.off || $('#seek').classList.contains('drag')) return; const x = list.next; if (x) playOne(x); else player.play(); /* it is the only one */ });
 function leave() { if (tour.on && !tour.ending) { tour.end(); return; } small.back(); stamp(); player.close(); controls.hide(); panel.close(); body.dataset.view = 'home'; $('#title').textContent = ''; document.title = 'Beryl'; $('#toast').hidden = true; lada.fullscreen(false); lada.playing(false); if (sleep.on) { sleep.set(''); toast('The sleep timer is off'); } refresh(); }

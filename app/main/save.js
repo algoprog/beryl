@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 // Where pictures of a video and parts of it go. The person says it each time.
 import { app, clipboard, dialog, Menu, nativeImage } from 'electron';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { nameOf } from './downloads.js';
@@ -9,6 +9,8 @@ import { isWeb } from './online.js';
 
 /** What the files for a video are called at first: its own name without the ending, or its title on the website. */
 const baseOf = (file, name) => isWeb(file) ? nameOf(name) : path.basename(file, path.extname(file));
+/** Whether two names lead to the same file, however they are written. */
+function same(a, b) { try { const [x, y] = [a, b].map((f) => statSync(f, { bigint: true })); return x.ino === y.ino && x.dev === y.dev; } catch { return false; } }
 /** A name that nothing has yet in this folder. */
 export function free(dir, base, ext) { let f = path.join(dir, `${base}.${ext}`); for (let i = 2; existsSync(f); i++) f = path.join(dir, `${base} ${i}.${ext}`); return f; }
 
@@ -41,7 +43,10 @@ export class Save {
     return kinds.some((k) => k.extensions.includes(path.extname(file).slice(1).toLowerCase())) ? file : free(path.dirname(file), path.basename(file), ext); // (typed without its ending)
   }
   /** Asks where a part of a video is to go. `kind`: "cut" or "gif"; `what` it is ("1.23-1.40"); `codecs`: { video, sounds } of the video. */
-  part(kind, { path: video, name, what, codecs }) { const ends = kind === 'gif' ? ['gif'] : endings(video, codecs); return this.where({ base: `${baseOf(video, name)} ${what}`, ext: ends[0], video, kinds: ends.map((e) => ({ name: e === 'webm' ? 'WebM' : e.toUpperCase(), extensions: [e] })) }); }
+  async part(kind, { path: video, name, what, codecs }) {
+    const ends = kind === 'gif' ? ['gif'] : endings(video, codecs), file = await this.where({ base: `${baseOf(video, name)} ${what}`, ext: ends[0], video, kinds: ends.map((e) => ({ name: e === 'webm' ? 'WebM' : e.toUpperCase(), extensions: [e] })) });
+    if (file && !isWeb(video) && same(file, video)) throw new Error('This is the video itself. Give the part another name.'); return file;
+  }
   /** The same choice as in the window (ui/save.js), as a menu: for the small player. */
   #ask(web) { return new Promise((done) => { const item = (label, where) => ({ label, click: () => done(where) }); Menu.buildFromTemplate([item('Copy Picture', 'copy'), item('Save in Pictures', 'pictures'), ...(web ? [] : [item('Save Next to the Video', 'beside')]), item('Save As…', 'choose')]).popup({ window: this.small() || this.window(), callback: () => setTimeout(() => done(''), 50) }); }); }
 }
