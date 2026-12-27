@@ -24,7 +24,9 @@ export class Saver {
   }
   /** The picture of this moment. */
   async picture() {
-    const p = this.player, { file } = p; if (!file?.info || p.error || this.busy) return; if (!(p.shown >= 0)) { this.say('There is no picture yet'); return; } const c = this.#take(), t = p.shown; await this.#keep(c, { type: 'image/png' }, { title: `Picture at ${clock(t)}`, what: `at ${dotted(t, p.duration >= 3600)}`, note: `${c.width} × ${c.height}` });
+    const p = this.player, { file } = p; if (!file?.info || p.error || this.busy) return; const there = () => p.shown >= 0 && !p.loading && !p.video.seeking && p.video.readyState >= 2, whole = () => there() && (p.original || p.engine.phase !== 'ready' || p.lead > 0) /* also what is restored in it */, rest = () => new Promise((r) => setTimeout(r, 30));
+    if (!whole()) { /* after a jump, or when super-resolution begins, the old picture stays for a while */ this.busy = true; for (const t = Date.now(); !whole() && Date.now() - t < (there() ? 3000 : 6000) && p.file === file && !p.error;) await rest(); await rest(); this.busy = false; if (p.file !== file || p.error) return; if (!there()) { this.say('There is no picture yet'); return; } }
+    const c = this.#take(), t = p.shown; await this.#keep(c, { type: 'image/png' }, { title: `Picture at ${clock(t)}`, what: `at ${dotted(t, p.duration >= 3600)}`, note: `${c.width} × ${c.height}` });
   }
 
   /** The part that is marked: "cut", as it is in the file, or "gif", as it is seen here, its longer side `size` pixels. */
