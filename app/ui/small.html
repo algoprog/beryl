@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0 -->
+<!-- The small player. Everything in it is done by the page of the big window (small.js), which also moves the picture in here. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:">
+<title>Beryl</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="small calm">
+<div id="stage"></div>
+<div id="wait" hidden><i></i></div>
+<div id="over">
+  <div id="grip"></div>
+  <button id="shut" class="tool" aria-label="Close" title="Close"></button>
+  <button id="large" class="tool" aria-label="Back to the big window" title="Back to the big window (I)"></button>
+  <div class="centre"><button id="less" class="tool" aria-label="Back 10 seconds" title="Back 10 seconds (J)"></button><button id="go"></button><button id="more" class="tool" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)"></button></div>
+  <p id="wrong" role="alert" hidden></p>
+  <div class="foot"><span id="at"></span><div id="line" role="slider" tabindex="0" aria-label="Position" aria-valuemin="0"><div class="track"><i class="restored"></i><i class="played"></i></div><b class="knob"></b></div><span id="length"></span></div>
+</div>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

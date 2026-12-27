@@ -17,7 +17,7 @@ export class Styled {
   }
   #post(m) { this.ready.then(() => this.worker?.postMessage(m)); }
   /** `box`: where the picture is in the window. */
-  layout(box) { const s = `${box.w}x${box.h}x${devicePixelRatio}`; Object.assign(this.canvas.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` }); if (s === this.size) return; this.size = s; const k = devicePixelRatio * Math.min(1, 2160 / (box.h * devicePixelRatio)); this.#post({ size: [Math.round(box.w * k), Math.round(box.h * k)] }); }
+  layout(box) { const { devicePixelRatio } = this.canvas.ownerDocument.defaultView, s = `${box.w}x${box.h}x${devicePixelRatio}`; Object.assign(this.canvas.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` }); if (s === this.size) return; this.size = s; const k = devicePixelRatio * Math.min(1, 2160 / (box.h * devicePixelRatio)); this.#post({ size: [Math.round(box.w * k), Math.round(box.h * k)] }); }
   add(lines) { this.#post({ lines }); }
   /** What belongs to second `time`. While the last one is still being drawn, only the newest waits. */
   draw(time) { if (this.busy) { this.next = time; return; } this.busy = true; this.#post({ time }); }

@@ -55,6 +55,8 @@ const shapes = {
   settings: '<path d="M4 7.5h9M19 7.5h1M4 16.5h1M11 16.5h9"/><circle cx="16" cy="7.5" r="2.6"/><circle cx="8" cy="16.5" r="2.6"/>',
   full: '<path d="M8.5 4H6a2 2 0 0 0-2 2v2.5M20 8.5V6a2 2 0 0 0-2-2h-2.5M4 15.5V18a2 2 0 0 0 2 2h2.5M15.5 20H18a2 2 0 0 0 2-2v-2.5"/>',
   window: '<path d="M8.5 4v2.5a2 2 0 0 1-2 2H4M20 8.5h-2.5a2 2 0 0 1-2-2V4M4 15.5h2.5a2 2 0 0 1 2 2V20M15.5 20v-2.5a2 2 0 0 1 2-2H20"/>',
+  small: '<rect x="3" y="5" width="18" height="14" rx="2.4"/><rect x="11.4" y="11.2" width="7" height="5.2" rx="1.1" fill="currentColor" stroke="none"/>',
+  large: '<path d="M14 4.500h5.500V10M19.500 4.500 13 11M10 19.500H4.500V14M4.500 19.500 11 13"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.500c2.600 2.400 3.900 5.200 3.900 8.500s-1.300 6.100-3.900 8.500c-2.600-2.400-3.900-5.200-3.900-8.500s1.300-6.100 3.900-8.500Z"/>',
   next: '<path d="M6 5.500v13l10-6.500Z" fill="currentColor"/><path d="M18.500 5.500v13"/>',
   tune: '<path d="M6 4v8M6 17v3M12 4v3M12 12v8M18 4v9M18 18v2"/><circle cx="6" cy="14.500" r="2.200"/><circle cx="12" cy="9.500" r="2.200"/><circle cx="18" cy="15.500" r="2.200"/>',

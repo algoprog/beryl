@@ -200,13 +200,15 @@ export class Subtitles extends EventTarget {
     for (const e of this.pictures.children) URL.revokeObjectURL(e.src); const b = this.box; if (!list.length || !b) { this.pictures.replaceChildren(); return; }
     const { info } = this.file, { size, height } = this.wants, [W, H] = list[0].picture.canvas.map((n, i) => n || [720, 576][i]), kx = b.w / W, ky = H >= 720 ? kx : W === info.width && H === info.height ? b.h / H : b.w / (b.w / b.h > 1.5 ? 16 / 9 : 4 / 3) / H; // the pixels of small ones are not square
     const all = list.map(({ picture: p }) => ({ p, x: b.x + p.x * kx, y: b.y + b.h / 2 + (p.y - H / 2) * ky, w: p.w * kx, h: p.h * ky })), left = Math.min(...all.map((r) => r.x)), right = Math.max(...all.map((r) => r.x + r.w)), top = Math.min(...all.map((r) => r.y)), bottom = Math.max(...all.map((r) => r.y + r.h)), low = (top + bottom) / 2 > b.y + b.h / 2;
-    const cx = (left + right) / 2, cy = low ? bottom : top, up = low ? b.h * (height - LOOK.height) / 100 : 0, over = (room) => `${Math.min(0, innerHeight - room - cy + up)}px`; this.pictures.style.setProperty('--rest', low ? over(8) : '0px'); this.pictures.style.setProperty('--lift', low ? over(112) : '0px'); // the second one while the buttons are there
+    const cx = (left + right) / 2, cy = low ? bottom : top, up = low ? b.h * (height - LOOK.height) / 100 : 0, over = (room) => `${Math.min(0, this.#place.innerHeight - room - cy + up)}px`; this.pictures.style.setProperty('--rest', low ? over(8) : '0px'); this.pictures.style.setProperty('--lift', low ? over(this.#place === window ? 112 : 44) : '0px'); // the second one while the buttons are there
     this.pictures.replaceChildren(...all.map((r) => h('img', { alt: '', src: URL.createObjectURL(new Blob([r.p.png], { type: 'image/png' })), style: `left:${cx + (r.x - cx) * size}px;top:${cy + (r.y - cy) * size - up}px;width:${r.w * size}px;height:${r.h * size}px` })));
   }
+  /** The window they are in: the small player has one of its own. */
+  get #place() { return this.root.ownerDocument.defaultView; }
   /** `box`: where the picture is in the window. */
   layout(box) { this.box = box; this.#dress(); this.styled?.layout(box); if (this.pictures.childElementCount) { this.key = ''; this.stale = true; } }
   #dress() {
-    const { size, height, colour, behind } = this.wants, s = this.root.style, b = this.box; this.root.dataset.behind = behind; s.setProperty('--first', COLOURS[colour] || COLOURS.white); s.setProperty('--other', colour === 'yellow' ? COLOURS.white : COLOURS.yellow); if (!b) return;
-    s.setProperty('--font', `${0.055 * Math.min(b.h, innerWidth / 2) * size}px`); s.setProperty('--low', `${clamp(innerHeight - b.y - b.h + b.h * height / 100, 8, innerHeight * 0.92)}px`); s.setProperty('--high', `${Math.max(0, b.y) + b.h * 0.04}px`);
+    const { size, height, colour, behind } = this.wants, s = this.root.style, b = this.box, { innerWidth, innerHeight } = this.#place, [part, least] = this.#place === window ? [0.055, 0] : [0.07, 12]; this.root.dataset.behind = behind; s.setProperty('--first', COLOURS[colour] || COLOURS.white); s.setProperty('--other', colour === 'yellow' ? COLOURS.white : COLOURS.yellow); if (!b) return;
+    s.setProperty('--font', `${Math.max(least, part * Math.min(b.h, innerWidth / 2)) * size}px`); s.setProperty('--low', `${clamp(innerHeight - b.y - b.h + b.h * height / 100, 8, innerHeight * 0.92)}px`); s.setProperty('--high', `${Math.max(0, b.y) + b.h * 0.04}px`);
   }
 }

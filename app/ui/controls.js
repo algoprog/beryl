@@ -8,34 +8,43 @@ import { keyOf } from './playlist.js';
 const parts = { restore: ['#restoreButton', 'Restore pixelated areas (R)'], upscale: ['#upscaleButton', 'Super-resolution: a sharper picture with as many pixels as your screen has (S)', () => 'Super-resolution: this video already has about as many pixels as your screen'], smooth: ['#smoothButton', '60 fps: smoother movement, with pictures made in between (H)', (fps) => `60 fps: this video already has ${Math.round(fps)} pictures a second`] };
 export class Controls {
   /** `list`: the playlist, and `go(1 | -1)` opens the video that comes next in it, or before. `save` keeps settings: { name: value }. `say(text, action, run)`: a short message. */
-  constructor(player, subs, { list, go, leave, convert, save, say }) {
-    Object.assign(this, { player, subs, list, go, leave, convert, save, say }); this.thumbs = new Map(); this.active = false; const click = (id, fn) => $(id).addEventListener('click', fn), v = player.video;
+  constructor(player, subs, { list, go, leave, convert, save, say, small }) {
+    Object.assign(this, { player, subs, list, go, leave, convert, save, say, small, place: window /* the one that the picture is in */ }); this.thumbs = new Map(); this.active = false; const click = (id, fn) => $(id).addEventListener('click', fn), v = player.video;
     setIcon($('#leave'), 'left'); setIcon($('#backButton'), 'back'); setIcon($('#forwardButton'), 'forward'); setIcon($('#compareButton'), 'compare'); setIcon($('#originalButton'), 'eye'); setIcon($('#subsButton'), 'subtitles'); setIcon($('#tuneButton'), 'tune'); setIcon($('#listButton'), 'list'); setIcon($('#nextButton'), 'next'); setIcon($('#upNext > i'), 'next'); setIcon($('#convertThis'), 'convert');
     click('#leave', leave); click('#nextButton', () => go(1)); click('#upNext', () => go(1)); click('#playButton', () => player.toggle()); click('#backButton', () => player.seek(player.time - 10)); click('#forwardButton', () => player.seek(player.time + 10)); click('#muteButton', () => this.mute()); click('#compareButton', () => this.compare()); click('#originalButton', () => this.original()); click('#convertThis', () => convert()); click('#fullButton', () => lada.fullscreen()); for (const name in parts) click(parts[name][0], () => this.part(name));
     $('#volume').addEventListener('input', (e) => this.loud(+e.target.value)); $('#rate').addEventListener('change', (e) => { player.rate = +e.target.value; e.target.blur(); });
     $('#canvas').addEventListener('click', (e) => { if (e.detail === 1) this.clickTimer = setTimeout(() => player.toggle(), 210); }); $('#canvas').addEventListener('dblclick', () => { clearTimeout(this.clickTimer); lada.fullscreen(); });
     this.#seekBar(); this.#divider(); this.#hold(); player.own.addEventListener('change', () => this.layout()); new ResizeObserver(() => this.layout()).observe($('#stage')); player.addEventListener('change', () => this.update()); list.addEventListener('change', () => this.update()); this.wake = this.wake.bind(this); for (const n of ['pointermove', 'pointerdown', 'keydown']) addEventListener(n, this.wake, true);
-    const loop = () => { if (this.active) { this.#position(); subs.tick(); requestAnimationFrame(loop); } else this.looping = false; }; this.run = () => { this.active = true; if (!this.looping) { this.looping = true; loop(); } };
+    let round = 0; const loop = (n) => { if (n !== round || !this.active) return; if (this.away) small().tick(); else this.#position(); subs.tick(); this.place.requestAnimationFrame(() => loop(n)); }; this.run = () => { this.active = true; loop(++round); };
   }
 
   show() { this.run(); this.layout(); this.update(); this.wake(); }
   hide() { this.active = false; $('#upNext').hidden = true; document.body.classList.remove('calm'); lada.chrome(true); for (const u of this.thumbs.values()) if (u) URL.revokeObjectURL(u); this.thumbs.clear(); if (this.player.split) this.compare(); if (this.player.original) this.original(); }
 
   // ---- picture ----
-  /** Fits the picture into the window, honouring pixels that are not square. */
+  /** The picture is in this window from now on: the small player's, or this one again. */
+  enter(w) { this.place = w; this.text = ''; this.run(); this.layout(); this.update(); if (!this.away) this.wake(); }
+  /** Whether that is the small player. */
+  get away() { return this.place !== window; }
+  /** How the picture lies in a window of this size, honouring pixels that are not square: how much larger than the one that fits in, all of it, and what can be seen of it. */
+  #fit(W, H) {
+    const p = this.player, { info } = p.file, o = p.own.picture, side = (info.rotation + o.turn) % 180, w0 = info.width * info.sar, h0 = info.height, r = SHAPES[o.shape] || (side ? h0 / w0 : w0 / h0); let w = W, h = W / r; if (h > H) { h = H; w = H * r; }
+    const k = o.fill ? Math.max(W / w, H / h) : o.zoom; w = Math.round(w * k); h = Math.round(h * k); const at = this.#within(o.x, o.y, w, h, W, H), x = Math.round((W - w) / 2 - at.x * w), y = Math.round((H - h) / 2 - at.y * h), left = Math.max(0, x), top = Math.max(0, y); return { k, box: { x, y, w, h }, view: { x: left, y: top, w: Math.min(W, x + w) - left, h: Math.min(H, y + h) - top } };
+  }
+  /** Width by height of what can be seen of it in the big window. */
+  get shape() { const { view } = this.#fit(innerWidth, innerHeight); return view.w / view.h; }
   layout() {
-    const p = this.player, info = p.file?.info, c = $('#canvas'), o = p.own.picture; if (!info || !this.active) return; const W = innerWidth, H = innerHeight, side = (info.rotation + o.turn) % 180, w0 = info.width * info.sar, h0 = info.height, r = SHAPES[o.shape] || (side ? h0 / w0 : w0 / h0); let w = W, h = W / r; if (h > H) { h = H; w = H * r; }
-    const k = this.zoomed = o.fill ? Math.max(W / w, H / h) : o.zoom; w = Math.round(w * k); h = Math.round(h * k); const at = this.#within(o.x, o.y, w, h), x = Math.round((W - w) / 2 - at.x * w), y = Math.round((H - h) / 2 - at.y * h), left = Math.max(0, x), top = Math.max(0, y); this.box = { x, y, w, h }; this.view = { x: left, y: top, w: Math.min(W, x + w) - left, h: Math.min(H, y + h) - top }; // all of the picture, and what can be seen of it
-    const { view } = this, part = [(left - x) / w, (top - y) / h, view.w / w, view.h / h].map((n) => +n.toFixed(4)); o.seen = part[2] < 0.998 || part[3] < 0.998 ? part : null; c.classList.toggle('moves', !!o.seen);
+    const p = this.player, o = p.own.picture, c = p.view.canvas; if (!p.file?.info || !this.active) return; if (this.away) this.small().fit(this.shape); const { k, box, view } = this.#fit(this.place.innerWidth, this.place.innerHeight), { x, y, w, h } = box, { x: left, y: top } = view; Object.assign(this, { zoomed: k, box, view });
+    const part = [(left - x) / w, (top - y) / h, view.w / w, view.h / h].map((n) => +n.toFixed(4)); o.seen = part[2] < 0.998 || part[3] < 0.998 ? part : null; c.classList.toggle('moves', !!o.seen);
     Object.assign(c.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' }); Object.assign(p.video.style, { left: left + 4 + 'px', top: top + 4 + 'px' }); this.subs.layout(view); this.#place();
   }
   /** Which place of the picture is in the middle of the window, so that it has no gap at its sides that it need not have. */
-  #within(x, y, w, h) { const most = (size, room) => Math.max(0, (size - room) / 2 / size); return { x: clamp(x, -most(w, innerWidth), most(w, innerWidth)), y: clamp(y, -most(h, innerHeight), most(h, innerHeight)) }; }
+  #within(x, y, w, h, W = this.place.innerWidth, H = this.place.innerHeight) { const most = (size, room) => Math.max(0, (size - room) / 2 / size); return { x: clamp(x, -most(w, W), most(w, W)), y: clamp(y, -most(h, H), most(h, H)) }; }
   /** Moves what is seen of a larger picture, by as many points in the window. */
   move(dx, dy) { const { box: b, player: { own } } = this; own.set('picture', this.#within(own.picture.x - dx / b.w, own.picture.y - dy / b.h, b.w, b.h)); }
   /** Makes the picture `to` times as large as the one that fits in. What is at (px, py) in the window stays there. */
-  zoom(to, px = innerWidth / 2, py = innerHeight / 2) {
-    const { box: b, player: { own } } = this; if (!b || !this.player.file?.info) return; to = clamp(Math.round(to * 100) / 100, 1, 4); const k = to / this.zoomed, w = b.w * k, h = b.h * k, x = px - (px - b.x) * k, y = py - (py - b.y) * k; own.set('picture', { zoom: to, fill: false, ...this.#within(((innerWidth - w) / 2 - x) / w, ((innerHeight - h) / 2 - y) / h, w, h) });
+  zoom(to, px = this.place.innerWidth / 2, py = this.place.innerHeight / 2) {
+    const { box: b, player: { own }, place: { innerWidth, innerHeight } } = this; if (!b || !this.player.file?.info) return; to = clamp(Math.round(to * 100) / 100, 1, 4); const k = to / this.zoomed, w = b.w * k, h = b.h * k, x = px - (px - b.x) * k, y = py - (py - b.y) * k; own.set('picture', { zoom: to, fill: false, ...this.#within(((innerWidth - w) / 2 - x) / w, ((innerHeight - h) / 2 - y) / h, w, h) });
   }
   /** Turns what is seen by `by` degrees, clockwise. */
   spin(by) { const { own } = this.player, { turn, mirror, x, y } = own.picture, right = by === 90; own.set('picture', { turn: (turn + (mirror ? -by : by) + 360) % 360 /* it is mirrored after it is turned */, x: right ? -y : y, y: right ? x : -x }); }
@@ -51,7 +60,7 @@ export class Controls {
   part(name) { const { without } = this.player.engine; if (without) { this.say(without); return; } const on = { [name]: !this.player.wants[name] }; this.player.want(on); this.save(on); this.update(); }
   /** Whether there is a difference to look at. */
   get differs() { const { file, plan, view } = this.player; return !file?.info || plan.restore || plan.upscale || plan.smooth || !!view.tone; }
-  compare(on = !this.player.split) { if (on && !this.differs) return; const b = this.box; this.player.split = !on ? 0 : b ? clamp((innerWidth / 2 - b.x) / b.w, 0.002, 1) : 0.5; if (on && this.player.original) this.original(); $('#compareButton').setAttribute('aria-pressed', on); for (const id of ['#split', '#sideA', '#sideB']) $(id).hidden = !on; this.#place(); }
+  compare(on = !this.player.split) { if (on && (!this.differs || this.away)) return; const b = this.box; this.player.split = !on ? 0 : b ? clamp((innerWidth / 2 - b.x) / b.w, 0.002, 1) : 0.5; if (on && this.player.original) this.original(); $('#compareButton').setAttribute('aria-pressed', on); for (const id of ['#split', '#sideA', '#sideB']) $(id).hidden = !on; this.#place(); }
   original() { if (!this.player.original && !this.differs) return; this.player.original = !this.player.original; if (this.player.original && this.player.split) this.compare(false); $('#originalButton').setAttribute('aria-pressed', this.player.original); }
   #place() {
     const b = this.box, v = this.view; let s = this.player.split; if (!b || !s) return; const in_ = clamp(s, (v.x - b.x) / b.w + 0.002, (v.x + v.w - b.x) / b.w); if (in_ !== s) s = this.player.split = in_; const x = b.x + b.w * s, top = v.y + 60; Object.assign($('#split').style, { left: x + 'px', top: v.y + 'px', height: v.h + 'px' }); $('#split').setAttribute('aria-valuenow', Math.round(s * 100));
@@ -64,12 +73,17 @@ export class Controls {
 
   // ---- seek bar ----
   #seekBar() {
-    const bar = $('#seek'), tip = $('#seek .tip'), p = this.player, at = (e) => { const r = bar.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1); }; let resting = 0;
+    const bar = $('#seek'), tip = $('#seek .tip'), p = this.player, at = (e) => { const r = bar.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1); };
     const hint = (e) => { const r = bar.getBoundingClientRect(), k = at(e), t = k * p.duration, half = 116; tip.hidden = !p.duration; tip.style.left = clamp(k * r.width, Math.min(half, r.width / 2), Math.max(r.width - half, r.width / 2)) + 'px'; tip.lastElementChild.textContent = clock(t, p.duration >= 3600); const c = p.chapters.findLast((x) => x.time <= t), name = $('em', tip); name.hidden = !c; name.textContent = c?.title || ''; this.#preview(t); };
+    this.drags(bar, hint); bar.addEventListener('pointerleave', () => { if (!bar.classList.contains('drag')) tip.hidden = true; }); bar.addEventListener('lostpointercapture', () => { tip.hidden = true; });
+    p.video.addEventListener('seeked', () => { if (this.target != null) { const t = this.target; this.target = null; p.seek(t, false); } });
+  }
+  /** The video goes where this bar is held. `hint(event)`: called when the mouse moves over it. */
+  drags(bar, hint = () => {}) {
+    const p = this.player, at = (e) => { const r = bar.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1); }; let resting = 0;
     bar.addEventListener('pointerdown', (e) => { if (e.button || !p.duration) return; bar.setPointerCapture(e.pointerId); bar.classList.add('drag'); p.seek(at(e) * p.duration, false); });
     bar.addEventListener('pointermove', (e) => { hint(e); if (!bar.classList.contains('drag')) return; const t = at(e) * p.duration; clearTimeout(resting); resting = setTimeout(() => { if (this.target != null) { const to = this.target; this.target = null; p.seek(to, false); } p.aim(); }, 220); if (!p.video.seeking) p.seek(t, false); else this.target = t; });
-    const drop = (e) => { if (!bar.classList.contains('drag')) return; clearTimeout(resting); bar.classList.remove('drag'); this.target = null; p.seek(at(e) * p.duration); }; bar.addEventListener('pointerup', drop); bar.addEventListener('pointercancel', drop); bar.addEventListener('pointerleave', () => { if (!bar.classList.contains('drag')) tip.hidden = true; }); bar.addEventListener('lostpointercapture', () => { tip.hidden = true; });
-    p.video.addEventListener('seeked', () => { if (this.target != null && bar.classList.contains('drag')) { const t = this.target; this.target = null; p.seek(t, false); } });
+    const drop = (e) => { if (!bar.classList.contains('drag')) return; clearTimeout(resting); bar.classList.remove('drag'); this.target = null; p.seek(at(e) * p.duration); }; bar.addEventListener('pointerup', drop); bar.addEventListener('pointercancel', drop);
   }
   /** A small picture of the hovered moment; one request at a time, the newest wins. */
   async #preview(t) {
@@ -128,7 +142,7 @@ export class Controls {
   /** Subtitles `by` seconds later. */
   shift(by) { if (!this.subs.main) return; this.subs.shift(by); this.say(`Subtitles ${this.subs.timing}`); }
   key(e) {
-    const p = this.player, k = e.key; const act = { ' ': () => p.toggle(), k: () => p.toggle(), ArrowLeft: () => p.seek(p.time - 5), ArrowRight: () => p.seek(p.time + 5), j: () => p.seek(p.time - 10), l: () => p.seek(p.time + 10), ArrowUp: () => this.louder(1, e.repeat), ArrowDown: () => this.louder(-1), m: () => this.mute(), f: () => lada.fullscreen(), c: () => this.compare(), o: () => this.original(), r: () => this.part('restore'), s: () => this.part('upscale'), h: () => this.part('smooth'), v: () => this.subs.toggle(), z: () => this.shift(-0.1), x: () => this.shift(0.1), n: () => this.go(1), p: () => this.go(-1), a: () => this.mark('from'), b: () => this.mark('to'), '<': () => this.pace(-1), '>': () => this.pace(1), PageUp: () => this.turn(-1), PageDown: () => this.turn(1), ',': () => p.step(-1), '.': () => p.step(1), Home: () => p.seek(0), End: () => p.seek(p.duration) }[k.length === 1 ? k.toLowerCase() : k];
-    if (act) act(); else if (/^[0-9]$/.test(k)) p.seek(p.duration * k / 10); else if (k === 'Escape') { if (document.body.classList.contains('full')) lada.fullscreen(false); else this.leave(); } else return false; return true;
+    const p = this.player, k = e.key; const act = { ' ': () => p.toggle(), k: () => p.toggle(), ArrowLeft: () => p.seek(p.time - 5), ArrowRight: () => p.seek(p.time + 5), j: () => p.seek(p.time - 10), l: () => p.seek(p.time + 10), ArrowUp: () => this.louder(1, e.repeat), ArrowDown: () => this.louder(-1), m: () => this.mute(), f: () => { this.small().back(); lada.fullscreen(); }, i: () => this.small().toggle(), c: () => this.compare(), o: () => this.original(), r: () => this.part('restore'), s: () => this.part('upscale'), h: () => this.part('smooth'), v: () => this.subs.toggle(), z: () => this.shift(-0.1), x: () => this.shift(0.1), n: () => this.go(1), p: () => this.go(-1), a: () => this.mark('from'), b: () => this.mark('to'), '<': () => this.pace(-1), '>': () => this.pace(1), PageUp: () => this.turn(-1), PageDown: () => this.turn(1), ',': () => p.step(-1), '.': () => p.step(1), Home: () => p.seek(0), End: () => p.seek(p.duration) }[k.length === 1 ? k.toLowerCase() : k];
+    if (act) act(); else if (/^[0-9]$/.test(k)) p.seek(p.duration * k / 10); else if (k === 'Escape') { if (this.away) this.small().back(); else if (document.body.classList.contains('full')) lada.fullscreen(false); else this.leave(); } else return false; return true;
   }
 }

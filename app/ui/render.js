@@ -48,6 +48,9 @@ class View {
   /** What the person has set for this video: its colours (tone.js, or null), how many quarter turns more, clockwise, and whether it is mirrored then. */
   adjust(tone, turn, mirror) { this.tone = tone; this.own = { turn, mirror }; this.fit(...this.upright); this.draw(); }
 
+  /** The canvas is in another window now. */
+  moved() { this.draw(); }
+
   /** How the colours of a picture are written, for its patches. The browser turns full range into limited before it hands a picture over; the engine leaves it as it is. */
   colours({ colorSpace: c }) { this.color = c.matrix || this.full ? { primaries: c.primaries, transfer: c.transfer, matrix: c.matrix, fullRange: c.fullRange || this.full } : undefined; }
   /** A patch as a picture: it goes the same way as the video, so the colours match exactly. */
@@ -106,7 +109,8 @@ class Plain extends View {
     own.globalCompositeOperation = 'destination-in'; own.drawImage(mask.canvas, 0, 0, SIDE, SIDE); this.list.push({ rect: p.rect, own });
   }
   /** The colours are a filter of the page here. Each change gets one of its own: what was drawn with the last one would be used again. */
-  adjust(tone, turn, mirror) { this.filter?.el.remove(); this.filter = null; if (tone) { this.id = `tone${(this.count = (this.count || 0) + 1)}`; this.filter = filterFor(this.id); this.filter.set(tone); document.body.append(this.filter.el); } super.adjust(tone, turn, mirror); }
+  adjust(tone, turn, mirror) { this.filter?.el.remove(); this.filter = null; if (tone) { this.id = `tone${(this.count = (this.count || 0) + 1)}`; this.filter = filterFor(this.id); this.filter.set(tone); this.canvas.ownerDocument.body.append(this.filter.el); /* it has to be in the same window */ } super.adjust(tone, turn, mirror); }
+  moved() { this.adjust(this.tone, this.own.turn, this.own.mirror); }
   draw() {
     if (!this.filled) return; const { on, own, finished } = this, { width: w, height: h } = this.canvas, left = finished && !this.compared ? 0 : Math.round((this.original ? 1 : this.split) * w);
     const turned = (turn, sw, sh, draw) => { on.save(); on.transform(...[[w / sw, 0, 0, h / sh, 0, 0], [0, h / sw, -w / sh, 0, w, 0], [-w / sw, 0, 0, -h / sh, w, h], [0, -h / sw, w / sh, 0, 0, h]][turn % 4]); draw(); on.restore(); }, whole = (c) => turned(own.turn, c.width, c.height, () => on.drawImage(c, 0, 0));

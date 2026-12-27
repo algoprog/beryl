@@ -14,6 +14,7 @@ import { Link } from './link.js';
 import { Models } from './models.js';
 import { isWeb, Online } from './online.js';
 import { episodes, videosIn } from './series.js';
+import { Small } from './small.js';
 import { Speech } from './speech.js';
 import { Store } from './store.js';
 import { placed, Updates } from './updates.js';
@@ -50,6 +51,9 @@ function ended(j) {
 engine.on('state', (s) => { tell('engine', s); up(); }); engine.on('event', (m) => { if (!m.job && !m.download) port?.postMessage({ kind: 'event', data: m }); }); // the same way as the patches, so their order holds
 engine.on('crash', (why) => console.error('engine stopped:', why));
 for (const kind of ['patch', 'media', 'subtitle']) engine.on(kind, (data) => port?.postMessage({ kind, data }));
+
+// ---- the small player ----
+const small = new Small({ kept: { get: () => store.data.small, set: (b) => { store.data.small = b; store.save(); } }, tell: (what) => tell('small', what), hidden: !!process.env.LADA_HIDDEN });
 
 // ---- videos from websites ----
 const online = new Online({ engine, own, temp: path.join(app.getPath('temp'), process.env.LADA_PROFILE ? `beryl-${process.pid}` : 'beryl'), folder: () => process.env.LADA_PROFILE ? own('Downloads') : app.getPath('downloads'), kept: () => store.data.settings.history, changed: worked, finished: ended, fetching: (s) => tell('program', s), lost: (error) => port?.postMessage({ kind: 'event', data: { event: 'webLost', error } }) });
@@ -90,7 +94,7 @@ function up() {
   if (there || (win && !(up.page && /^(ready|failed)$/.test(engine.state.phase) && (engine.whole || !process.argv.includes('--worked'))))) return; there = true; updates.up(); if (trying) setTimeout(() => { if (trying) app.quit(); }, 1500);
 }
 /** Somebody wants to see it. */
-function appear() { if (trying) { trying = false; if (mac) app.dock.show(); } if (!win) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); } }
+function appear() { if (trying) { trying = false; if (mac) app.dock.show(); } if (small.on) { tell('small', 'back'); return; } if (!win) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); } }
 /** The same while another program is in use: somebody has asked for it there. */
 function front() {
   if (process.env.LADA_HIDDEN) { if (!win) createWindow(); return; } appear(); const w = win; if (w.isVisible()) up(); else w.once('show', up);
@@ -116,9 +120,9 @@ function openFiles(files) { const list = files.filter((f) => { try { return stat
 function createWindow(quiet = false) {
   if (engine.state.phase === 'off') engine.start(store.data.settings.detector); const w = store.data.window; win = new BrowserWindow({ width: w.width, height: w.height, x: w.x, y: w.y, minWidth: 720, minHeight: 480, backgroundColor: '#0d0e11', show: false, title: app.name, titleBarStyle: mac ? 'hiddenInset' : 'default', trafficLightPosition: { x: 18, y: 18 }, autoHideMenuBar: true, ...(process.platform === 'linux' && { icon: app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(root, 'assets', 'icons', '256x256.png') }),
     webPreferences: { preload: path.join(here, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
-  win.once('ready-to-show', () => { if (process.env.LADA_HIDDEN || trying) return; if (quiet) win.minimize(); else win.show(); }); if (!mac) win.on('close', (e) => { if (busy() && !stays() && !app.quitting) { e.preventDefault(); app.quit(); } }); /* without a window the app ends there, so it asks first */ win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.webContents.on('did-finish-load', () => { const { port1, port2 } = new MessageChannelMain(); engine.send('stop'); speech.close(); online.leave(); up.page = false; port?.close(); port = port1; port1.start(); win.webContents.postMessage('port', null, [port2]); if (pending.length) tell('openFiles', pending.splice(0)); if (wanted) tell('watch', wanted); });
-  win.webContents.on('render-process-gone', () => { engine.send('stop'); win?.reload(); });
+  win.once('ready-to-show', () => { if (process.env.LADA_HIDDEN || trying) return; if (quiet) win.minimize(); else win.show(); }); if (!mac) win.on('close', (e) => { if (busy() && !stays() && !app.quitting) { e.preventDefault(); app.quit(); } }); /* without a window the app ends there, so it asks first */ win.webContents.setWindowOpenHandler(({ url }) => small.takes(url) ? { action: 'allow', overrideBrowserWindowOptions: small.options } : { action: 'deny' }); win.webContents.on('did-create-window', (w) => small.made(w)); win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.on('did-finish-load', () => { small.end(); const { port1, port2 } = new MessageChannelMain(); engine.send('stop'); speech.close(); online.leave(); up.page = false; port?.close(); port = port1; port1.start(); win.webContents.postMessage('port', null, [port2]); if (pending.length) tell('openFiles', pending.splice(0)); if (wanted) tell('watch', wanted); });
+  win.webContents.on('render-process-gone', () => { small.end(); engine.send('stop'); win?.reload(); });
   const bounds = () => { if (win && !win.isFullScreen() && !win.isMinimized()) { store.data.window = win.getBounds(); store.save(); } }; win.on('resized', bounds); win.on('moved', bounds);
   win.on('enter-full-screen', () => tell('fullscreen', true)); win.on('leave-full-screen', () => tell('fullscreen', false)); win.on('session-end', () => { leaving = true; }); win.on('closed', () => { win = null; port = null; speech.close(); if (busy()) engine.send('stop'); else engine.stop(); online.leave(); corner(); if (icon && !app.quitting && !store.data.settings.cornerTold) { store.set({ cornerTold: true }); icon.displayBalloon({ title: 'Beryl is still there', content: 'Videos in Chrome go on being improved. Click this icon to open Beryl, or right-click it to quit.', iconType: 'info' }); } }); win.loadURL('app://lada/index.html' + (process.env.LADA_PROFILE ? '#test' : '')); corner();
 }
@@ -129,7 +133,7 @@ function menu() {
     ...(mac ? [{ label: app.name, submenu: [{ role: 'about' }, m('Check for Updates…', '', 'updates'), { type: 'separator' }, m('Settings…', 'Cmd+,', 'settings'), { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
     { label: 'File', submenu: [m('Open Video…', 'CmdOrCtrl+O', 'open'), m('Open Link…', 'CmdOrCtrl+U', 'openLink'), { type: 'separator' }, m('Add Subtitle File…', '', 'addSubtitles'), m('Make Subtitles…', '', 'makeSubtitles'), { type: 'separator' }, m('Convert Videos…', 'CmdOrCtrl+Shift+O', 'convertFiles'), m('Downloads and Conversions', 'CmdOrCtrl+J', 'queue'), { type: 'separator' }, ...(mac ? [{ role: 'close' }] : [m('Settings…', 'Ctrl+,', 'settings'), { type: 'separator' }, { role: 'quit' }])] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: 'View', submenu: [part('Restore Pixelated Areas', 'restore'), part('Super-Resolution', 'upscale'), part('60 Pictures a Second', 'smooth'), { type: 'separator' }, m('Compare With Original', 'CmdOrCtrl+B', 'compare'), m('Show Original', 'CmdOrCtrl+D', 'original'), { type: 'separator' }, m('Zoom In', 'CmdOrCtrl+Plus', 'zoomIn'), { ...m('Zoom In', 'CmdOrCtrl+=', 'zoomIn'), visible: false, acceleratorWorksWhenHidden: true } /* the same key without Shift */, m('Zoom Out', 'CmdOrCtrl+-', 'zoomOut'), m('Whole Picture', 'CmdOrCtrl+0', 'zoomOff'), { type: 'separator' }, m('Turn Right', 'CmdOrCtrl+Shift+R', 'turnRight'), m('Turn Left', 'CmdOrCtrl+Shift+L', 'turnLeft'), m('Mirror', '', 'mirror'), { type: 'separator' }, m('Sound', 'CmdOrCtrl+E', 'sound'), m('Picture', 'CmdOrCtrl+I', 'picture'), m('Subtitles', 'CmdOrCtrl+T', 'subtitles'), { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'reload' }, { role: 'toggleDevTools' }])] },
+    { label: 'View', submenu: [part('Restore Pixelated Areas', 'restore'), part('Super-Resolution', 'upscale'), part('60 Pictures a Second', 'smooth'), { type: 'separator' }, m('Compare With Original', 'CmdOrCtrl+B', 'compare'), m('Show Original', 'CmdOrCtrl+D', 'original'), { type: 'separator' }, m('Zoom In', 'CmdOrCtrl+Plus', 'zoomIn'), { ...m('Zoom In', 'CmdOrCtrl+=', 'zoomIn'), visible: false, acceleratorWorksWhenHidden: true } /* the same key without Shift */, m('Zoom Out', 'CmdOrCtrl+-', 'zoomOut'), m('Whole Picture', 'CmdOrCtrl+0', 'zoomOff'), { type: 'separator' }, m('Turn Right', 'CmdOrCtrl+Shift+R', 'turnRight'), m('Turn Left', 'CmdOrCtrl+Shift+L', 'turnLeft'), m('Mirror', '', 'mirror'), { type: 'separator' }, m('Sound', 'CmdOrCtrl+E', 'sound'), m('Picture', 'CmdOrCtrl+I', 'picture'), m('Subtitles', 'CmdOrCtrl+T', 'subtitles'), { type: 'separator' }, m('Small Player', '', 'small'), { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'reload' }, { role: 'toggleDevTools' }])] },
     { label: 'Playback', submenu: [m('Next Video', '', 'next'), m('Previous Video', '', 'previous'), { type: 'separator' }, m('Next Chapter', '', 'nextChapter'), m('Previous Chapter', '', 'previousChapter'), { type: 'separator' }, m('Faster', '', 'faster'), m('Slower', '', 'slower'), { type: 'separator' }, m('Repeat From Here', '', 'partFrom'), m('Repeat To Here', '', 'partTo'), m('Repeat No Part', '', 'partNone'), { type: 'separator' }, m('Speed, Repeating and Chapters', 'CmdOrCtrl+P', 'playback'), m('Playlist', 'CmdOrCtrl+L', 'playlist'), m('Add Videos to Playlist…', '', 'addToList')] },
     { role: 'windowMenu' }, { role: 'help', submenu: [m('Take the Tour', '', 'tour'), m('Keyboard Shortcuts', 'CmdOrCtrl+/', 'shortcuts'), { label: 'About the Lada Project', click: () => shell.openExternal('https://github.com/ladaapp/lada') }, ...(mac ? [] : [{ type: 'separator' }, m('Check for Updates…', '', 'updates'), { role: 'about' }])] },
   ]));
@@ -169,13 +173,14 @@ handle('update', async (what, v) => {
   else if (what === 'page') shell.openExternal(`https://github.com/algoprog/beryl/releases/${/^\d+\.\d+\.\d+$/.test(v || '') ? `tag/v${v}` : 'latest'}`);
   else if (what === 'install' && updates.state.ready) { const words = v && isVideo(v) ? [v] : []; if (updates.state.asks) { await updates.install(); app.relaunch({ args: words }); app.quit(); } else renew('', words); }
 });
+handle('close', () => win?.close()); handle('small', (what, v) => { if (what === 'prepare') return small.prepare(win, v); if (what === 'show') small.show(); else if (what === 'fit') small.fit(v); else if (what === 'end') small.end(); else small.drag(what); });
 handle('external', (u) => { if (/^https:\/\/github\.com\/ladaapp\//.test(u)) shell.openExternal(u); }); handle('fullscreen', (on) => win?.setFullScreen(on ?? !win.isFullScreen()));
 handle('chrome', (on) => { if (mac && win && !win.isFullScreen()) win.setWindowButtonVisibility(on); });
 handle('playing', (on) => { if (on && awake < 0) awake = powerSaveBlocker.start('prevent-display-sleep'); else if (!on && awake >= 0) { powerSaveBlocker.stop(awake); awake = -1; } });
 
 app.on('open-url', (e) => { e.preventDefault(); if (!app.isReady()) quietly = true; trying = false; }); // beryl://browser, from the extension: only the link is wanted, no window
 app.on('open-file', (e, f) => { e.preventDefault(); openFiles([f]); }); app.on('second-instance', (_e, argv) => { if (called(argv)) { trying = false; return; } appear(); openFiles(argv.slice(1).filter(isVideo)); });
-app.on('window-all-closed', () => { if (!stays()) app.quit(); }); app.on('activate', () => { if (!win || trying) appear(); });
+app.on('window-all-closed', () => { if (!stays()) app.quit(); }); app.on('activate', () => { if (!win || trying || small.on) appear(); });
 app.on('before-quit', (e) => {
   if (busy() && !app.quitting && !process.env.LADA_PROFILE) { const c = jobs.busy(), d = online.downloads.busy(), r = dialog.showMessageBoxSync({ type: 'question', buttons: [c && d ? 'Go On' : c ? 'Keep Converting' : 'Keep Downloading', 'Quit'], defaultId: 0, cancelId: 0, message: c && d ? 'Videos are still being downloaded and converted.' : `A video is still being ${c ? 'converted' : 'downloaded'}.`, detail: 'If you quit now, what is not finished is lost.' }); if (r === 0) { e.preventDefault(); handing = null; return; } }
   app.quitting = true; icon?.destroy(); icon = null; engine.stop(); link.stop(); speech.close(); online.stop(); store?.flush();
