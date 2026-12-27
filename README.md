@@ -1,6 +1,6 @@
 # Beryl
 
-A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links, one or a whole list. It finds the next episode, and knows chapters. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it.
+A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links, one or a whole list. It finds the next episode, and knows chapters. A video that is too dark, too quiet or filmed the wrong way up is put right with a few clicks. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it.
 
 ![Beryl with a drawn film: the pixelated original on the left, restored on the right](docs/beryl.jpg)
 
@@ -42,11 +42,13 @@ To improve pictures while you watch, it needs a fast graphics chip, like those i
 
 **Compare:** press `C` and drag the divider: the original on the left, the improved picture on the right. `O` shows only the original.
 
-**What comes next:** the button next to Play goes to the next video. For an episode of a series or a part of a course that is the next one in the same folder. When a video ends, the next one is offered; nothing starts by itself. See [below](#playlist-chapters-and-speed).
+**What comes next:** the button next to Play goes to the next video. For an episode of a series or a part of a course that is the next one in the same folder. When a video ends, the next one is offered; it starts by itself only with "Repeat: Playlist" on. See [below](#playlist-chapters-and-speed).
+
+**Picture and sound:** brighter, turned, zoomed in, up to four times as loud, with clearer voices: for the video you are watching, and only for that one. See [below](#picture-and-sound).
 
 **Subtitles:** the button with "cc" opens the panel for them. A video that has none can get some: "Make Subtitles…" writes down what is said and translates it. See [below](#subtitles).
 
-**Convert:** use the convert button at the bottom right of a video, or drop several videos at once. Choose there which of the three it gets. The original is never changed; the copy is called "… (restored)". Sound tracks, subtitles, chapters and titles come along. Super-resolution makes the copy twice as wide and high, at most 4K.
+**Convert:** use the convert button at the bottom right of a video, or drop several videos at once. Choose there which of the three it gets. The original is never changed; the copy is called "… (restored)". Sound tracks, subtitles, chapters and titles come along. Super-resolution makes the copy twice as wide and high, at most 4K. If you have changed the picture or the sound of the video, the window asks whether the copy gets that, too.
 
 | Format | Good for |
 |---|---|
@@ -67,22 +69,42 @@ To improve pictures while you watch, it needs a fast graphics chip, like those i
 | `<` `>` | Slower or faster | `V` | Subtitles on or off |
 | `A` `B` | Repeat from here, to here | `Z` `X` | Subtitles 0.1 s earlier or later |
 | `Page ↑` `Page ↓` | The chapter before or after | `⌘O` `⌘U` | Open a video, open a link |
-| `P` `N` | The video before or after | `⌘T` `⌘P` `⌘L` | The panel: subtitles, playback, playlist |
-| `↑` `↓` | Volume | `⌘J` | Downloads and conversions |
-| `M` | Mute | `?` | This list |
+| `P` `N` | The video before or after | `⌘T` `⌘E` `⌘I` `⌘P` `⌘L` | The panel: subtitles, sound, picture, playback, playlist |
+| `↑` `↓` | Volume, up to 400% | `⌘J` | Downloads and conversions |
+| `M` | Mute | `⌘+` `⌘−` `⌘0` | Larger, smaller, the whole picture |
+| `⌘⇧R` `⌘⇧L` | Turn right, turn left | `?` | This list |
 
 On Windows and Linux it is `Ctrl` instead of `⌘`. On a Mac's keyboard without `Page ↑` and `Page ↓`, they are `fn` with `↑` and `↓`.
 
+## Picture and sound
+
+The button with the sliders at the bottom right opens the panel for these. What you set there is for this video only: the next one is as it was made, and this one has it again when you open it the next time (as long as the list of recent videos is not switched off).
+
+**Picture**
+
+- **Brightness, contrast, colour, warmth.** A double-click on a slider puts it back. While you compare (`C`), the original is on the left.
+- **Zoom** up to 400%: with the slider, with two fingers, or with `⌘+` and `⌘−`. Drag the picture to move it. "Fill the window" leaves no black bars and cuts off what does not fit.
+- **Turn Left, Turn Right, Mirror,** and **Shape** for a picture that is too wide or too narrow.
+- **Old recordings** from television and camcorders have fine stripes where something moves. Beryl sees that by itself, takes them out, and shows twice as many pictures a second, as a television does. If it is wrong about a video, choose "Remove" or "Leave".
+
+**Sound**
+
+- **Volume** up to 400%, for what was recorded too quietly. Above 100% it is for this video only. Loud places are held back, so that nothing crackles.
+- **Clearer voices** brings out what is said, and lowers the music and the noise around it.
+- **Equaliser:** eight ready-made ones, such as Voices, Music, Films and More bass.
+- **Track,** if the video has several, such as other languages.
+- **Timing:** when the sound comes too early or too late, in steps of 0.05 seconds.
+
 ## Playlist, chapters and speed
 
-Two buttons at the bottom right open the panel for these.
+Two buttons at the bottom right open the panel for these: the one with the sliders for playback, and the one next to it for the playlist.
 
 **Playlist** shows what comes before and after this video.
 
 - **It makes itself** from the folder the video is in: the episodes of a series in their order, the parts of a course, the clips of one day. Other films in the same folder stay out.
 - **Put your own together** with "+", or drop videos and folders on the open list. Drag a row to move it. Such a list stays until you clear it, and the first page offers to go on with it.
-- **Shuffle** mixes the order. **Repeat** lets Next go from the last one to the first.
-- Nothing starts by itself. At the end of a video a card offers the next one, and the Next button lights up.
+- **Shuffle** mixes the order.
+- **At the end of a video** a card offers the next one, and the Next button lights up. Nothing starts by itself, unless you choose **Repeat: Playlist**: then one video follows the other, and after the last one the first.
 
 **Playback** has the rest:
 
@@ -153,13 +175,15 @@ Setting it up takes about a minute, once. "Set Up…" next to "Videos in Chrome"
 
 From then on you turn it on and off with the switch in the app, or with the app's button in Chrome (behind the puzzle piece, where it can be pinned). That button also has the three switches for the picture and says what is happening in the page.
 
+**Picture settings,** in the same window, are for the video on the page: brightness, contrast, colour, warmth, zoom, turning, mirroring, shape, and no black bars. Chrome does that itself, so it also works while Beryl is not open. It is for that video only, until you leave its page or press Reset. If the video shows the browser's own controls, they are turned along with it.
+
 - **The app has to be open.** Its window may be closed: on Windows a small icon next to the clock shows then that Beryl is still there, and has a menu to quit it. On Linux the window has to stay open.
 - **A video starts as it is**; the improved picture follows after about two seconds. If the computer can not keep up for a moment, you see the website's own picture.
 - **One video at a time:** the one that plays, with sound before a silent one, else the largest. Small ones (previews) are left alone.
 - **Pages that were open before** you switched it on may have to be loaded again. The button says so.
 - **Private windows:** allow it in `chrome://extensions` › Beryl › Details › "Allow in Incognito".
-- **These stay as they are:** copy-protected videos (Netflix, Disney+ and the like), and a few websites that let no extension into their pages, or lock the frame their player sits in.
-- Chrome warns that the extension can read and change your data on all websites. It needs that to find a video on any page, and to use your sign-in for a download when you ask for it. Its scripts run in pages only while the app is open and the switch is on, and they talk to nobody but the app on this computer.
+- **These stay as they are,** also with the picture settings: copy-protected videos (Netflix, Disney+ and the like), and a few websites that let no extension into their pages, or lock the frame their player sits in.
+- Chrome warns that the extension can read and change your data on all websites. It needs that to find a video on any page, and to use your sign-in for a download when you ask for it. Its scripts run in pages only while the app is open and the switch is on, or when you open the picture settings there, and they talk to nobody but the app on this computer.
 - Edge, Brave and other browsers built like Chrome should work the same way. Only Chrome was tried.
 
 ### The button on videos
@@ -195,7 +219,7 @@ Beryl looks for a new version by itself and fetches it. It goes in when you quit
 - **Made subtitles have mistakes:** wrong names, words that were misheard, a "he" that should be a "she". There are more of them with loud music, when several people talk at once, and in languages few people speak. Do not rely on them where a wrong word does harm.
 - **A video from a link starts after a few seconds**, not at once: the website is asked first, which takes three to five seconds, and the first time ten more, for the program that does it.
 - **HDR** videos are shown with ordinary colours in the player. Converted to HEVC or ProRes they stay HDR.
-- **Interlaced** video (old camcorders, some DVDs and TV recordings) is not deinterlaced: moving edges can show fine lines.
+- **Interlaced** video (old camcorders, some DVDs and television recordings) is shown without its stripes, if the file says that it is interlaced. If it does not say so, there is a [setting](#picture-and-sound).
 - The first start takes longer, on a Mac about six seconds, because the models are prepared for the chip. After that it is about one second there. Switching on super-resolution or 60 fps for the very first time can take a few seconds too.
 - **On a Mac with an Apple chip** it was made, and tested on one computer: a MacBook Pro with M2 Pro and 16 GB.
 - **On Windows, on Linux and on Macs with Intel chips** restoring, super-resolution and 60 fps need a graphics chip with a Vulkan driver (a Mac has what is needed), and to do it while you watch, a fast one; converting works at any speed. These versions are new and were not yet tried with a real graphics chip: [what is known](docs/windows-and-linux.md).

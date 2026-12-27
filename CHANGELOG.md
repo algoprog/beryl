@@ -2,6 +2,20 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.8.0 · 26 December 2026
+
+Picture and sound, for each video.
+
+- **Picture:** brightness, contrast, colour, warmth, zoom, turning, mirroring, and another shape. Zoom with two fingers, and drag the picture to move it.
+- **Sound:** up to 400% loud without crackling, clearer voices, eight ready-made equalisers, another sound track, and sound that comes earlier or later.
+- **For that video only.** Beryl remembers it for the next time, and other videos stay as they are. When you convert one, the window asks whether the copy gets it, too.
+- **Old recordings** from television and camcorders no longer have stripes where something moves, and move as smoothly as they were filmed.
+- **Videos in Chrome** can be made brighter, turned or zoomed as well: "Picture settings" in the window under Beryl's button. That also works while Beryl is not open.
+- **Repeat: Playlist** now lets the next video start by itself. Without it nothing does, as before.
+- Mended: with 60 fps on, comparing while paused showed the better picture on both sides of the line.
+
+If Chrome has the extension already, it renews itself.
+
 ## 1.7.0 · 26 December 2026
 
 The first version for everybody to download: for Macs with Apple and Intel chips, for Windows and for Linux. [Which file is the right one](https://github.com/algoprog/beryl#get-it)

@@ -58,9 +58,19 @@ Changing a switch starts again from the picture on screen, which stays until the
 ### What comes next
 
 - **Which files belong together** (`app/main/series.js`). From each name in the folder it takes away what only says how the file was made (1080p, x265, [Group], a year in brackets). What is left has words and numbers: names with the same words before the first number are a series, in the order of their numbers. A name that begins with a number belongs to the next one only when there is hardly a gap: "01 Welcome" and "02 Basics", but not "300" and "2001".
-- **The list** (`playlist.js` in `app/ui`) is made anew for every video from its folder, until the person adds something; from then on it is theirs, is kept in the settings file, and a video that is opened goes in after the current one. It starts nothing by itself. What tells two entries apart is the path, and for websites the number of the video on its page (`keyOf`).
+- **The list** (`playlist.js` in `app/ui`) is made anew for every video from its folder, until the person adds something; from then on it is theirs, is kept in the settings file, and a video that is opened goes in after the current one. The next video starts by itself only while the list repeats (`over` in `app.js`). What tells two entries apart is the path, and for websites the number of the video on its page (`keyOf`).
 - **A part again and again** is `player.loop({ from, to })`. It only holds the playhead that is inside: whoever jumps out of the part is let go. It jumps back a moment before the end, on the clock of the pictures.
 - **Tabs of the panel:** `panel-playlist.js` and `panel-playback.js`.
+
+### Picture and sound of one video
+
+`own.js` holds what somebody has set for the video that is open, and keeps what differs from the usual with its entry in the history. The tabs are `panel-picture.js` and `panel-sound.js`. A copy can get the same: `lookOf` and `soundOf` say it in the engine's words.
+
+- **Colours.** `tone.js` turns the four sliders into numbers: red, green and blue each become `gain · x^power + lift`, then each is mixed from all three. The same few numbers go to the shader that draws the player's picture (`render.js`), to an SVG filter where there is no WebGL and in Chrome, and to the engine for copies (`look.cpp`). So they look alike everywhere: against the formula, the player is 0.25 of 255 off on average, a copy 0.3 to 1.2 after it was encoded.
+- **Zoom, turning, shape.** `layout()` in `controls.js` works out where the whole picture lies and which part of it is in the window. A copy gets that part (`seen`).
+- **Stripes.** In a recording from television or a camcorder every picture holds two halves, its even lines and its odd ones, taken a moment apart. `fields.cpp` makes a whole picture of each half, with the method of FFmpeg's `bwdif`: from the lines above and below, and from the halves before and after. Then it moves as smoothly as it was filmed. This comes before everything else, so restoring, super-resolution and 60 fps get whole pictures too. It is done for files that say so themselves, or for any if somebody wants it; then what can be seen in the pictures decides which half comes first. The video chips' decoders say nothing about halves, so FFmpeg decodes such files.
+- **Sound.** `sound-worklet.js` has an equaliser, the clearer voices (what is the same on both sides is mostly speech: it is raised around 2800 Hz, the rest is lowered) and the loudness, with a limiter that looks 5 ms ahead: whatever goes in, nothing comes out above 97 %. `sound.cpp` does the same for copies, line by line; the two differ by less than 0.0000001.
+- **Another track, or a delay,** is up to the engine: it makes the stream with that sound (`audio`, `delay`), also for files the browser could play by itself.
 
 ## Subtitles
 
@@ -137,6 +147,7 @@ A page's video is not a file the app could open. The extension hands over the sa
 | `up.html` | An invisible frame. Carries the pieces to the app; for a plain video file it fetches the parts the app asks for |
 | `screen.html` | The frame over the video. Plays what the app sends back |
 | `popup.html` | The window under the button in Chrome's bar |
+| `picture.js`, `look.js` | "Picture settings": the part of that window, and what it puts into the page |
 | `video.js`, `offer.js`, `button.js` | For downloading, and for opening in the app: which video a page has and which streams it has loaded; what can be done with it, and how far that is; the button on the video |
 
 - **The page's video goes on playing below**, with its sound. The frame can only be seen while it has the right picture. So the worst that can happen is that one sees the video as it is.
@@ -149,6 +160,7 @@ A page's video is not a file the app could open. The extension hands over the sa
 - **The engine for web video is a second process, locked in** (`lock.mm`): before it reads anything it gives up the network, the person's files and starting programs. Video from any website goes into a decoder there, and a file made to break one gets nowhere. It starts with the first video and stops five minutes after the last page with a video is gone.
 - **One video at a time:** one that plays goes before one that is paused, one with sound before a silent one, a large one before a small one. Another one takes over when it is clearly ahead in this.
 - **Downloading.** `video.js` tells the app the address of the page, of the frame, what the video says it plays, and the lists of streams it has loaded (`.m3u8`, `.mpd`, from the browser's own record of what a page fetched). `onPage` in `online.js` goes through them: what yt-dlp knows about the website first, then the streams, then a guess at the page, and takes only what is as long as the video on the page. The button lies in a closed shadow root and reacts only to real clicks, so a page can not press it.
+- **Picture settings.** Chrome does all of it with styles on the page's own video: an SVG filter for the colours, `object-view-box` for the part that is seen, `rotate` and `scale`, which also hold in full screen. So it needs no app. `look.js` writes them again when the page has overwritten them, and puts back what was there before when they are reset or the page shows another video. `page.js` gives the frame with the improved picture the same place, and `screen.html` the same colours.
 - **Open in Beryl.** The video is looked up in the same way. Then the page's video is paused, and the app opens what was found from the same second on (`watch` in `offer.js`, and in `link.js`), but only if both are equally long: else it was an advertisement that was playing. From a private window it comes with `unkept`: no history, no picture, no place in the playlist.
 - **The sign-in** (`signIn` in `worker.js`) is read only after such a click, and only when a try without it failed for a reason a sign-in could change. It holds the cookies Chrome itself would send from that page, goes to yt-dlp in a file that is deleted as soon as it has been read, and is forgotten after 15 minutes.
 - **New versions.** The app copies the extension into its own folder in the library at each start. The extension notices another version number and loads itself again.
@@ -194,18 +206,19 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 | Command | Fields | |
 |---|---|---|
 | `probe` | `path`, `watch`, `width`, `height` | what is in a file, and whether super-resolution and 60 fps would change it on a screen of that size (`can`) |
-| `watch`, `unwatch` | `path`, `time`, `ahead`, `reach`, `reserve`, `gen` | restore from `time` on, always `ahead` seconds in front of the playhead, and up to `reach` seconds until `reserve` patches are ready |
+| `watch`, `unwatch` | `path`, `time`, `ahead`, `reach`, `reserve`, `gen`, `fields` | restore from `time` on, always `ahead` seconds in front of the playhead, and up to `reach` seconds until `reserve` patches are ready |
 | `playhead` | `time`, `place` | where the player is |
 | `stream`, `streamStop` | `path`, `time`, `stream`, `place` | the file as an MP4 stream the browser can play. There is one stream for each `place`: the player (empty), the original next to it (`beside`), a page (`web:…`) |
 | | `finished`, `restore`, `upscale`, `smooth`, `width`, `height`, `ahead`, `reach`, `reserve`, `sound`, `exact` | finished video. `exact`: begin with the first picture after `time`, not with the one on screen then |
 | | `hevc` | whether the player can play HEVC. If not, everything it gets is H.264 |
+| | `fields`, `audio`, `delay` | what to do with pictures that hold two halves: `off`, `auto` (where the file says so) or `on`; which sound; how many seconds later it comes |
 | `feed` | `source`, `op`, `offset`, `from`, `to`, `size`, `until`, `at`, `bytes` | video from a browser, for the path `feed:SOURCE`. `append`, `restart`, `remove`, `end`: pieces from a page's player; `file`, `data`: a file on the web; `drop`: forget it. `bytes` bytes follow the line |
 | `thumb` | `path`, `time`, `width` | a preview picture |
 | `subtitles`, `subtitlesStop` | `track`, `path`, `own`, `index`, `from`, `fps` | read subtitles: stream `index` of a video, or (`own`) a file of their own. `track` is a number the app makes up |
 | `attachment` | `path`, `index` | a file inside a video, such as a font |
 | `fonts` | `name` | the files of a font on this computer |
 | `join`, `joinStop` | `job`, `inputs`, `output`, `title`, `sound` | put the streams of several files into one, unchanged. `sound`: only the best sound of the first one; the answer says which ending `output` got |
-| `convert` | `job`, `input`, `output`, `codec`, `quality`, `start`, `end`, `restore`, `upscale`, `smooth` | |
+| `convert` | `job`, `input`, `output`, `codec`, `quality`, `start`, `end`, `restore`, `upscale`, `smooth`, `fields`, `look`, `sound` | `look` and `sound`: what somebody has set for this video (`look.h`, `sound.h`) |
 | `pause`, `resume`, `cancel` | `job` | |
 | `settings` | `detector` | `fast` or `accurate` |
 | `warm` | `upscale`, `smooth` | get what these two need ready, so that the first video starts sooner |
@@ -259,6 +272,8 @@ The split network gives the same pictures as the original one to within 68.6 dB,
 | In Chrome: improved picture after the page opens | 1 to 3 s with most of the 20 ways of embedding a video that were tried, 6.4 s with the slowest |
 | In Chrome: after a jump | at once where it was made already, else 0.7 to 2.5 s |
 | Converting to 4K with 60 pictures a second, all three | 10 s of video in 8.4 s |
+| Converting 19 s of 1080p with nothing switched on | 3.4 s; with other colours 5.3 s; turned 3.3 s |
+| Taking the stripes out of a 1080i picture | 1.1 ms |
 
 **Making subtitles.** "Tears of Steel", a film of 12 minutes in English with loud music and noise, and its first 3 minutes 20 seconds with the same dialogue spoken by the system's voices in Spanish, Greek and Japanese:
 
@@ -335,6 +350,12 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 - **When a start was cut off, macOS can ask at the next one whether to open the app's windows again,** and the app does not come up until somebody has answered. A new version would then seem not to work. With `ApplePersistenceIgnoreState` (in `main.js`) macOS does not look at what it kept from before.
 - **Windows holds on to files for a while,** also after the program in them has ended: a virus scanner may still read them. What can't be removed at once is left for the next time (`gone` in `updates.js`).
 - **`chrome.dom.openOrClosedShadowRoot` throws for anything but an `HTMLElement`,** for an SVG icon for example.
+- **A filter with `url(#…)` does nothing to a frame from another origin** (Chrome keeps pages from measuring what is in it that way). The frame has to do it itself.
+- **`object-view-box` says which part of a video fills its place, but does not cut off the rest:** where there is room beside that part, one sees what is beyond it. `clip-path` cuts.
+- **A canvas shows a video's colours a little darker than the page does,** by 9 of 255 in one of our clips. Pictures of a page can only be compared with other pictures of the page.
+- **Once a `<video>` goes through Web Audio there is no way back,** and a page's `AudioContext` that runs keeps a Mac from going to sleep. So the sound goes that way only when something is set, and rests 8 seconds after a pause.
+- **Through Web Audio, Chrome no longer makes up for the delay of wireless headphones.** `Sound.late` in `sound.js` does.
+- **At 60 pictures a second a picture of the original can be due a hundredth of a second later** than the one on screen. While paused it never came, and comparing showed the improved picture on both sides. `beside.js` therefore goes to the exact time.
 - **Referer.** Many servers of video files answer only if the request seems to come from their website. The extension's requests get the page's address, for that tab alone.
 
 ## Tests
@@ -349,11 +370,12 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `seek` | Does a jump land on the right picture? Do single steps, the end and starting over work? |
 | `watch` | How long does a jump take? Is any picture missed, does playback have to wait? |
 | `queue` | Do the conversion queue, settings, history, broken files and a crash of the engine behave, also when a graphics driver is behind it? |
+| `own` | Do picture and sound come out as they were set, for this video only, also in a copy? Are the stripes gone from old recordings? Does the next video start by itself only when it should? |
 | `playlist` | Which files belong together? Is the right one next, does nothing start by itself, does a part repeat, is the speed right, is the list there the next time? |
 | `subtitles` | Are the right subtitles chosen, shown at their time, two at once, in their own style, and remembered? |
 | `making` | Are the right subtitles made from speech, at the right times, translated and kept? |
 | `links` | Are videos on a website found, played, downloaded and opened again, alone, all at once or only their sound, also when their addresses run out or the website stops? |
-| `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? Does the button on it save the sound, and open the video in the app where it was? |
+| `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? Is the video shown as it was set in the extension's window, and is it as before afterwards? Does the button on it save the sound, and open the video in the app where it was? |
 
 Four more run on every system, and on GitHub's computers with each app that is built there: `tests/packed.mjs` (is everything in a packed app, and does it run?), `tests/tour.mjs` (does the tour point at the right things, and is all as before when it is over?), `tests/locked.mjs` (is the engine for web video locked in, and does it work there?) and `tests/update.mjs` (does the app put a new version in its place, and keep the old one when that does not work?).
 

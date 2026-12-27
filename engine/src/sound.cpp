@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "sound.h"
+#include <numbers>
 
 namespace lp {
 
@@ -11,7 +12,7 @@ SoundLook SoundLook::of(const Json& j) {
 }
 
 void Biquad::set(const SoundLook::Band& b, double rate) {
-  const double A = std::pow(10, b.db / 40), w = 2 * M_PI * std::min(b.hz, rate * 0.45) / rate, c = std::cos(w), s = std::sin(w), al = s / (2 * b.q), k = 2 * std::sqrt(A) * al; double a0 = 1;
+  const double A = std::pow(10, b.db / 40), w = 2 * std::numbers::pi * std::min(b.hz, rate * 0.45) / rate, c = std::cos(w), s = std::sin(w), al = s / (2 * b.q), k = 2 * std::sqrt(A) * al; double a0 = 1;
   if (b.kind == SoundLook::Peak) { b0 = 1 + al * A; b1 = -2 * c; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * c; a2 = 1 - al / A; }
   else if (b.kind == SoundLook::HighPass) { b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2; a0 = 1 + al; a1 = -2 * c; a2 = 1 - al; }
   else { const double u = b.kind == SoundLook::LowShelf ? 1 : -1; b0 = A * ((A + 1) - u * (A - 1) * c + k); b1 = u * 2 * A * ((A - 1) - u * (A + 1) * c); b2 = A * ((A + 1) - u * (A - 1) * c - k); a0 = (A + 1) + u * (A - 1) * c + k; a1 = -u * 2 * ((A - 1) + u * (A + 1) * c); a2 = (A + 1) + u * (A - 1) * c - k; }
