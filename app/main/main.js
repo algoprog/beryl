@@ -40,8 +40,8 @@ const called = (argv) => !mac && argv.slice(1).some((a) => /^beryl:/i.test(a));
 let win = null, port = null, store, awake = -1, trying = process.argv.includes('--try') /* only to see whether this new version comes up (updates.js) */, quietly = trying || called(process.argv) || process.argv.includes('--quiet'); const pending = [], engineDir = app.isPackaged ? path.join(process.resourcesPath, 'engine') : process.env.LADA_ENGINE || path.join(root, '..', 'engine', 'dist'), engine = new Engine(engineDir);
 const tell = (name, v) => { if (win && !win.isDestroyed()) win.webContents.send(name, v); };
 const own = (name) => path.join(app.getPath('userData'), name), jobs = new Jobs(engine, worked, ended), all = () => [...online.downloads.list, ...jobs.list], busy = () => jobs.busy() || online.downloads.busy();
-/** Something changed in the list of downloads and conversions. */
-function worked() { const r = jobs.running(), d = online.downloads.working(); win?.setProgressBar(r ? Math.max(0.01, r.done) : d.length ? Math.max(0.01, d.reduce((n, x) => n + x.done, 0) / d.length) : -1, { mode: r?.state === 'paused' ? 'paused' : 'normal' }); tell('jobs', all()); link.downloads(online.downloads.list); }
+/** Something changed in the list of downloads and conversions. For the bar in the Dock macOS draws the app's icon first: without a graphics chip that takes it many minutes, in which Beryl would stand still. */
+function worked() { const r = jobs.running(), d = online.downloads.working(); if (!mac || !engine.state.without) win?.setProgressBar(r ? Math.max(0.01, r.done) : d.length ? Math.max(0.01, d.reduce((n, x) => n + x.done, 0) / d.length) : -1, { mode: r?.state === 'paused' ? 'paused' : 'normal' }); tell('jobs', all()); link.downloads(online.downloads.list); }
 /** One of them came to its end. */
 function ended(j) {
   if (!win && !busy()) engine.stop(); // nobody needs it any more

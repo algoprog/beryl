@@ -34,7 +34,7 @@ Core ML and Metal are there too, but what the Mac's own engine asks of them is m
 - **Subtitles from what is said** are worked out on the processor, because whisper.cpp's and llama.cpp's programs for Metal are made for Apple's chips too. That takes several times as long.
 - **Text, languages, fonts, the lock, `beryl-script` and updates** are the same as on other Macs (`engine/src/apple/system.mm` and `lock.mm`).
 - **It needs** macOS 15 or newer, which Intel Macs from about 2018 to 2020 can have.
-- **A virtual machine,** like GitHub's Intel Macs, has only a stand-in for a graphics chip. Metal itself ends a program that asks more of it, so the engine looks first (`wholeMetal()`) and does without. Chromium draws nothing there either: the app then draws videos with a plain canvas instead of WebGL (`Plain` in `app/ui/render.js`).
+- **A virtual machine,** like GitHub's Intel Macs, has only a stand-in for a graphics chip. Metal itself ends a program that asks more of it, so the engine looks first (`wholeMetal()`) and does without. Chromium draws nothing there either: the app then draws videos with a plain canvas instead of WebGL (`Plain` in `app/ui/render.js`). And macOS takes some 13 minutes to draw an app's icon, which it needs for the progress bar in the Dock: Beryl does without that bar (`worked()` in `app/main/main.js`).
 - Somebody who took the version for Intel chips on a Mac with an Apple chip gets the right one with the next update.
 
 To build it on a Mac with an Apple chip, use a copy of the project of its own, Python for Intel first in the `PATH`, and `arch -x86_64 /bin/bash engine/build.sh`. What comes out runs there through Rosetta.
