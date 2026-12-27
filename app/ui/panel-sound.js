@@ -20,6 +20,6 @@ export function soundTab(player, { button, controls }) {
     if (!el.isConnected || el.closest('[hidden]')) return; const { sound: s } = own, l = player.file?.info?.audio || []; loud.set(Math.round(controls.volume * 100)); voices.set(s.voices); for (const b of tones) { const on = b.dataset.tone === s.tone; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
     const at = player.track; pick.hidden = l.length < 2; tracks.set(named(l).map((t, n) => ({ key: String(l[n].index), ...t, on: l[n].index === at }))); timing.set(s.delay ? seconds(s.delay) : 'on time', !!s.delay); none.hidden = !player.file?.info || l.length > 0; again.hidden = !own.changed('sound'); wrong.hidden = !player.sound.error; wrong.textContent = player.sound.error;
   }
-  const el = h('div', {}, h('div', { class: 'headed' }, h('p', { class: 'note' }, 'For this video only, but for the volume up to 100%.'), again), none, head('Loudness'), loud.el, voices.el, wrong, head('Equaliser'), h('div', { class: 'three', role: 'radiogroup', 'aria-label': 'Equaliser' }, tones), pick, head('Timing'), timing.el);
+  const el = h('div', {}, h('div', { class: 'headed' }, h('p', { class: 'note' }, 'For this video only, except for the volume up to 100%.'), again), none, head('Loudness'), loud.el, voices.el, wrong, head('Equaliser'), h('div', { class: 'three', role: 'radiogroup', 'aria-label': 'Equaliser' }, tones), pick, head('Timing'), timing.el);
   player.addEventListener('change', update); return { id: 'sound', name: 'Sound', button, el, update };
 }
