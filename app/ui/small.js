@@ -19,8 +19,8 @@ export class Small {
       if (player.file?.info) { this.window = w; this.#furnish(w); this.#move($('#stage', w.document), null, w); } await lada.small(this.on ? 'show' : 'end');
     } catch (e) { this.window = null; if (this.canvas.ownerDocument !== document) this.#home(); lada.small('end'); this.say(`There is no small player: ${e.message}`); } this.busy = false; this.update();
   }
-  /** The picture goes back to the big window. */
-  back() { if (!this.on) return; this.window = null; clearTimeout(this.resting); clearTimeout(this.clicked); this.#home(); return lada.small('end'); }
+  /** The picture goes back to the big window, which comes up again: not with `quiet`. */
+  back(quiet = false) { if (!this.on) return; this.window = null; clearTimeout(this.resting); clearTimeout(this.clicked); this.#home(); return lada.small('end', quiet); }
   #home() { this.#move($('#stage'), $('#split'), window); }
   #move(stage, before, w) { stage.insertBefore(this.canvas, before); stage.insertBefore(this.subs.root, before); this.player.view.moved(); this.controls.enter(w); }
 

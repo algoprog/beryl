@@ -23,10 +23,10 @@ let gens = Math.floor(performance.timeOrigin / 1000) % 1e8 * 10;
 export class Player extends EventTarget {
   /** `beside`: a second <video> for the original next to finished video. `own`: what is set for this video only (own.js). */
   constructor(video, beside, canvas, own) {
-    super(); this.video = video; this.own = own; own.addEventListener('change', () => this.#adjusted()); this.sound = new Sound(video); this.sound.addEventListener('change', () => this.want({})); this.repeat = false; this.view = viewOn(canvas); this.view.onrestored = () => this.#show(true); this.beside = new Beside(beside, () => this.#compared()); this.wants = { restore: true, upscale: false, smooth: false }; this.file = null; this.engine = { phase: 'loading' }; this.memory = 0; this.#reset();
+    super(); this.video = video; this.own = own; own.addEventListener('change', () => this.#adjusted()); this.sound = new Sound(video); this.sound.addEventListener('change', () => this.want({})); this.repeat = false; this.last = false /* whatever repeats, it ends the next time (sleep.js) */; this.view = viewOn(canvas); this.view.onrestored = () => this.#show(true); this.beside = new Beside(beside, () => this.#compared()); this.wants = { restore: true, upscale: false, smooth: false }; this.file = null; this.engine = { phase: 'loading' }; this.memory = 0; this.#reset();
     const on = (names, fn) => { for (const n of names.split(' ')) video.addEventListener(n, fn); };
     on('timeupdate seeking waiting ratechange', () => this.#settle()); on('volumechange durationchange play pause', () => this.#changed()); on('loadeddata seeked', () => { this.#show(); this.#arrived(); this.#settle(); });
-    on('loadedmetadata', () => { if (this.file && !video.videoWidth) this.#mediaError(); }); on('error', () => this.#mediaError()); on('ended', () => { if (this.within && Number.isFinite(this.part?.to)) this.seek(this.part.from); else if (this.repeat) this.seek(0); else { this.wantPlay = false; this.#settle(); this.dispatchEvent(new Event('over')); } });
+    on('loadedmetadata', () => { if (this.file && !video.videoWidth) this.#mediaError(); }); on('error', () => this.#mediaError()); on('ended', () => { if (!this.last && this.within && Number.isFinite(this.part?.to)) this.seek(this.part.from); else if (!this.last && this.repeat) this.seek(0); else this.#over(); });
     setInterval(() => { if (this.file && !video.paused) this.#playhead(); }, 250);
   }
   #reset() { this.wantPlay = false; this.waiting = false; this.loading = false; this.error = ''; this.notice = ''; this.offset = 0; this.gen = 0; this.range = null; this.frames = new Map(); this.bytes = 0; this.shown = -1; this.speed = 0; this.marks = []; this.found = 0; this.stalls = 0; this.grew = 0; this.stream = null; this.playable = false; this.finished = false; this.broken = ''; this.lost = ''; this.dried = 0; this.again = null; this.part = null; this.within = false; this.chapters = []; }
@@ -170,8 +170,9 @@ export class Player extends EventTarget {
 
   // ---- drawing ----
   #next() { this.video.cancelVideoFrameCallback(this.callback); this.callback = this.video.requestVideoFrameCallback(() => { this.#next(); this.#show(); if (this.part) this.#around(); if (this.wantPlay && !this.waiting && Math.min(this.lead, this.stock) < this.hold) this.#settle(); }); }
+  #over() { this.wantPlay = false; this.#settle(); this.dispatchEvent(new Event('over')); }
   /** At the end of the part that repeats it goes back to its start. */
-  #around() { const p = this.part, t = this.time, was = this.within; if (this.video.seeking) return; this.within = t > p.from - 0.5 && t < p.to - this.frame / 2; if (was && !this.within && t >= p.to - this.frame / 2 && t < p.to + 1.5) { this.within = true; this.seek(p.from); } }
+  #around() { const p = this.part, t = this.time, was = this.within; if (this.video.seeking) return; this.within = t > p.from - 0.5 && t < p.to - this.frame / 2; if (was && !this.within && t >= p.to - this.frame / 2 && t < p.to + 1.5) { if (this.last) { this.#over(); return; } this.within = true; this.seek(p.from); } }
   /** It waits when less than this is left. */
   get hold() { return HOLD * Math.max(1, this.rate); }
   #show(again = false) {

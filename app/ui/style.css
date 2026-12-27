@@ -4,7 +4,7 @@
   font: 13px/1.45 -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box; margin: 0; }
-[hidden] { display: none !important; }
+[hidden] { display: none !important; } body.gone > * { visibility: hidden !important; }
 html, body { height: 100%; }
 body { background: var(--bg); color: var(--text); overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
 button, select, input { font: inherit; color: inherit; }
@@ -132,5 +132,7 @@ dialog.welcome { width: 410px; text-align: center; } .welcome form { padding: 30
 
 #veil { position: fixed; inset: 0; z-index: 20; background: #0b0c0fe0; display: grid; place-items: center; pointer-events: none; } #veil > div { padding: 40px 70px; border-radius: 20px; border: 2px dashed var(--accent); text-align: center; } #veil strong { display: block; font-size: 20px; } #veil span { color: var(--soft); }
 #toast { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 15; padding: 9px 16px; border-radius: 11px; background: #22252cf5; box-shadow: 0 6px 26px #0009, inset 0 0 0 1px var(--line); max-width: 70vw; display: flex; align-items: center; gap: 10px; } #toast button { padding: 3px 9px; color: var(--accent); background: none; font-weight: 600; }
-@media (max-width: 1020px) { #status { visibility: hidden; } } @media (max-width: 860px) { #volume, #upscaleButton span, #backButton, #forwardButton { display: none; } #upscaleButton::after { content: "res"; } #drop { gap: 20px; } } @media (max-width: 800px) { #time em, #rate { display: none; } #status { margin: 0; } #controls .parts { margin-right: 0; } }
+/* The bar in smaller windows: what goes first can also be done with a key, or in the panel */
+@media (max-width: 1250px) { #controls > .row { gap: 2px; } #upscaleButton span, #status span { display: none; } #upscaleButton::after { content: "res"; } } @media (max-width: 1100px) { #status { visibility: hidden; } #originalButton, #nextButton:disabled { display: none; } } @media (max-width: 1050px) { #backButton, #forwardButton { display: none; } }
+@media (max-width: 980px) { #volume { display: none; } } @media (max-width: 900px) { #time em { display: none; } #status { margin: 0; } #controls .parts { margin-right: 0; } #drop { gap: 20px; } } @media (max-width: 850px) { #rate { display: none; } } @media (max-width: 790px) { #pictureButton, #listButton { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } :is(#busy, #wait) i { animation-duration: 2.4s; } }

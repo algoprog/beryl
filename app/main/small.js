@@ -51,6 +51,6 @@ export class Small {
     if (what === 'drop') { this.from = null; const { workArea: a } = screen.getDisplayNearestPoint(p), room = 60; to = { ...to, x: clamp(to.x, a.x + room - to.width, a.x + a.width - room), y: clamp(to.y, a.y, a.y + a.height - room) }; /* some of it can always be taken hold of */ } w.setBounds(to); if (what === 'drop') this.#keep();
   }
 
-  /** The picture is in the big window again. */
-  end() { if (!this.on) return; this.#keep(); const { big, hidden } = this, seen = !hidden && !big.isDestroyed(); if (seen) big.show(); this.ending = true; this.window.destroy(); this.ending = false; if (seen && mac) app.focus({ steal: true }); }
+  /** The picture is in the big window again. `quiet`: that one is not to come up. */
+  end(quiet = false) { if (!this.on) return; this.#keep(); const { big, hidden } = this, seen = !quiet && !hidden && !big.isDestroyed(); if (seen) big.show(); this.ending = true; this.window.destroy(); this.ending = false; if (seen && mac) app.focus({ steal: true }); }
 }

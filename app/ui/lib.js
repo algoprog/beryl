@@ -34,6 +34,9 @@ export const bytes = (b) => (b >= 9.95e8 ? `${(b / 1e9).toFixed(1)} GB` : `${Mat
 export const errorText = (e) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 export const fileName = (p) => p.split(/[\\/]/).pop();
 
+/** The key of a "keydown". On a keyboard with other letters, such as Greek or Cyrillic ones, it is the letter that is in that place on an English one. */
+export const keyOn = (e) => (e.key.length === 1 && !/[a-z0-9 ,.<>?]/i.test(e.key) && /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.key);
+
 const pictures = new Map();
 /** The address of a small picture of a video, once it is made; `site`: where a website has one, for a video that was never opened. */
 export function picture(path, time, site = '') { const key = `${path}\n${site}`; let p = pictures.get(key); if (!p) { p = lada.thumb(path, time, 400).catch((e) => { if (!site) throw e; return lada.pictureAt(site, path); }).then((b) => URL.createObjectURL(new Blob([b], { type: 'image/jpeg' }))); p.catch(() => pictures.delete(key)); pictures.set(key, p); } return p; }
