@@ -14,7 +14,7 @@ export function pictureTab(player, { button, controls }) {
 
   function update() {
     if (!el.isConnected || el.closest('[hidden]')) return; const { picture: p } = own, { file, halves } = player; for (const c of colours) c.set(p[c.key]); again.hidden = !moved(COLOURS); whole.hidden = !moved(FRAME); zoom.set(Math.round((controls.zoomed || 1) * 100)); fill.set(p.fill); mirror.setAttribute('aria-pressed', p.mirror); mirror.classList.toggle('on', p.mirror); hint.hidden = !p.seen; shape.set(p.shape, shapes); stripes.set(p.stripes);
-    old.textContent = halves ? `Each picture is made of two here, so it moves more smoothly: ${Math.round(player.fps)} a second.` : file?.info?.interlaced ? 'This recording has stripes where something moves.' : 'Recordings from television and camcorders can have fine stripes where something moves.';
+    old.textContent = halves ? `Beryl makes two pictures out of each one here, so it moves more smoothly: ${Math.round(player.fps)} a second.` : file?.info?.interlaced ? 'This recording has stripes where something moves.' : 'Recordings from television and camcorders can have fine stripes where something moves.';
   }
   const el = h('div', {}, h('p', { class: 'note' }, 'For this video only.'), head('Colours', again), colours.map((c) => c.el), head('Frame', whole), zoom.el, fill.el, hint, h('div', { class: 'two' }, h('button', { onclick: () => controls.spin(-90) }, 'Turn Left'), h('button', { onclick: () => controls.spin(90) }, 'Turn Right'), mirror), shape.el, head('Old recordings'), stripes.el, old);
   player.addEventListener('change', update); return { id: 'picture', name: 'Picture', button, el, update };
