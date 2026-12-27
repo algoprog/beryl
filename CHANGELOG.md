@@ -2,6 +2,21 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.9.0 · 27 December 2026
+
+A small player in front of everything, and parts of a video to keep. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
+
+- **Small player:** the picture in a small window that stays in front of all others, with everything that improves it. `I` opens it and leads back.
+- **Save the picture** you see, in full size: `G`, or the camera. Beryl asks each time where it goes.
+- **A part of a video as its own file,** in seconds and without converting. Or as a **GIF.** Both are in the new tab "Save" of the panel.
+- **An overview:** one picture with many small ones from the whole video, each with its time.
+- **Media keys** and the buttons on headphones work, also while another program is in use. The Control Center shows only "Beryl", no longer the name of the video.
+- **Sleep timer:** after some time or at the end of the video. Beryl pauses, the computer goes to sleep, or Beryl quits, as you choose each time.
+- **`Q` hides Beryl at once:** it pauses, mutes and disappears.
+- The keys also work on keyboards with other letters, such as Greek ones.
+- Mended: an MP4 with subtitles could not be converted to MKV.
+- Mended: in small windows the last buttons of the bar were cut off.
+
 ## 1.8.0 · 27 December 2026
 
 Picture and sound, for each video. [Which file is the right one](https://github.com/algoprog/beryl#get-it)

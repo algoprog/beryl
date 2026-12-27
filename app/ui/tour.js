@@ -23,6 +23,8 @@ const stops = ({ player, controls, panel, subs }) => {
     { film: true, at: '#panel', corner: true, title: 'Subtitles', text: 'From the video or from files, two languages at once, in the look you like. If there are none, **Make Subtitles…** writes down what is said and translates it into 139 languages.', enter() { show('en', 'es'); panel.show('subtitles'); }, leave() { panel.close(); show(); } },
     { film: true, at: '#panel', corner: true, title: 'What one video needs', text: 'Too dark, turned the wrong way, too quiet? **Picture** and **Sound** put it right, for this video only. Try a slider. A double-click puts it back.', enter() { panel.show('picture'); }, leave() { panel.close(); for (const kind of ['picture', 'sound']) player.own.reset(kind); } },
     { film: true, at: '#convertThis', title: 'Keep the better one', text: 'This makes a copy of a video with all you have switched on. The original is never changed. The list at the top right shows how far it is, and your downloads.' },
+    { film: true, at: '#pictureButton', title: 'Keep a moment', text: 'The camera saves the picture you see. **Save**, behind the sliders, cuts a part out as a video or a GIF, and puts an overview of the whole video on one picture.' },
+    { film: true, at: '#smallButton', title: 'Beside your work', text: 'The small player stays in front of everything else, and the picture stays as good as here. [I] opens it and leads back. And [Q] pauses, mutes and hides Beryl at once.' },
     { film: true, title: 'That’s it', text: 'Press [?] for all keys. If you want to see this again, the tour is in the settings. Enjoy your videos!' },
   ].filter((s) => s.when !== false);
 };
@@ -66,7 +68,7 @@ export class Tour {
 
   /** The ring goes around what it is about, and the card next to it. */
   place() {
-    const { stop, card, ring } = this; if (!stop) return; const W = innerWidth, H = innerHeight, r = stop.at && $(stop.at).getBoundingClientRect(), pad = stop.corner ? 0 : 7; card.style.maxWidth = `${stop.corner ? r.left - 40 : W - 28}px`; const w = card.offsetWidth, tall = card.offsetHeight; ring.hidden = !r; let x = (W - w) / 2, y = (H - tall) / 2, arrow = '';
+    const { stop, card, ring } = this; if (!stop) return; const W = innerWidth, H = innerHeight, at = stop.at && $(stop.at).getBoundingClientRect(), r = at?.width ? at : null /* a small window does not have every button */, pad = stop.corner ? 0 : 7; card.style.maxWidth = `${stop.corner ? r.left - 40 : W - 28}px`; const w = card.offsetWidth, tall = card.offsetHeight; ring.hidden = !r; let x = (W - w) / 2, y = (H - tall) / 2, arrow = '';
     if (r) {
       const box = { x: Math.max(4, r.left - pad), y: Math.max(4, r.top - pad) }; box.w = Math.min(W - 4, r.right + pad) - box.x; box.h = Math.min(H - 4, r.bottom + pad) - box.y; const round = Math.min(box.h / 2, 18), middle = box.x + Math.min(box.w / 2, stop.at === '#seek' ? 210 : 1e4);
       Object.assign(ring.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px`, borderRadius: `${round}px` }); const a = `a${round} ${round} 0 0 1`; this.shade.style.clipPath = `path(evenodd, "M0 0H${W}V${H}H0ZM${box.x + round} ${box.y}h${box.w - 2 * round}${a} ${round} ${round}v${box.h - 2 * round}${a} ${-round} ${round}h${2 * round - box.w}${a} ${-round} ${-round}v${2 * round - box.h}${a} ${round} ${-round}Z")`;

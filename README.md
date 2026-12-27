@@ -1,6 +1,6 @@
 # Beryl
 
-A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links, one or a whole list. It finds the next episode, and knows chapters. A video that is too dark, too quiet or filmed the wrong way up is put right with a few clicks. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it.
+A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links, one or a whole list. It finds the next episode, and knows chapters. A video that is too dark, too quiet or filmed the wrong way up is put right with a few clicks. A small player stays in front of your work, and parts of a video become files or GIFs of their own. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it.
 
 ![Beryl with a drawn film: the pixelated original on the left, restored on the right](docs/beryl.jpg)
 
@@ -46,6 +46,10 @@ To improve pictures while you watch, it needs a fast graphics chip, like those i
 
 **Picture and sound:** brighter, turned, zoomed in, up to four times as loud, with clearer voices: for the video you are watching, and only for that one. See [below](#picture-and-sound).
 
+**While you do something else:** the small player stays in front of all other windows. See [below](#the-small-player).
+
+**Keep something:** the picture you see, a part of the video, a GIF, or an overview of all of it. See [below](#keeping-a-picture-a-part-or-a-gif).
+
 **Subtitles:** the button with "cc" opens the panel for them. A video that has none can get some: "Make Subtitles…" writes down what is said and translates it. See [below](#subtitles).
 
 **Convert:** use the convert button at the bottom right of a video, or drop several videos at once. Choose there which of the three it gets. The original is never changed; the copy is called "… (restored)". Sound tracks, subtitles, chapters and titles come along. Super-resolution makes the copy twice as wide and high, at most 4K. If you have changed the picture or the sound of the video, the window asks whether the copy gets that, too.
@@ -72,9 +76,13 @@ To improve pictures while you watch, it needs a fast graphics chip, like those i
 | `P` `N` | The video before or after | `⌘T` `⌘E` `⌘I` `⌘P` `⌘L` | The panel: subtitles, sound, picture, playback, playlist |
 | `↑` `↓` | Volume, up to 400% | `⌘J` | Downloads and conversions |
 | `M` | Mute | `⌘+` `⌘−` `⌘0` | Larger, smaller, the whole picture |
-| `⌘⇧R` `⌘⇧L` | Turn right, turn left | `?` | This list |
+| `I` | The small player, and back | `⌘⇧R` `⌘⇧L` | Turn right, turn left |
+| `G` or `⌘S` | Save the picture you see | `⌘⇧S` | Save a part, a GIF, an overview |
+| `Q` | Pause, mute and hide Beryl at once | `?` | This list |
 
-On Windows and Linux it is `Ctrl` instead of `⌘`. On a Mac's keyboard without `Page ↑` and `Page ↓`, they are `fn` with `↑` and `↓`.
+On Windows and Linux it is `Ctrl` instead of `⌘`. On a Mac's keyboard without `Page ↑` and `Page ↓`, they are `fn` with `↑` and `↓`. On a keyboard with other letters, such as Greek or Cyrillic ones, the keys are in the same places.
+
+The **media keys** and the buttons on headphones work too, also while another program is in use: play and pause, and to the next video or the one before; where there is none, 10 seconds forward or back. The system's own controls (on a Mac the Control Center) show only "Beryl", nothing about the video.
 
 ## Picture and sound
 
@@ -111,6 +119,31 @@ Two buttons at the bottom right open the panel for these: the one with the slide
 - **Speed** from 0.25× to 4×; voices keep their pitch. It stays for the videos after this one, until you change it or quit. With super-resolution or 60 fps, more than 1× needs a computer that keeps up: else the picture has to wait now and then.
 - **Repeat** this video, or only a part of it: "From here" and "To here", or the keys `A` and `B`. The part is marked on the bar at the bottom. A click outside it lets you go on.
 - **Chapters,** if the video has some. They are marked on the bar too, with their names when the mouse is over it.
+
+- **Sleep timer:** playing stops after 15 minutes to 2 hours, or at the end of the video. You choose each time what happens then: Beryl pauses, the computer goes to sleep, or Beryl quits. The sound fades out just before. Half a minute ahead a message offers 15 more minutes. Downloads and conversions are finished first.
+
+## The small player
+
+The button next to full screen, or `I`, moves the picture into a small window that stays in front of all others: on every desktop, and on a Mac also in front of programs in full screen. Everything goes on there as it is: restoring, super-resolution, 60 fps, subtitles, your picture and sound settings.
+
+- **Move it** by dragging the picture, and make it larger or smaller at its edges. It opens there again the next time.
+- **With the mouse over it** it shows what is needed: play, 10 seconds back and forward, and the bar to jump. The keyboard stays with the program you are working in; the media keys always work.
+- **Back to the large window:** a double-click, the button at the top right, or `I` again.
+
+## Keeping a picture, a part or a GIF
+
+The button with the camera, or `G`, saves the picture you see. The tab **Save**, behind the button with the sliders, has the rest. Where something goes, Beryl asks each time.
+
+- **Picture:** in the video's full size, with all that is improved and set, without subtitles. It can also be copied, to paste it elsewhere.
+- **A part of the video** as a file of its own: "From here" where it begins, "To here" where it ends. It repeats until you save it, so you see what you get. It takes only seconds, because nothing is converted: the part is as good as the video, and as it is in the file, without restoring. (With restoring, use Convert.) In MP4 and MOV it begins exactly at your mark. MKV and WebM can only begin at certain pictures: Beryl says how much earlier that is.
+- **GIF:** the same part, up to 30 seconds, as a small moving picture without sound that plays everywhere. It shows what you see: restored, and with your picture settings. Three sizes.
+- **Overview:** one picture with up to 20 small ones from the whole video, each with its time. They are as in the file, without restoring.
+
+An MP4 or MOV that begins in the middle still holds the few seconds before your mark, up to the last whole picture: players skip them, but they are in the file. If nobody is to see them, convert the part instead.
+
+## Hiding Beryl
+
+`Q` pauses, mutes and hides Beryl at once, wherever you are in it. When you come back, the video is where it was, and a button turns the sound on again.
 
 ## Videos from links
 
@@ -218,7 +251,7 @@ Beryl looks for a new version by itself and fetches it. It goes in when you quit
 - **Super-resolution and 60 fps guess, too**, but far less. Super-resolution keeps to what is in the picture and was chosen to look natural, not over-sharpened. In very fast movement the added pictures can smear at edges. Nothing is added across a cut.
 - **Made subtitles have mistakes:** wrong names, words that were misheard, a "he" that should be a "she". There are more of them with loud music, when several people talk at once, and in languages few people speak. Do not rely on them where a wrong word does harm.
 - **A video from a link starts after a few seconds**, not at once: the website is asked first, which takes three to five seconds, and the first time ten more, for the program that does it.
-- **HDR** videos are shown with ordinary colours in the player. Converted to HEVC or ProRes they stay HDR.
+- **HDR** videos are shown with ordinary colours in the player. Converted to HEVC or ProRes they stay HDR, and so do parts that are cut out. Pictures and GIFs have ordinary colours.
 - **Interlaced** video (old camcorders, some DVDs and television recordings) is shown without its stripes, if the file says that it is interlaced. If it does not say so, there is a [setting](#picture-and-sound).
 - The first start takes longer, on a Mac about six seconds, because the models are prepared for the chip. After that it is about one second there. Switching on super-resolution or 60 fps for the very first time can take a few seconds too.
 - **On a Mac with an Apple chip** it was made, and tested on one computer: a MacBook Pro with M2 Pro and 16 GB.

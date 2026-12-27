@@ -60,7 +60,30 @@ Changing a switch starts again from the picture on screen, which stays until the
 - **Which files belong together** (`app/main/series.js`). From each name in the folder it takes away what only says how the file was made (1080p, x265, [Group], a year in brackets). What is left has words and numbers: names with the same words before the first number are a series, in the order of their numbers. A name that begins with a number belongs to the next one only when there is hardly a gap: "01 Welcome" and "02 Basics", but not "300" and "2001".
 - **The list** (`playlist.js` in `app/ui`) is made anew for every video from its folder, until the person adds something; from then on it is theirs, is kept in the settings file, and a video that is opened goes in after the current one. The next video starts by itself only while the list repeats (`over` in `app.js`). What tells two entries apart is the path, and for websites the number of the video on its page (`keyOf`).
 - **A part again and again** is `player.loop({ from, to })`. It only holds the playhead that is inside: whoever jumps out of the part is let go. It jumps back a moment before the end, on the clock of the pictures.
-- **Tabs of the panel:** `panel-playlist.js` and `panel-playback.js`.
+- **The sleep timer** (`sleep.js`) lives in the page, because it fades the sound out. Its time is a time of day, looked at five times a second: a computer that was asleep itself at that moment is not sent back to sleep when it wakes up. `player.last` keeps a video that repeats from starting again. `rest()` in `main.js` does the rest: it waits until nothing is being saved, and does not put a computer to sleep that somebody is working at.
+- **Tabs of the panel:** `panel-playlist.js`, `panel-playback.js` and `panel-save.js`.
+
+### The small player
+
+`main/small.js` makes the window, `ui/small.js` moves the picture into it: the canvas and the subtitles themselves, from one page to the other. The `<video>`, the engine's work and all that is set stay where they are, so nothing starts anew and nothing is drawn twice. The controls of the large window work on whatever window the picture is in (`controls.place`).
+
+- On a Mac it is a panel that does not become the program in use: only such a window is in front of other programs in full screen, and whoever writes something and pauses the video here goes on writing. The price: it hears nothing of the mouse by itself, so `main/small.js` looks eight times a second where the mouse is.
+- It is dragged by its picture (`drag`), not with the system's own way of doing that, because that one swallows clicks.
+
+### What is taken out of a video
+
+`save.js` in `app/ui` asks where something goes, `app/main/save.js` puts it there.
+
+- **The picture** is read from the canvas just after it is drawn, and put into its right shape.
+- **A part** is cut out by the engine (`cut.cpp`) without decoding: packets are copied. A video can only begin at a whole picture. MP4 and MOV can say from where on they are to be shown (an edit list, which FFmpeg writes when times are below zero): what is needed before that comes along and is skipped. MKV and WebM can't, so the part begins earlier, and the app says by how much. At the end, pictures that a shown one leans on come along, too. Checked with 24 kinds of files, three parts each: the first picture is the right one, and in MP4 and MOV the sound is off by less than a third of a millisecond.
+- **A GIF** is a conversion with another ending (`gif.cpp`): it goes through the same restoring and the same picture settings. FFmpeg's own way needs its filters, which are not built in. At most 15 pictures a second: more make it larger and hardly smoother. Its 255 colours are the best for the whole part (median cut, then a few rounds of k-means, in a space where distances are as the eye sees them); between them it mixes with a fixed pattern, so that what does not move stays the same from picture to picture and takes no room.
+- **The overview** asks for small pictures (`thumb`): the whole picture before each place, which is quick, or where that is too far off a nearer one (`near`), with the time at which it is really shown (`stamp`).
+- Parts and GIFs go through the list of conversions, beside a conversion that takes long (`Jobs.take`).
+
+### Media keys, and hiding
+
+- `mediakeys.js` gives Chromium's media session a title: otherwise the system shows the page's own, which is the video's name. It gets no length either.
+- `Q` runs `vanish()` in `app.js`: the page goes blank before anything else, because leaving full screen takes a second. macOS then hides the program; elsewhere the window goes into the bar with the others, where its small picture is blank as well.
 
 ### Picture and sound of one video
 
@@ -213,12 +236,13 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 | | `hevc` | whether the player can play HEVC. If not, everything it gets is H.264 |
 | | `fields`, `audio`, `delay` | what to do with pictures that hold two halves: `off`, `auto` (where the file says so) or `on`; which sound; how many seconds later it comes |
 | `feed` | `source`, `op`, `offset`, `from`, `to`, `size`, `until`, `at`, `bytes` | video from a browser, for the path `feed:SOURCE`. `append`, `restart`, `remove`, `end`: pieces from a page's player; `file`, `data`: a file on the web; `drop`: forget it. `bytes` bytes follow the line |
-| `thumb` | `path`, `time`, `width` | a preview picture |
+| `thumb` | `path`, `time`, `width`, `near`, `stamp` | a preview picture. `near`: how many seconds beside `time` it may be, when that is quicker; `stamp`: 8 bytes before it say at which time it is shown |
 | `subtitles`, `subtitlesStop` | `track`, `path`, `own`, `index`, `from`, `fps` | read subtitles: stream `index` of a video, or (`own`) a file of their own. `track` is a number the app makes up |
 | `attachment` | `path`, `index` | a file inside a video, such as a font |
 | `fonts` | `name` | the files of a font on this computer |
 | `join`, `joinStop` | `job`, `inputs`, `output`, `title`, `sound` | put the streams of several files into one, unchanged. `sound`: only the best sound of the first one; the answer says which ending `output` got |
-| `convert` | `job`, `input`, `output`, `codec`, `quality`, `start`, `end`, `restore`, `upscale`, `smooth`, `fields`, `look`, `sound` | `look` and `sound`: what somebody has set for this video (`look.h`, `sound.h`) |
+| `convert` | `job`, `input`, `output`, `codec`, `quality`, `start`, `end`, `restore`, `upscale`, `smooth`, `fields`, `look`, `sound`, `size` | `look` and `sound`: what somebody has set for this video (`look.h`, `sound.h`). An `output` that ends in `.gif` becomes a GIF, its longer side `size` |
+| `cut`, `cutStop` | `job`, `input`, `output`, `start`, `end` | a part of a video as it is. Works before the models are loaded |
 | `pause`, `resume`, `cancel` | `job` | |
 | `settings` | `detector` | `fast` or `accurate` |
 | `warm` | `upscale`, `smooth` | get what these two need ready, so that the first video starts sooner |
@@ -350,6 +374,9 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 - **When a start was cut off, macOS can ask at the next one whether to open the app's windows again,** and the app does not come up until somebody has answered. A new version would then seem not to work. With `ApplePersistenceIgnoreState` (in `main.js`) macOS does not look at what it kept from before.
 - **Windows holds on to files for a while,** also after the program in them has ended: a virus scanner may still read them. What can't be removed at once is left for the next time (`gone` in `updates.js`).
 - **`chrome.dom.openOrClosedShadowRoot` throws for anything but an `HTMLElement`,** for an SVG icon for example.
+- **Apple's programs show no HEVC in an MP4 that is labelled `hev1`,** as files from MKV and transport streams are. `cut.cpp` writes `hvc1`.
+- **Some decoders leave out the first sound after a cut.** One packet more, before the part begins, gives them something to start with.
+- **A window that is dragged with `-webkit-app-region` gets no clicks and no double-clicks** where it can be dragged.
 - **A filter with `url(#…)` does nothing to a frame from another origin** (Chrome keeps pages from measuring what is in it that way). The frame has to do it itself.
 - **`object-view-box` says which part of a video fills its place, but does not cut off the rest:** where there is room beside that part, one sees what is beyond it. `clip-path` cuts.
 - **A canvas shows a video's colours a little darker than the page does,** by 9 of 255 in one of our clips. Pictures of a page can only be compared with other pictures of the page.
@@ -366,6 +393,7 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 |---|---|
 | `engine` | Are the engine's pictures the file's, also after jumps and when FFmpeg takes over? How fast is it? |
 | `convert` | Does a converted file have every picture at its time, the same colours, sound, subtitles and chapters? How close is the restored area to the truth? |
+| `cut` | Does a part that is cut out begin and end with the right picture, with its sound and its subtitles? Are the right pictures in a GIF, at the right times? |
 | `formats` | Does every format play, with each patch on the picture it was made for, in the right colours? Is the same picture drawn without WebGL? |
 | `seek` | Does a jump land on the right picture? Do single steps, the end and starting over work? |
 | `watch` | How long does a jump take? Is any picture missed, does playback have to wait? |
