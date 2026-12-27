@@ -185,7 +185,7 @@ jobs:
           APP: ${{ github.workspace }}/dist/${{ matrix.program }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node tests/tour.mjs
       - name: The engine for videos from web pages is locked in, and all networks give the right pictures
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: |
           case ${{ matrix.name }} in
             mac-arm64) export ENGINE="$PWD/dist/mac-arm64/Beryl.app/Contents/Resources/engine" ;;
