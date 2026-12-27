@@ -14,7 +14,7 @@ const ass = `[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n\n
 writeFileSync(at('parts', 'en.srt'), srt(english)); writeFileSync(at('parts', 'es.srt'), srt(spanish)); writeFileSync(at('parts', 'signs.ass'), ass);
 { // a video with three of them inside
   const p = spawn(path.join(process.env.LADA_ENGINE, 'lada-engine'), ['serve', '--resources', path.join(process.env.LADA_ENGINE, 'resources')], { stdio: ['pipe', 'pipe', 'ignore'] }); let log = ''; p.stdout.on('data', (d) => { log += d.toString('latin1'); }); p.stdin.write(`${JSON.stringify({ cmd: 'join', id: 7, job: 'x', inputs: [clip, ...['en.srt', 'es.srt', 'signs.ass'].map((f) => at('parts', f))], output: film })}\n`);
-  for (let i = 0; i < 100 && !log.includes('"id":7'); i++) await sleep(50); p.kill(); check('put together', /"id":7,"ok":true|"ok":true,"id":7/.test(log), log.slice(-200).replace(/[^ -~]/g, ''));
+  for (let i = 0; i < 100 && !log.includes('"id":7'); i++) await sleep(50); p.kill(); check('put together', /"ok":true[^}]*"id":7/.test(log), log.slice(-200).replace(/[^ -~]/g, ''));
 }
 const a = await launch(), size = (width, height) => a.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }), text = () => a.run(() => [...document.querySelectorAll('#subs p')].map((p) => `${p.parentNode.classList[1]} ${p.className}: ${p.innerText}`).join(' | ')); await size(1280, 760);
 const open = async () => { await a.run(() => { test.player.want({ restore: false, upscale: false, smooth: false }); test.player.video.muted = true; }); await a.run((f) => { test.play(f); }, film); await a.until(() => test.player.shown >= 0); await sleep(500); };
