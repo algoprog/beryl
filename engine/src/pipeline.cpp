@@ -22,7 +22,7 @@ constexpr double kEarly = 0.5;
 
 bool Pipeline::start(const std::string& path, std::string& err) {
   if (o_.enabled && !(err = be_.without()).empty()) return false; if (!reader_.open(path, be_, err, o_.live, std::max(0., o_.start), [this] { return cancel_ || (o_.stopped && o_.stopped()); }, o_.fields)) return false; if (o_.start >= 0) reader_.seek(o_.start, kEarly); trace("opened"); playhead_ = std::max(0.0, o_.start);
-  TrackerOptions t; t.fps = reader_.fps(); t.live = o_.live; t.window = o_.live ? 40 : 60; tracker_ = std::make_unique<Tracker>(be_, t, [this](std::shared_ptr<Window> w) { emit(std::move(w)); });
+  TrackerOptions t; t.fps = reader_.fps(); t.live = o_.live; t.window = o_.live ? 40 : 60; t.restore = o_.restore; tracker_ = std::make_unique<Tracker>(be_, t, [this](std::shared_ptr<Window> w) { emit(std::move(w)); }, ev_.stays);
   detecting_ = o_.detectors; threads_.emplace_back([this] { decodeLoop(); }); threads_.emplace_back([this] { reportLoop(); }); for (int i = 0; i < o_.detectors; i++) threads_.emplace_back([this] { detectLoop(); }); return true;
 }
 

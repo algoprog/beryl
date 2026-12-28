@@ -39,30 +39,31 @@ void Tracker::add(Scene& s, const Frame& f, const Box& b, bool seen, std::vector
 void Tracker::push(const FramePtr& fp, Analysis&& a) {
   const Frame& f = *fp; if (first_ < 0) first_ = f.index;
   const bool cut = isCut(sig_, a.signature) || (lastW_ && (lastW_ != f.width || lastH_ != f.height)); sig_ = std::move(a.signature); lastW_ = f.width; lastH_ = f.height; last_ = f.index;
-  if (cut) { closeAll(); past_.clear(); blockBefore_ = f.index; }
+  if (cut) { closeAll(); past_.clear(); blockBefore_ = f.index; left_.clear(); shot_.clear(); }
   auto remember = [&](std::vector<Detection> d, bool skipped) { past_.push_back({fp, std::move(d), skipped}); while (past_.size() > 3) past_.pop_front(); };
-  if (a.skipped) { for (auto& s : scenes_) add(*s, f, s->last, false, {}); remember({}, true); return; }
+  if (a.skipped) { for (auto& s : scenes_) add(*s, f, s->last, false, {}); leave(f.index, {}); remember({}, true); return; }
 
   std::vector<Detection> found, heads;
+#ifdef LADA_TEST
+  if (getenv("LADA_FINDS")) { std::string s; for (auto& d : a.found) { char c[120]; snprintf(c, sizeof c, " [%.2f: %.0f,%.0f %.0fx%.0f %s]", d.conf, d.box.l, d.box.t, d.box.w(), d.box.h(), d.cls ? "head" : "body"); s += c; } logf("picture %lld%s:%s", (long long)f.index, cut ? " after a cut" : "", s.c_str()); }
+#endif
 #ifdef LADA_TEST_CLASSES
   found = std::move(a.found); // test builds only: neutral test footage is mostly classified as class 1
 #else
   for (auto& d : a.found) (d.cls == 0 ? found : heads).push_back(std::move(d)); // mosaics over heads and faces are never restored
 #endif
-#ifdef LADA_TEST
-  if (getenv("LADA_FINDS")) { std::string s; for (auto& d : found) { char c[120]; snprintf(c, sizeof c, " [%.2f: %.0f,%.0f %.0fx%.0f]", d.conf, d.box.l, d.box.t, d.box.w(), d.box.h()); s += c; } logf("picture %lld%s:%s", (long long)f.index, cut ? " after a cut" : "", s.c_str()); }
-#endif
+  if (!o_.restore) { for (auto& d : found) heads.push_back(std::move(d)); found.clear(); }
   auto headOver = [&](const Box& b) { float c = 0; for (auto& h : heads) if (iou(h.box, b) > 0.4f) c = std::max(c, h.conf); return c; };
 
   // Give every detection to the scene it overlaps most; uncertain ones may only continue a scene.
   std::vector<int> owner(found.size(), -1);
   for (size_t i = 0; i < found.size(); i++) { float best = 0; for (size_t k = 0; k < scenes_.size(); k++) { const float v = found[i].conf >= o_.startConf ? cover(scenes_[k]->last, found[i].box) : iou(scenes_[k]->last, found[i].box) >= 0.3f ? cover(scenes_[k]->last, found[i].box) : 0; if (v > best) { best = v; owner[i] = (int)k; } } }
-  std::vector<bool> ended(scenes_.size(), false); const int64_t now = f.index;
+  std::vector<bool> ended(scenes_.size(), false); const int64_t now = f.index; std::vector<Box> turned;
   for (size_t k = 0; k < scenes_.size(); k++) {
     Scene& s = *scenes_[k]; Box b{}; std::vector<std::shared_ptr<MaskMap>> m; int n = 0; float sum = 0, conf = 0;
     for (size_t i = 0; i < found.size(); i++) if (owner[i] == (int)k) { b = n++ ? unite(b, found[i].box) : found[i].box; sum += area(found[i].box); conf = std::max(conf, found[i].conf); if (found[i].mask) m.push_back(found[i].mask); }
     const float hc = headOver(n ? b : s.last); s.body = s.body * 0.95 + conf; s.head = s.head * 0.95 + hc;
-    if (s.head > s.body) { ended[k] = true; for (auto& o : owner) if (o == (int)k) o = -2; continue; } // it is a face after all: leave it alone
+    if (s.head > s.body) { ended[k] = true; for (auto& o : owner) if (o == (int)k) o = -2; turned.push_back(n ? b : s.last); continue; } // it is a face after all: leave it alone
     if (n) {
       s.apart = n > 1 && area(b) > 1.8f * sum ? s.apart + 1 : 0;
       if (s.apart > maxGap_) { ended[k] = true; blockBefore_ = now; for (auto& o : owner) if (o == (int)k) o = -1; continue; } // it has split into mosaics far apart: follow each on its own
@@ -87,8 +88,23 @@ void Tracker::push(const FramePtr& fp, Analysis&& a) {
     }
     scenes_.push_back(std::move(s));
   }
-  remember(std::move(found), false);
+  for (auto& b : turned) if (headOver(b) <= 0) heads.push_back({b, 1, 1, nullptr}); else for (auto& h : heads) if (iou(h.box, b) > 0.4f) h.conf = 1; // sure enough by now
+  leave(f.index, heads); remember(std::move(found), false);
   for (auto& s : scenes_) release(*s, false);
+}
+
+/// Follows the mosaics that stay. What is wrong here is a part of a picture that is not drawn again, or one that should not have been: so rather too much than too little over a head.
+/// The others only stay because nothing is to be restored. Films without any mosaics have weak finds of that kind, so these have to be surer at first.
+void Tracker::leave(int64_t i, const std::vector<Detection>& heads) {
+  if (!stays_) return; came_++;
+  for (auto& d : heads) {
+    bool restored = false; for (auto& s : scenes_) restored |= !s->missed && iou(s->last, d.box) > 0.4f; if (restored) continue; Left* k = nullptr; float most = 0.2f; bool known = false;
+    for (auto& x : left_) if (const float v = cover(x.m.box, d.box); v > 0.2f) { known = true; if (x.seen < came_ && v > most) { most = v; k = &x; } } if (!known && d.conf < (d.cls ? 1 : 2) * o_.startConf) continue; if (!k) { left_.push_back({{}, INT64_MIN / 2}); k = &left_.back(); }
+    const Mosaic m{d.box, d.mask}; for (size_t n = 0; n < shot_.size(); n++) if (came_ - (int64_t)(shot_.size() - n) > k->seen) stays_(shot_[n], m); // before it was found, or while it was lost: it may have been here already
+    k->m = m; k->seen = came_; stays_(i, m);
+  }
+  for (size_t n = left_.size(); n-- > 0;) if (left_[n].seen < came_) { stays_(i, left_[n].m); if (came_ - left_[n].seen >= around_) left_.erase(left_.begin() + (long)n); }
+  shot_.push_back(i); while ((int)shot_.size() > around_) shot_.pop_front();
 }
 
 IRect Tracker::cropFor(Scene& s, int64_t i) {
@@ -133,11 +149,11 @@ void Tracker::close(Scene& s, bool shot) {
   release(s, true);
 }
 void Tracker::closeAll() { for (auto& s : scenes_) close(*s, true); scenes_.clear(); }
-void Tracker::finish() { closeAll(); past_.clear(); last_ = INT64_MAX - 1; }
+void Tracker::finish() { closeAll(); past_.clear(); left_.clear(); shot_.clear(); last_ = INT64_MAX - 1; }
 
 int64_t Tracker::settled() const {
   if (last_ == INT64_MAX - 1) return INT64_MAX; int64_t r = past_.empty() ? last_ + 1 : past_.front().f->index;
-  for (auto& s : scenes_) if (s->next < s->total()) r = std::min(r, s->obs[(size_t)(s->next - s->base)].index); return r;
+  if (stays_ && !shot_.empty()) r = std::min(r, shot_.front()); for (auto& s : scenes_) if (s->next < s->total()) r = std::min(r, s->obs[(size_t)(s->next - s->base)].index); return r;
 }
 
 std::vector<uint8_t> blendMask(const WindowFrame& f, int W, int H) {

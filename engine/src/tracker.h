@@ -10,15 +10,20 @@ struct TrackerOptions {
   double fps = 30; bool live = true;      // live: short first windows, so playback can start quickly
   int window = 40, look = 5, fade = 4;    // output frames per window, look-ahead, cross-fade
   float startConf = 0.15f, keepConf = 0.06f;
+  bool restore = true;                    // else every mosaic is one that stays
 };
+
+/// A mosaic in one picture that stays as it is, because it is over a head or a face.
+struct Mosaic { Box box; std::shared_ptr<MaskMap> mask; };
 
 class Tracker {
  public:
-  Tracker(Backend& be, TrackerOptions o, std::function<void(std::shared_ptr<Window>)> emit) : be_(be), o_(o), emit_(std::move(emit)) { maxGap_ = std::max(4, (int)std::lround(o.fps * 0.2)); minSeen_ = o.fps > 45 ? 4 : 3; }
+  /// `stays`: is told of the mosaics that are not restored, with the number of their picture, each perhaps several times. A quarter of a second before one is seen and after it was last seen counts too, as long as the shot lasts.
+  Tracker(Backend& be, TrackerOptions o, std::function<void(std::shared_ptr<Window>)> emit, std::function<void(int64_t, const Mosaic&)> stays = nullptr) : be_(be), o_(o), emit_(std::move(emit)), stays_(std::move(stays)) { around_ = std::max(6, (int)std::lround(o.fps * 0.25)); maxGap_ = std::max(4, (int)std::lround(o.fps * 0.2)); minSeen_ = o.fps > 45 ? 4 : 3; }
   /// Frames must come in display order. Those with a number below 0 are only to be known: they get no windows.
   void push(const FramePtr& f, Analysis&& a);
   void finish();
-  /// All frames before this index have their windows emitted, or need none.
+  /// All frames before this index have their windows emitted, or need none, and `stays` was told of all that is in them.
   int64_t settled() const;
   static bool isCut(const std::vector<float>& a, const std::vector<float>& b);
  private:
@@ -28,10 +33,11 @@ class Tracker {
     std::shared_ptr<Chain> chain; int fadeIn = 0; ColorInfo color; int64_t total() const { return base + (int64_t)obs.size(); } Obs& at(int64_t i) { return obs[(size_t)(i - base)]; }
   };
   struct Past { FramePtr f; std::vector<Detection> found; bool skipped; };
-  Backend& be_; TrackerOptions o_; std::function<void(std::shared_ptr<Window>)> emit_; std::vector<std::unique_ptr<Scene>> scenes_; std::deque<Past> past_; std::vector<float> sig_;
-  int maxGap_, minSeen_, nextId_ = 1, lastW_ = 0, lastH_ = 0; int64_t first_ = -1, last_ = -1, blockBefore_ = INT64_MIN;
+  struct Left { Mosaic m; int64_t seen; /* counted in pictures that came */ };
+  Backend& be_; TrackerOptions o_; std::function<void(std::shared_ptr<Window>)> emit_; std::function<void(int64_t, const Mosaic&)> stays_; std::vector<Left> left_; std::deque<int64_t> shot_; /* the numbers of the last pictures of this shot */ std::vector<std::unique_ptr<Scene>> scenes_; std::deque<Past> past_; std::vector<float> sig_;
+  int maxGap_, minSeen_, around_, nextId_ = 1, lastW_ = 0, lastH_ = 0; int64_t first_ = -1, last_ = -1, blockBefore_ = INT64_MIN, came_ = 0;
   void add(Scene& s, const Frame& f, const Box& b, bool seen, std::vector<std::shared_ptr<MaskMap>> m, bool front = false);
-  void release(Scene& s, bool closing); void close(Scene& s, bool shot = false /* because the shot is over */); void closeAll();
+  void leave(int64_t index, const std::vector<Detection>& heads); void release(Scene& s, bool closing); void close(Scene& s, bool shot = false /* because the shot is over */); void closeAll();
   IRect cropFor(Scene& s, int64_t i); std::vector<std::shared_ptr<MaskMap>> masksFor(Scene& s, int64_t i);
 };
 

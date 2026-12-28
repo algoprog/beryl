@@ -119,7 +119,7 @@ constexpr double kLook = 0.7; // how much of the work for a GIF is getting its p
 constexpr const char* kNoName = "The finished file can't get its name. Is the old one open somewhere?";
 
 bool Exporter::run(const ExportOptions& given, const Progress& progress, std::string& err) {
-  if (!given.redraw.model.empty()) return extension(given.output) == "png" ? picture(given, progress, err) : given.redraw.compare ? sample(given, progress, err) : redraw(given, progress, err);
+  if (!given.redraw.model.empty()) { ExportOptions o = given; o.redrawn = true; return extension(o.output) == "png" ? picture(o, progress, err) : o.redraw.compare ? sample(o, progress, err) : redraw(o, progress, err); }
   auto awake = stayAwake("Converting a video"); ExportOptions o = given; const std::string ext = extension(o.output); const bool gif = o.upright = ext == "gif"; const double early = std::max(0., o.sound.delay); // sound that comes later begins further back in the file
   const std::string part = o.output + ".part." + ext; bool ok = false; ExportProgress pr; const double t0 = now(); double lastSay = 0;
   {
@@ -153,7 +153,7 @@ void Redraw::size(int w, int h, int& width, int& height) const { const double k 
 /// All that makes a difference to the finished pictures. The pieces of a video that has changed since, or was to look otherwise, are of no use.
 static std::string keyOf(const ExportOptions& o) {
   int64_t size = 0, time = 0; fileStamp(o.input, size, time); const Look& l = o.look; std::string s = o.input; auto add = [&](double v) { char b[40]; snprintf(b, sizeof b, " %.9g", v); s += b; };
-  for (double v : {1. /* how pieces are made */, (double)size, (double)time, o.start, o.end, o.quality, (double)o.restore, (double)o.stride, (double)o.fields, (double)o.extras.smooth, (double)o.redraw.longer, (double)o.redraw.shorter, l.gain, l.power, l.lift, (double)l.turn, (double)l.mirror, l.left, l.top, l.width, l.height, l.shape}) add(v); for (double v : l.mix) add(v); return s + " " + o.codec + " " + o.redraw.model.substr(o.redraw.model.find_last_of('/') + 1);
+  for (double v : {2. /* how pieces are made */, (double)size, (double)time, o.start, o.end, o.quality, (double)o.restore, (double)o.stride, (double)o.fields, (double)o.extras.smooth, (double)o.redraw.longer, (double)o.redraw.shorter, l.gain, l.power, l.lift, (double)l.turn, (double)l.mirror, l.left, l.top, l.width, l.height, l.shape}) add(v); for (double v : l.mix) add(v); return s + " " + o.codec + " " + o.redraw.model.substr(o.redraw.model.find_last_of('/') + 1);
 }
 
 /// Says every second how far FlashVSR+ is. The pictures come 16 at a time, so in between it goes by how long those before them took.
@@ -171,6 +171,17 @@ class Clock {
     }
   }
 };
+
+/// What has to stay as it is in the pictures that are being drawn (stays.h), until they come back.
+class Staying {
+ public:
+  Staying(Backend& be, Pictures& in) : be_(be), in_(in), w_(in.look->width), h_(in.look->height) {}
+  bool goes(const Frame& c) { std::vector<Stay> s; if (!in_.stays(c, s)) return false; if (!s.empty()) { std::lock_guard<std::mutex> l(m_); line_[c.index] = std::move(s); } return true; }
+  bool comes(const Frame& f) { std::vector<Stay> s; { std::lock_guard<std::mutex> l(m_); if (auto it = line_.find(f.index); it != line_.end()) s = std::move(it->second); line_.erase(line_.begin(), line_.upper_bound(f.index)); } return putBack(be_, f, s, w_, h_); }
+ private:
+  Backend& be_; Pictures& in_; const int w_, h_; std::mutex m_; std::map<int64_t, std::vector<Stay>> line_;
+};
+constexpr const char* kNotPut = "A picture could not be finished.";
 
 /// FlashVSR+ takes hours, so what is finished is kept in pieces, and they are put together with the sound in the end.
 bool Exporter::redraw(const ExportOptions& given, const Progress& progress, std::string& err) {
@@ -199,12 +210,12 @@ bool Exporter::draw(const ExportOptions& o, Pieces& kept, const Progress& progre
     AVFrame* a = be_.toEncoder(*f, enc); a->pts = pts; const int r = avcodec_send_frame(enc, a); av_frame_free(&a); if (r < 0) { wrong = "Encoding failed: " + avErr(r); return false; } piece.until = f->time; if (i > counted) { counted = i; clock.picture(f->time); } return collect();
   };
   std::unique_ptr<Enhancer> more; if (t.smooth) { more = std::make_unique<Enhancer>(be_, t, rd.fps(), write); if (!more->start(err)) { av_packet_free(&pkt); return false; } if (n) more->goOn(kept.tail().next); }
-  Redrawer drawer(be_, {o.redraw.model, W, H, n ? 3 * n - 2 : 0, n ? 2 : 0}, [&](const FramePtr& f) { return more ? more->push(f) : write(f, f->pts); }); use(&drawer);
+  Staying staying(be_, in); Redrawer drawer(be_, {o.redraw.model, W, H, n ? 3 * n - 2 : 0, n ? 2 : 0}, [&](const FramePtr& f) { if (!staying.comes(*f)) { wrong = kNotPut; return false; } return more ? more->push(f) : write(f, f->pts); }); use(&drawer);
 
   bool first = true, drawn = true; int bits = 8;
   while (!hold_.cancel) {
     FramePtr f = in.next(); if (!f) { ok = in.err.empty() && !hold_.cancel && !first; if (first && in.err.empty()) in.err = "No pictures could be read from this file."; break; } if (first) { first = false; bits = depthOf(o, *f); if (n && f->pts != kept.tail().pts) { other = true; break; } }
-    if (const int64_t i = skipped + f->index; i % kPiece == kPiece - 32) { std::lock_guard<std::mutex> l(placesM); places[i] = {f->time, f->pts}; } const FramePtr c = in.finish(f, bits); if (!c) break; if (!drawer.push(c)) { drawn = false; break; }
+    if (const int64_t i = skipped + f->index; i % kPiece == kPiece - 32) { std::lock_guard<std::mutex> l(placesM); places[i] = {f->time, f->pts}; } const FramePtr c = in.finish(f, bits); if (!c || !staying.goes(*c)) break; if (!drawer.push(c)) { drawn = false; break; }
   }
   std::string why; if (ok && !drawer.finish(why)) { ok = false; drawn = false; } if (ok && more && !more->finish()) { ok = false; why = "The pictures in between could not be made."; } if (!drawn && why.empty()) why = drawer.why(); drawer.end(); if (more) more->stop(); drawer.stop(); use(nullptr); more.reset();
   if (ok && !close(true, 0)) ok = false; avcodec_free_context(&enc); av_packet_free(&pkt); if (!ok && !hold_.cancel) err = !wrong.empty() ? wrong : !in.err.empty() ? in.err : why; return ok && !hold_.cancel;
@@ -212,7 +223,7 @@ bool Exporter::draw(const ExportOptions& o, Pieces& kept, const Progress& progre
 
 /// Puts the pieces into one file, together with the sound and all else that is in the video.
 bool Exporter::join(const ExportOptions& given, const Pieces& kept, std::string& err) {
-  ExportOptions o = given; o.restore = false; const std::string ext = extension(o.output), part = o.output + ".part." + ext; bool ok = false;
+  ExportOptions o = given; o.restore = o.redrawn = false; const std::string ext = extension(o.output), part = o.output + ".part." + ext; bool ok = false;
   {
     Pictures in(be_, pool_, o, hold_); if (!in.open(std::max(0., o.sound.delay))) { err = in.err; return false; } Reader& rd = in.rd; Muxer mux(be_, rd, o, *in.look, ext, part, in.from, in.to, in.base); Piece piece; int at = 0; size_t k = 0; bool open = false; ok = true;
     auto put = [&](double until) { while (ok && !hold_.cancel) { if (k == piece.packets.size()) { if (at == kept.count()) return; if (!kept.read(at++, piece)) { err = "What was finished before can’t be read any more."; ok = false; return; } k = 0; mux.coming(piece); continue; } if (mux.when(piece.packets[k]) > until) return; ok = mux.put(piece.packets[k++]); } };
@@ -228,14 +239,14 @@ bool Exporter::sample(const ExportOptions& o, const Progress& progress, std::str
   {
     Pictures in(be_, pool_, o, hold_); if (!in.open()) { err = in.err; return false; } Reader& rd = in.rd; int W, H; o.redraw.size(in.look->width, in.look->height, W, H); const int64_t n = 16 * std::max(1L, std::lround((2 * rd.fps() + 3) / 16)) - 3; // what comes out of so many rounds of the network
     EnhanceOptions q; q.width = W; q.height = H; q.upscale = W > in.look->width * 1.15; q.rate = rd.fps(); std::unique_ptr<PictureMaker> quick = be_.makePictures(q, err); if (!quick) return false; Target t; t.width = W; t.height = 2 * H; Muxer mux(be_, rd, o, *in.look, extension(o.output), part, in.from, 0, in.base); std::mutex m; std::deque<FramePtr> before; std::string wrong; int64_t made = 0; std::atomic<bool> all{false};
-    Clock clock((double)n, 0, 0, o.redraw.pace, progress, [this] { std::lock_guard<std::mutex> l(m_); return resting_; });
+    Clock clock((double)n, 0, 0, o.redraw.pace, progress, [this] { std::lock_guard<std::mutex> l(m_); return resting_; }); Staying staying(be_, in);
     Redrawer drawer(be_, {o.redraw.model, W, H}, [&](const FramePtr& f) {
-      FramePtr was; { std::lock_guard<std::mutex> l(m); was = before.front(); before.pop_front(); } const EnhancedPtr e = quick->prepare(was); const FramePtr up = e ? quick->finish(*e) : nullptr, both = up ? be_.blank(*f, W, 2 * H) : nullptr; if (!both) { wrong = "The sample could not be put together."; return false; }
+      if (!staying.comes(*f)) { wrong = kNotPut; return false; } FramePtr was; { std::lock_guard<std::mutex> l(m); was = before.front(); before.pop_front(); } const EnhancedPtr e = quick->prepare(was); const FramePtr up = e ? quick->finish(*e) : nullptr, both = up ? be_.blank(*f, W, 2 * H) : nullptr; if (!both) { wrong = "The sample could not be put together."; return false; }
       const Pixels a = be_.pixels(*up, false), b = be_.pixels(*f, false), d = be_.pixels(*both, true); if (!a.data[0] || !b.data[0] || !d.data[0] || a.width != W || a.height != H) { wrong = "The sample could not be put together."; return false; } const size_t by = d.bits > 8 ? 2 : 1;
       for (int i : {0, 1}) { const int rows = i ? H / 2 : H; const size_t row = (size_t)W * by; for (int y = 0; y < 2 * rows; y++) { const Pixels& s = y < rows ? a : b; memcpy(d.data[i] + y * d.stride[i], s.data[i] + (y % rows) * s.stride[i], row); } }
       if ((!made && !mux.open(*both, t)) || !mux.encode(*both, f->pts)) { wrong = mux.err; return false; } clock.picture(f->time); if (++made < n) return true; all = true; return false; // the rest is not needed
     }); use(&drawer); int64_t given = 0; bool drawn = true;
-    for (FramePtr f; !hold_.cancel && !all && given < n + 4 && (f = in.next()); given++) { const FramePtr c = in.finish(f, 8); if (!c) break; { std::lock_guard<std::mutex> l(m); before.push_back(c); } if (!drawer.push(c)) { drawn = all; break; } }
+    for (FramePtr f; !hold_.cancel && !all && given < n + 4 && (f = in.next()); given++) { const FramePtr c = in.finish(f, 8); if (!c || !staying.goes(*c)) break; { std::lock_guard<std::mutex> l(m); before.push_back(c); } if (!drawer.push(c)) { drawn = all; break; } }
     std::string why; if (!hold_.cancel && in.err.empty() && drawn && given) { if (drawer.finish(why)) all = made > 0; else if (all) why.clear(); } else if (!drawn) why = drawer.why(); drawer.stop(); use(nullptr); ok = all && !hold_.cancel && mux.finish(); if (!ok && !hold_.cancel) err = !wrong.empty() ? wrong : !in.err.empty() ? in.err : !why.empty() ? why : !mux.err.empty() ? mux.err : "No pictures could be read from this file.";
   }
   if (ok && !replaceFile(part, o.output)) { ok = false; err = kNoName; } if (!ok) removeFile(part); return ok;
@@ -256,8 +267,8 @@ bool Exporter::picture(const ExportOptions& given, const Progress& progress, std
   if (!(err = Redrawer::without()).empty()) return false; ExportOptions o = given; double fps; { Reader r; if (!r.open(o.input, be_, err, false, 0, {}, o.fields)) return false; fps = r.fps(); } const double before = std::min(o.start, 8.1 / fps); o.start -= before; o.end = 0; o.upright = true; o.ahead = 3; const std::string part = o.output + ".part.png"; std::string wrong; bool ok = false;
   {
     Pictures in(be_, pool_, o, hold_); if (!in.open()) { err = in.err; return false; } const double at = in.base + given.start - 0.3 / fps; int W, H; o.redraw.size(in.look->width, in.look->height, W, H); std::atomic<bool> there{false}; int64_t n = 0, wanted = INT64_MAX; // so many are needed until it comes out
-    Clock clock(16, 0, 0, o.redraw.pace, progress, [this] { std::lock_guard<std::mutex> l(m_); return resting_; }); FramePtr last; Redrawer drawer(be_, {o.redraw.model, W, H}, [&](const FramePtr& f) { last = f; clock.picture(f->time); if (f->time < at) return true; there = true; return false; }); use(&drawer); bool drawn = true;
-    for (FramePtr f; !hold_.cancel && !there && n < wanted && (f = in.next()); n++) { if (wanted == INT64_MAX && f->time >= at) wanted = 16 * ((f->index + 3) / 16 + 1) + 1; const FramePtr c = in.finish(f, 8); if (!c) break; if (!drawer.push(c)) { drawn = there; break; } }
+    Clock clock(16, 0, 0, o.redraw.pace, progress, [this] { std::lock_guard<std::mutex> l(m_); return resting_; }); FramePtr last; Staying staying(be_, in); Redrawer drawer(be_, {o.redraw.model, W, H}, [&](const FramePtr& f) { if (!staying.comes(*f)) { wrong = kNotPut; return false; } last = f; clock.picture(f->time); if (f->time < at) return true; there = true; return false; }); use(&drawer); bool drawn = true;
+    for (FramePtr f; !hold_.cancel && !there && n < wanted && (f = in.next()); n++) { if (wanted == INT64_MAX && f->time >= at) wanted = 16 * ((f->index + 3) / 16 + 1) + 1; const FramePtr c = in.finish(f, 8); if (!c || !staying.goes(*c)) break; if (!drawer.push(c)) { drawn = there; break; } }
     std::string why; if (!hold_.cancel && in.err.empty() && drawn) drawer.finish(why); drawer.stop(); use(nullptr); if (last && !hold_.cancel) { ok = writePng(be_.pixels(*last, false), last->color, part); if (!ok) wrong = "The picture can’t be written. Is the disk full?"; } if (!ok && !hold_.cancel) err = !wrong.empty() ? wrong : !in.err.empty() ? in.err : !why.empty() ? why : drawer.why();
   }
   if (ok && !replaceFile(part, o.output)) { ok = false; err = kNoName; } if (!ok) removeFile(part); return ok;

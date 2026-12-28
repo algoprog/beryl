@@ -10,6 +10,7 @@ FlashVSR: short clips and single pictures drawn again, with far more details. [W
 - **For a whole clip, a marked part, or a single picture.** The last two are in the tab "Save" of the panel.
 - **Two seconds first:** Beryl makes a sample and shows it beside the quick method, with a line between them that follows the mouse.
 - **It goes on where it was,** also after you have quit Beryl or the Mac was switched off. While a video plays that needs the graphics chip, it rests.
+- Pixelated areas are restored first. What Beryl leaves pixelated, as it does with faces, stays so with FlashVSR, too.
 - What it adds is made up. Small writing often comes out as other letters: look at the sample first. The first time, its model is downloaded (1.9 GB).
 - **`⌃⌥Q` hides Beryl from any other program** (`Ctrl+Alt+H` on Windows and Linux), as `Q` does within it.
 - **Overviews are restored, too,** if Restore is on.

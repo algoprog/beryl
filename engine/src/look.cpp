@@ -43,9 +43,16 @@ template <class T> void colours(const Pixels& s, const Pixels& d, double x, doub
 }
 }  // namespace
 
+void Looker::back(double u, double v, double& x, double& y) const {
+  if (!l_.moves()) { x = u; y = v; return; } double a = x_ + u, b = y_ + v; if (l_.mirror) a = (q_ % 2 ? h_ : w_) - 1 - a; x = q_ == 0 ? a : q_ == 1 ? b : q_ == 2 ? w_ - 1 - a : w_ - 1 - b; y = q_ == 0 ? b : q_ == 1 ? h_ - 1 - a : q_ == 2 ? h_ - 1 - b : a;
+}
+Box Looker::where(const Box& b) const { // each step along the file's picture is one along the finished one, some other way
+  double x, y, x1, y1, x2, y2; back(-0.5, -0.5, x, y); back(0.5, -0.5, x1, y1); back(-0.5, 0.5, x2, y2); x1 -= x; y1 -= y; x2 -= x; y2 -= y; x += 0.5; y += 0.5; auto u = [&](double p, double q) { return (float)(x1 * (p - x) + y1 * (q - y)); }; auto v = [&](double p, double q) { return (float)(x2 * (p - x) + y2 * (q - y)); };
+  const float a = u(b.l, b.t), c = u(b.r, b.b), d = v(b.l, b.t), e = v(b.r, b.b); return {std::min(a, c), std::min(d, e), std::max(a, c), std::max(d, e)};
+}
+
 /// Cuts out the part that is seen, turns and mirrors it.
 void Looker::place(const Frame&, const Pixels& s, const Pixels& d) {
-  const int all = q_ % 2 ? h_ : w_; auto back = [&](double u, double v, double& x, double& y) { double a = x_ + u, b = y_ + v; if (l_.mirror) a = all - 1 - a; x = q_ == 0 ? a : q_ == 1 ? b : q_ == 2 ? w_ - 1 - a : w_ - 1 - b; y = q_ == 0 ? b : q_ == 1 ? h_ - 1 - a : q_ == 2 ? h_ - 1 - b : a; }; // from a place in the finished picture to the one in the file's
   double x, y, x1, y1, x2, y2; back(0, 0, x, y); back(1, 0, x1, y1); back(0, 1, x2, y2); const int m[4] = {(int)std::lround(x1 - x), (int)std::lround(x2 - x), (int)std::lround(y1 - y), (int)std::lround(y2 - y)};
   double cx, cy; const double ox = 0.5 - 2 * s.shift[0], oy = 0.5 - 2 * s.shift[1]; back(ox, oy, cx, cy); cx = (cx - ox) / 2; cy = (cy - oy) / 2;
   if (s.bits > 8) { grey<uint16_t>(s, d, x, y, m); colours<uint16_t>(s, d, cx, cy, m); } else { grey<uint8_t>(s, d, x, y, m); colours<uint8_t>(s, d, cx, cy, m); }

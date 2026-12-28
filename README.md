@@ -158,8 +158,9 @@ Super-resolution makes a picture sharper while you watch, and keeps to what is t
 - **It works in the background.** While a video plays that needs the graphics chip, it rests.
 - **It goes on where it was,** by itself: after a pause, when you have quit Beryl, or when the Mac was switched off in the middle. If you cancel it, "Go on" picks it up again, as long as it is in the list.
 - **The rest works with it:** pixelated areas are restored first, 60 fps come last, and the sound, subtitles and chapters come along.
+- **What Beryl leaves pixelated stays so.** FlashVSR would draw something in its place. So faces, and with Restore off all pixelated areas, get their old pixels back in the finished picture. Only an area that the detector doesn't see is drawn over.
 
-SPEEDS
+<!-- SPEEDS -->
 
 **What it adds is made up.** It fits, but it is not what was there. Small writing often comes out as other letters, and a small face can become that of somebody else. Never use the result to identify a person or to read something. That is what the sample is for: look at faces and writing in it.
 
@@ -271,7 +272,7 @@ Beryl looks for a new version by itself and fetches it. It goes in when you quit
 ## Good to know
 
 - **A restored area is a guess.** Pixelation removes detail for good. The network fills in something plausible that fits the pictures around it; it does not bring back what was there. Never use the result to identify a person or to read something.
-- **Faces are left pixelated, on purpose.** What the detector takes for a mosaic over a face or head is not restored, in the player, in converted files or in Chrome. It can be wrong in both directions.
+- **Faces are left pixelated, on purpose.** What the detector takes for a mosaic over a face or head is not restored, in the player, in converted files or in Chrome, and FlashVSR leaves it as it is, too. The detector can be wrong in both directions.
 - **Super-resolution and 60 fps guess, too**, but far less. (FlashVSR guesses [much more](#flashvsr).) Super-resolution keeps to what is in the picture and was chosen to look natural, not over-sharpened. In very fast movement the added pictures can smear at edges. Nothing is added across a cut.
 - **Made subtitles have mistakes:** wrong names, words that were misheard, a "he" that should be a "she". There are more of them with loud music, when several people talk at once, and in languages few people speak. Do not rely on them where a wrong word does harm.
 - **A video from a link starts after a few seconds**, not at once: the website is asked first, which takes three to five seconds, and the first time ten more, for the program that does it.

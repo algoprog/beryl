@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0
 # Runs the tests with neutral clips made on the spot.   scripts/test.sh VIDEO [VIDEO2 VIDEO3]
 #   VIDEO is any ordinary video of 10 s or more. Needs python3 with: pip install av opencv-python-headless numpy (PYTHON=... to choose one)
-#   CLIPS=folder keeps the clips for the next time.  ONLY=engine,convert,cut,formats,seek,watch,queue,saving,own,playlist,subtitles,making,redraw,links,browser runs a part (each takes up to 2 minutes).
-#   making needs the models that make subtitles, redraw that of FlashVSR, links needs yt-dlp (docs/building.md); without them these are left out.
+#   CLIPS=folder keeps the clips for the next time.  ONLY=engine,convert,cut,formats,seek,watch,queue,saving,own,playlist,subtitles,making,redraw,stays,links,browser runs a part (each takes up to 2 minutes).
+#   making needs the models that make subtitles, redraw and stays that of FlashVSR, links needs yt-dlp (docs/building.md); without them these are left out.
 #   browser needs Google Chrome (it starts a hidden one of its own), and Beryl must not be open.
 #   APP=/Applications/Beryl.app/Contents/MacOS/Beryl tests a packaged app. Its engine leaves many of the neutral clips
 #   alone (it takes them for faces), so put engine/dist-test/lada-engine into a copy of the app and sign that again for a full test.
@@ -26,6 +26,7 @@ export LADA_ENGINE=$E ELECTRON=$(scripts/electron.sh); N() { ELECTRON_RUN_AS_NOD
   if want subtitles; then N subtitles $C/long.mp4; fi
   if want making; then [ -f $C/talk.mkv ] || $PY tests/clips.py $C "$@" --only talk.mkv; N making $C/talk.mkv; fi
   if want redraw; then [ -f $C/small.mp4 ] || $PY tests/clips.py $C "$@" --only small.mp4; N redraw $C/small.mp4 $C/long.mp4; fi
+  if want stays; then m=${BERYL_MODELS:-$HOME/Library/Application Support/Beryl/models}/flashvsr-plus-turbo-8bit.safetensors; if [ -f $m ] && [ -f engine/dist/redraw/beryl-redraw ]; then $PY tests/stays.py engine/dist/lada-engine $m $C $W/stays || true; else print -- "-- What stays pixelated is not tested: FlashVSR or its model is not there"; fi; fi # with the real engine
   if want links; then [ -f $C/stream/list.m3u8 ] || $PY tests/clips.py $C "$@" --only stream; N links $C/long.mp4 $C/stream; fi
   if want browser; then N browser $C/main.mp4 $C/web.mp4; N picture $C/long.mp4; N offer $C/long.mp4; fi
 } 2>&1 | grep -v "^objc" | tee $W/log; print; if grep -E "^(BAD|error)|page errors" $W/log; then print "Not all is well."; exit 1; else print "All is well: $(grep -c '^ok' $W/log) checks."; fi

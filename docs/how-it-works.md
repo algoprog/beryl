@@ -115,6 +115,7 @@ Changing a switch starts again from the picture on screen, which stays until the
 
 - **A program of its own,** because it needs some gigabytes, which are free again the moment it ends. If it goes down, the engine does not.
 - **Order:** first what is restored, then FlashVSR, then 60 fps.
+- **What stays pixelated** (`stays.cpp`). A network that draws a picture again also draws something in place of a mosaic. That must not happen where Beryl leaves one on purpose: over a face, and everywhere when Restore is off. So the tracker also follows the ones that are not restored (`Tracker::leave`), and says where they are from a quarter of a second before the detector sees one until a quarter of a second after it last did. Their pixels are kept, and laid into the finished picture with a soft edge.
 - **Pieces.** Every 48 finished pictures are encoded on their own and put into a folder. After a pause, a crash or a restart it goes on after the last piece: the network sees the 32 pictures before it once more, so nothing shows where it was cut off. The key of a piece says what it was made of; if the video or a setting has changed, it is of no use. In the end the pieces and the sound are put into one file.
 - **It rests** (`SIGUSR1`, `SIGUSR2`) while something else needs the graphics chip: as soon as less than 8 seconds are ready in the player, until there are 12 (`app.js`), and while a video in Chrome is improved. A sample or a single picture does not rest, because somebody waits for it.
 
@@ -407,6 +408,7 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 - **Windows holds on to files for a while,** also after the program in them has ended: a virus scanner may still read them. What can't be removed at once is left for the next time (`gone` in `updates.js`).
 - **`chrome.dom.openOrClosedShadowRoot` throws for anything but an `HTMLElement`,** for an SVG icon for example.
 - **Apple's programs show no HEVC in an MP4 that is labelled `hev1`,** as files from MKV and transport streams are. `cut.cpp` writes `hvc1`.
+- **FlashVSR undoes mosaics,** whether they are to be restored or not. Whatever makes up details after the restoring has to get the places back that stay as they are. The engine for tests can't show whether it does, because it restores all of them: `tests/stays.py` takes the real one.
 - **Some decoders leave out the first sound after a cut.** One packet more, before the part begins, gives them something to start with.
 - **A window that is dragged with `-webkit-app-region` gets no clicks and no double-clicks** where it can be dragged.
 - **A filter with `url(#…)` does nothing to a frame from another origin** (Chrome keeps pages from measuring what is in it that way). The frame has to do it itself.
@@ -437,6 +439,7 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `subtitles` | Are the right subtitles chosen, shown at their time, two at once, in their own style, and remembered? |
 | `making` | Are the right subtitles made from speech, at the right times, translated and kept? |
 | `redraw` | Does FlashVSR draw a picture, a sample and a marked part, make way for what is more urgent, and go on where it was after a pause and when the app was killed? |
+| `stays` | Is what stays pixelated as it was after FlashVSR, also in a picture that was turned? (With the real engine.) |
 | `links` | Are videos on a website found, played, downloaded and opened again, alone, all at once or only their sound, also when their addresses run out or the website stops? |
 | `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? Is the video shown as it was set in the extension's window, and is it as before afterwards? Does the button on it save the sound, and open the video in the app where it was? |
 

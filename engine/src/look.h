@@ -31,6 +31,9 @@ class Looker {
   double pixel(double sar) const;
   /// Null when it did not work.
   FramePtr make(const FramePtr& f);
+  /// From a place in a finished picture to the one in the file's, and where a part of the file's is in the finished one.
+  void back(double u, double v, double& x, double& y) const;
+  Box where(const Box& b) const;
  private:
   Backend& be_; Look l_; int w_, h_, q_ = 0 /* quarter turns */, x_ = 0, y_ = 0; std::vector<float> curve_;
   void place(const Frame& from, const Pixels& s, const Pixels& d); void colour(const Frame& f, const Pixels& s, const Pixels& d);

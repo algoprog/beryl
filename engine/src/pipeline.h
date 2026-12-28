@@ -22,7 +22,7 @@ struct PipelineOptions {
   bool live = true;             // watching: start fast and stay in front of the playhead; converting: long windows
   double ahead = 20;            // always work this many seconds in front of the playhead,
   double reach = 0; int reserve = 0; // and go on, up to `reach` seconds, until `reserve` patches are ready: parts without mosaics cost none, so the next ones get a head start
-  int detectors = 2, stride = 1; bool enabled = true;
+  int detectors = 2, stride = 1; bool enabled = true, restore = true; // `restore` off: mosaics are only looked for
   Fields fields = Fields::Keep; // the same as where the pictures are shown from, or the patches would not find them
   std::function<bool()> busy;   // while others need the chips more: only the `ahead` seconds
   std::function<bool()> stopped; // for video from a browser: do not wait for it any longer
@@ -31,6 +31,7 @@ struct PipelineEvents {
   std::function<void(const PatchPtr&)> patch;                                       // any thread
   std::function<void(int64_t index, double time, bool done, bool rested)> ready;    // always the same thread: all patches of frames before `index` are out; rested: until a moment ago enough was ready
   std::function<void(const std::string&)> error;
+  std::function<void(int64_t index, const Mosaic&)> stays;                          // one that is not restored; before `ready` says that its picture is
 };
 
 class Pipeline {

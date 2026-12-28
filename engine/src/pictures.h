@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 // The pictures of a video one after the other, as they go into a copy of it: restored, and looking the way the person set them.
 #pragma once
-#include "look.h"
 #include "pipeline.h"
+#include "stays.h"
 
 namespace lp {
 
@@ -10,6 +10,7 @@ struct PictureOptions {
   std::string input; double start = 0, end = 0;                          // seconds from the beginning; end 0: everything
   int detectors = 2, stride = 1; bool restore = true; Fields fields = Fields::Marked;
   Look look; bool upright = false;                                       // also turned as only the file says: for what can not say it
+  bool redrawn = false;                                                  // drawn again after that, by a network that would put something in the place of every mosaic: see stays()
   double ahead = 1e12;                                                   // seconds that the restoring may run ahead: less for what takes long, because its patches are kept
 };
 
@@ -30,9 +31,11 @@ class Pictures {
   FramePtr next();
   /// The one that came last, finished. Null, with `err`, when that did not work.
   FramePtr finish(const FramePtr& f, int bits);
+  /// What has to stay as it is in `c`, which finish() has just made. False, with `err`, when that did not work.
+  bool stays(const Frame& c, std::vector<Stay>& s) { if (lp::stays(be_, *look, c, left_, rd.decoder()->width, rd.decoder()->height, s)) return true; err = "A picture could not be read."; return false; }
   int scenes() const { return pipe_ ? (int)pipe_->stats.scenes : 0; }
  private:
-  Backend& be_; RestorePool& pool_; const PictureOptions& o_; Hold& h_; std::unique_ptr<Pipeline> pipe_; std::map<int64_t, std::vector<PatchPtr>> patches_; int64_t ready_ = 0, seen_ = 0; std::string error_; std::vector<PatchPtr> now_; // the first three guarded by h_.m
+  Backend& be_; RestorePool& pool_; const PictureOptions& o_; Hold& h_; std::unique_ptr<Pipeline> pipe_; std::map<int64_t, std::vector<PatchPtr>> patches_; std::map<int64_t, std::vector<Mosaic>> stays_; int64_t ready_ = 0; std::string error_; /* up to here guarded by h_.m */ int64_t seen_ = 0; std::vector<PatchPtr> now_; std::vector<Mosaic> left_;
 };
 
 }  // namespace lp
