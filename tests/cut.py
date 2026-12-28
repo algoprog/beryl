@@ -22,18 +22,24 @@ def cut(engine, source, out, ext, a, start, end):
     name = f"{os.path.basename(source)}.{start:.2f}.{ext}"; path = os.path.join(out, name); code, said = run(engine, "cut", source, path, "--start", start, "--end", end); bad = []
     if code: print("BAD ", name, said); return False
     early = float(re.search(r"begins ([\d.]+)", said)[1]); b = read(path); when = {n: t - a["zero"] for n, t in zip(a["numbers"], a["times"])}
-    want = [n for n in a["numbers"] if when[n] < (end or 1e9) - 1e-6]; seen = [n for n in want if when[n] <= start + 1e-4]; first = seen[-1] if seen else want[0]; want = want[want.index(first):]; got = b["numbers"]; lead = got.index(first) if first in got else 0; more = len(got) - lead - len(want)
-    if got[lead:lead + len(want)] != want: bad.append(f"pictures {got[lead:][:3]} to {got[-3:]} instead of {want[:3]} to {want[-3:]}")
-    if more > 5: bad.append(f"{more} pictures too many at the end")  # one before the end may need some that come after it
+    want = [n for n in a["numbers"] if when[n] < (end or 1e9) - 1e-6]; seen = [n for n in want if when[n] <= start + 1e-4]; first = seen[-1] if seen else want[0]; want = want[want.index(first):]; got = b["numbers"]; lead = got.index(first) if first in got else 0; more = got[lead + len(want):]; got = got[:lead + len(want)]
+    if got[lead:] != want: bad.append(f"pictures {got[lead:][:3]} to {got[-3:]} instead of {want[:3]} to {want[-3:]}")
     if ext in ("mp4", "mov") and lead: bad.append(f"begins {lead} pictures too soon")
     if lead and abs(when[first] - when[got[0]] - early) > 0.002: bad.append(f"says that it begins {early:.3f} s sooner")
     shift = [t - when[n] for n, t in zip(got, b["times"]) if n in when]; by = sum(shift) / len(shift)
     if max(shift) - min(shift) > 0.0035: bad.append(f"times differ by {(max(shift) - min(shift)) * 1000:.1f} ms")
     if abs(b["times"][0]) > 0.06: bad.append(f"the first picture comes after {b['times'][0]:.3f} s")
+    if more: bad += unseen(more, b["times"][len(got):], a["numbers"][a["numbers"].index(want[-1]) + 1:], min(t for n, t in when.items() if n > want[-1]) + by)
     sound = [(q - by - p + a["zero"]) * 1000 for q in b["clicks"] if q > 0.06 for p in a["clicks"] if abs(q - by - p + a["zero"]) < 0.3]  # one that is under way when it begins says nothing
     if a["clicks"] and end - start != 0 and any(abs(s) > 12 for s in sound): bad.append(f"sound off by {max(sound, key=abs):+.1f} ms")
     if b["kinds"][0] != a["kinds"][0] or b["about"] != a["about"]: bad.append(f"{a['kinds']} {a['about']} became {b['kinds']} {b['about']}")
-    print("BAD " if bad else "ok  ", name.ljust(22), f"{len(got)} pictures, begins {early:.2f} s sooner, {more} more at the end, sound {f'{max(sound, key=abs):+.1f} ms' if sound else 'none'}, {' '.join(b['kinds'])}", "; ".join(bad)); return not bad
+    print("BAD " if bad else "ok  ", name.ljust(22), f"{len(got)} pictures, begins {early:.2f} s sooner, {len(more)} more at the end, sound {f'{max(sound, key=abs):+.1f} ms' if sound else 'none'}, {' '.join(b['kinds'])}", "; ".join(bad)); return not bad
+
+
+def unseen(more, times, after, at):
+    """One before the end may need some of the pictures `after` it: they come along, in their order, each for a thousandth of a second, from `at` on."""
+    bad = [f"pictures {more} after the end"] if more != sorted(set(more)) or not set(more) <= set(after[:9]) or len(more) > 5 else []; off = [t - at - 0.001 * n for n, t in enumerate(times)]
+    return bad + ([f"what comes after the end is seen, or comes {max(off, key=abs) * 1000:+.1f} ms off"] if max(map(abs, off)) > 0.0025 else [])
 
 
 def joined(engine, source, out, ext, a, parts, *how):
@@ -42,25 +48,18 @@ def joined(engine, source, out, ext, a, parts, *how):
     code, said = run(engine, "convert" if how else "cut", source, path, "--parts", ",".join(f"{x}-{y}" for x, y in parts), *how)
     if code: print("BAD ", name, said); return False
     early = [0.0] * len(parts) if how else [float(x) for x in re.search(r"begins ([\d., ]+) s", said)[1].split(",")]; b = read(path); numbers, times = a["numbers"], [t - a["zero"] for t in a["times"]]; usual = times[1] - times[0]; smooth = "--smooth" in how
-    i, at, spans, off, most = 0, 0.0, [], [], 0  # `spans`: from where to where in the video, and where that is in the new one
-    here = lambda j: b["times"][i] - at - times[j] + times[lead]  # how much later the next picture comes than the video's `j`th
+    i, at, spans, off = 0, 0.0, [], []  # `spans`: from where to where in the video, and where that is in the new one
     for k, (start, end) in enumerate(parts):
         first = max((j for j, t in enumerate(times) if t <= start + 1e-4), default=0); last = min((j for j, t in enumerate(times) if t >= end - 1e-4), default=len(times)); lead = min(range(first + 1), key=lambda j: abs(times[first] - times[j] - early[k]))
         if abs(times[first] - times[lead] - early[k]) > 0.002: bad.append(f"says that part {k + 1} begins {early[k]:.3f} s sooner")
-        ends, moved = last, False
+        upto = times[last] if last < len(times) else times[-1] + usual; more = []
         if not smooth:
             want = numbers[lead:last]; got = b["numbers"][i:i + len(want)]
             if got != want: bad.append(f"part {k + 1}: pictures {got[:3]} to {got[-3:]} instead of {want[:3]} to {want[-3:]}"); break
-            for j in range(lead, last): off.append(here(j)); i += 1
-            while not how and i < len(b["numbers"]) and b["numbers"][i] in numbers[ends:ends + 4]:  # one before the end needs them: at their times, or sooner when the one before them stands there for long
-                j = numbers.index(b["numbers"][i], ends); late = here(j); sooner = late < -0.0035; moved |= sooner or j > ends; off += [] if sooner and b["times"][i] > b["times"][i - 1] else [late]; ends = j + 1; i += 1
-            most = max(most, ends - last)
-        upto = times[ends] if ends < len(times) else times[-1] + usual
-        if moved and k + 1 < len(parts):
-            then = b["times"][i] - at + times[lead]
-            if not times[last] - 0.002 < then < upto + 0.002: bad.append(f"part {k + 1} ends at {then:.3f} s instead of {times[last]:.3f} to {upto:.3f}")
-            upto = then
-        spans.append((times[lead], upto, at)); at += upto - times[lead]
+            off += [b["times"][i + j - lead] - at - times[j] + times[lead] for j in range(lead, last)]; i += len(want)
+            while not how and i < len(b["numbers"]) and b["numbers"][i] in numbers[last:last + 9] and (b["times"][i + 1:] or [0])[0] - b["times"][i] < 0.0025: more.append(b["numbers"][i]); i += 1
+            if more: bad += [f"part {k + 1}: {x}" for x in unseen(more, b["times"][i - len(more):i], numbers[last:], at + upto - times[lead])]
+        spans.append((times[lead], upto, at)); at += upto - times[lead] + 0.001 * len(more)
     if smooth:
         far = [q - p for p, q in zip(b["times"], b["times"][1:])]; off = [b["times"][0]]
         if max(far) - min(far) > 0.0015: bad.append(f"a new picture after {min(far) * 1000:.1f} to {max(far) * 1000:.1f} ms")
@@ -69,7 +68,6 @@ def joined(engine, source, out, ext, a, parts, *how):
             j = min(range(len(b["times"])), key=lambda j: abs(b["times"][j] - z)); have = b["numbers"][j - 1:j + 1]; want = [max(n for n, t in zip(numbers, times) if t < y - 1e-4), min(n for n, t in zip(numbers, times) if t > x - 1e-4)]
             if have != want: bad.append(f"at {z:.2f} s picture {want[0]} is followed by {want[1]}, but here {have}")
     elif i != len(b["numbers"]): bad.append(f"{len(b['numbers']) - i} pictures too many")
-    if most > 5: bad.append(f"{most} pictures too many at the end of a part")
     if off and max(map(abs, off)) > 0.0035: bad.append(f"pictures up to {max(map(abs, off)) * 1000:.1f} ms off")
     clicks = [t - a["zero"] for t in a["clicks"]]; due = [(z + c - x, min(c - x, y - c)) for x, y, z in spans for c in clicks if x - 0.03 <= c <= y + 0.03]; exact = how and a["kinds"][1:2] != b["kinds"][1:2]
     sound = [min((c - d for d, _ in due), key=abs, default=9) * 1000 for c in b["clicks"] if not any(z - 0.03 < c < z + 0.06 for _, _, z in spans)]; missing = [d for d, inside in due if inside > 0.06 and not any(abs(c - d) < 0.05 for c in b["clicks"]) and not any(0 < d - e < 0.3 for e, _ in due)]

@@ -34,6 +34,8 @@ struct Source {
 /// How long a picture is usually shown. One that is shown for more than kStill of that stands there: a slide, or a screen on which nothing happens.
 double usualOf(AVFormatContext* f, int video) { const AVStream* s = f->streams[video]; const AVRational r = s->avg_frame_rate.num > 0 && s->avg_frame_rate.den > 0 ? s->avg_frame_rate : s->r_frame_rate; return r.num > 0 && r.den > 0 ? std::max(0.04, 1 / av_q2d(r)) : 0.04; }
 constexpr double kStill = 2.5;
+/// How long a picture is shown that nobody is to see, and that is only there because others need it: shorter than any screen can show it, but long enough for the clocks of all files.
+constexpr double kMoment = 0.001;
 bool noted(const AVStream* s, const char* key) { return av_dict_get(s->metadata, key, nullptr, 0); }
 
 /// The parts of a file, one after the other.
@@ -119,18 +121,28 @@ bool cut(const CutOptions& o, const std::function<void(double)>& progress, const
   const double usual = parts.usual; double said = 0;
 
   for (size_t k = 0; k < parts.count() && !stop && r >= 0; k++) {
-    if (k && !parts.begin(k)) return fail(parts.err); const bool more = k + 1 < parts.count(); const double zero = parts.zero, whole = parts.whole; double to = parts.to, last = zero; const double soon = to + kStill * usual; std::vector<double> others; /* when the last picture is shown that is taken, and those that are not */ for (auto& x : in) for (auto& t : x->tracks) t.joint.part(k ? at0 : -1e18);
-    std::vector<AVPacket*> held; auto drop = [&] { for (auto* p : held) av_packet_free(&p); held.clear(); }; // pictures after the end: one before it may need them
-    std::deque<std::pair<Source*, AVPacket*>> waits; bool fixed = false; // what is due after the end, as long as a picture may still move that
+    if (k && !parts.begin(k)) return fail(parts.err); const bool more = k + 1 < parts.count(); const double zero = parts.zero, whole = parts.whole, mark = parts.to, soon = mark + kStill * usual; double to = mark, last = zero /* when the last picture before the end is shown */, next = 1e18 /* and the first one after it */; for (auto& x : in) for (auto& t : x->tracks) t.joint.part(k ? at0 : -1e18);
+    // Pictures after the end that one before it needs come along, each for a moment. `tail`: all from the first one after the end on, `needed`: how many of them up to the last one before the end, `moments`: how many were such.
+    std::vector<AVPacket*> tail; size_t needed = 0, moments = 0; Track& pictures = film.tracks[(size_t)video]; std::deque<std::pair<Source*, AVPacket*>> waits; bool fixed = false; // what is due after the mark, until it is known where exactly the part ends: when the next picture comes
+    struct Free { std::vector<AVPacket*>& tail; std::deque<std::pair<Source*, AVPacket*>>& waits; ~Free() { for (auto* p : tail) av_packet_free(&p); for (auto& w : waits) av_packet_free(&w.second); } } atLast{tail, waits};
     auto over = [&] { for (auto& x : in) for (size_t i = 0; i < x->tracks.size(); i++) if (const auto type = x->f->streams[i]->codecpar->codec_type; x->tracks[i].out && !x->tracks[i].over && (type == AVMEDIA_TYPE_VIDEO || type == AVMEDIA_TYPE_AUDIO)) return false; return true; };
-    auto show = [&](Source& x, AVPacket* p, AVRational tb, Track& t) { const double at = x.shown(p); last = std::max(last, at); if (at + (double)p->duration * x.unit(p) > to + usual) p->duration = std::llround(std::max(usual, to - at) / x.unit(p)); put(p, tb, zero - at0 + x.base, t); };
+    auto show = [&](AVPacket* p) { const double at = film.shown(p), unit = film.unit(p); last = std::max(last, at); if (at + (double)p->duration * unit > to + usual) p->duration = std::llround(std::max(usual, to - at) / unit); put(p, film.f->streams[video]->time_base, zero - at0 + film.base, pictures); };
+    auto finish = [&](double ends) {
+      std::vector<double> after; for (size_t i = 0; i < needed; i++) if (const double at = film.shown(tail[i]); at >= mark - 1e-6) after.push_back(at); std::sort(after.begin(), after.end()); constexpr AVRational us{1, 1000000};
+      for (size_t i = 0; i < needed; i++) {
+        AVPacket* p = tail[i]; const double at = film.shown(p); if (at < mark - 1e-6) { show(p); continue; } av_packet_rescale_ts(p, film.f->streams[video]->time_base, us);
+        p->pts = std::llround((ends + film.base + (double)(moments + (size_t)(std::lower_bound(after.begin(), after.end(), at) - after.begin())) * kMoment) * 1e6); p->duration = std::llround(kMoment * 1e6); put(p, us, zero - at0 + film.base, pictures);
+      }
+      moments += after.size(); for (size_t i = 0; i < needed; i++) av_packet_free(&tail[i]); tail.erase(tail.begin(), tail.begin() + (long)needed); needed = 0;
+    };
     auto take = [&](Source& x, AVPacket* p) {
       Track& t = x.tracks[(size_t)p->stream_index]; AVStream* s = x.f->streams[p->stream_index]; const double at = x.shown(p), lasts = (double)p->duration * x.unit(p), by = zero - at0 + x.base;
       switch (s->codecpar->codec_type) {
         case AVMEDIA_TYPE_VIDEO:
-          if (!t.begun && !(p->flags & AV_PKT_FLAG_KEY)) return; t.begun = true; if (at < whole - 1e-6) return; /* shown before that whole picture, and in need of what came before it */ if (at >= to - 1e-6) { held.push_back(av_packet_clone(p)); others.push_back(at); return; }
-          // Those come at their own times if that is soon. One that follows a picture that stands there for long comes close behind, and they keep their order.
-          for (auto* h : held) { if (const double late = x.shown(h) - soon; late > 0) h->pts = std::llround((soon + usual * late / (1 + late) + x.base) / x.unit(h)); to = std::max(to, x.shown(h) + 1e-3); show(x, h, s->time_base, t); } drop(); show(x, p, s->time_base, t); if (now() - said > 0.1 && all > 0) { said = now(); progress(clampv((at0 + x.decoded(p) - zero) / all, 0., 0.99)); } return;
+          if (!t.begun && !(p->flags & AV_PKT_FLAG_KEY)) return; t.begun = true; if (at < whole - 1e-6) return; // shown before that whole picture, and in need of what came before it
+          if (at >= mark - 1e-6) { next = std::min(next, at); tail.push_back(av_packet_clone(p)); return; }
+          if (tail.empty()) show(p); else { tail.push_back(av_packet_clone(p)); needed = tail.size(); if (needed > 99) finish(mark); /* a wrong time somewhere in the file */ }
+          if (now() - said > 0.1 && all > 0) { said = now(); progress(clampv((at0 + x.decoded(p) - zero) / all, 0., 0.99)); } return;
         case AVMEDIA_TYPE_SUBTITLE:
           if (!trim(p, s->time_base, zero + x.base, to + x.base)) return; if (s->codecpar->codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE) t.wiper.saw(p); if (!t.text) put(p, s->time_base, by, t); else if (AVPacket* q = t.text->make(p)) { put(q, s->time_base, by, t); av_packet_free(&q); } return;
         default: // sound: as far back as the pictures, so that they also fit together in players that begin with the first ones; and one packet more, because the next one leans on it
@@ -139,17 +151,23 @@ bool cut(const CutOptions& o, const std::function<void(double)>& progress, const
           else if (t.joint.takes(at - zero + at0, lasts)) put(p, s->time_base, by - t.joint.late, t);
       }
     };
-    auto settled = [&] { fixed = true; while (!waits.empty()) { auto [x, p] = waits.front(); waits.pop_front(); if (x->decoded(p) < to) take(*x, p); else x->tracks[(size_t)p->stream_index].over = true; av_packet_free(&p); } };
+    // The last picture is shown for as long as in the video, but one that stands there for long only up to the mark.
+    double ends = 0; auto settle = [&] {
+      fixed = pictures.over = true; for (size_t i = 0; i < needed; i++) if (const double at = film.shown(tail[i]); at < mark - 1e-6) last = std::max(last, at);
+      ends = next < 1e17 && next <= soon ? next : mark < 1e17 ? std::max(mark, last + usual) : last + usual; finish(ends); ends += (double)moments * kMoment; if (mark < 1e17) to = ends;
+      while (!waits.empty()) { auto [x, p] = waits.front(); waits.pop_front(); if (x->decoded(p) < to) take(*x, p); else x->tracks[(size_t)p->stream_index].over = true; av_packet_free(&p); }
+    };
     while (!stop && r >= 0) {
       Source* x = nullptr; for (auto& y : in) if (AVPacket* p = y->next()) if (!x || y->decoded(p) < x->decoded(x->ahead.front())) x = y.get(); if (!x) break; AVPacket* p = x->ahead.front(); x->ahead.pop_front(); struct Free { AVPacket*& p; ~Free() { av_packet_free(&p); } } freeP{p};
       Track& t = x->tracks[(size_t)p->stream_index]; if (!t.out) continue; const double due = x->decoded(p);
-      if (due >= to) { if (x == &film && p->stream_index == video) { others.push_back(x->shown(p)); t.over = true; if (!fixed) settled(); } else if (fixed) t.over = true; else { waits.push_back({x, av_packet_clone(p)}); if (due <= to + 8) continue; } if (over() || due > to + 8) break; }
+      if (due >= to) {
+        if (&t == &pictures) { if (!fixed) { next = std::min(next, x->shown(p)); if (due > std::min(next, soon)) settle(); } } // nothing that is decoded later can be shown sooner
+        else if (fixed) t.over = true; else { waits.push_back({x, av_packet_clone(p)}); if (due <= to + 8) continue; }
+        if (over() || due > to + 8) break; if (&t == &pictures) continue;
+      }
       if (!t.over) take(*x, p);
     }
-    drop(); if (!fixed) settled();
-    // The last picture is shown for as long as in the video: until the next one there, which may be decoded later than others.
-    auto next = [&] { double n = 1e18; for (double t : others) if (t > last + 1e-6) n = std::min(n, t); return n; }; bool known = !more; while (!known && !stop) { AVPacket* p = film.take(); if (!p) break; if (p->stream_index == video) { known = film.decoded(p) > next(); others.push_back(film.shown(p)); } av_packet_free(&p); }
-    double ends = to < 1e17 ? std::max(to, last + usual) : last + usual; if (next() <= ends + kStill * usual) ends = next(); placed.push_back({zero, ends, at0}); at0 += ends - zero;
+    if (stop || r < 0) break; if (!fixed) settle(); placed.push_back({zero, ends, at0}); at0 += ends - zero;
     if (more) for (auto& x : in) for (auto& t : x->tracks) if (AVPacket* p = t.out ? t.wiper.wipe() : nullptr) { p->pts = p->dts = std::llround(at0 / av_q2d(t.out->time_base)); put(p, t.out->time_base, 0, t); av_packet_free(&p); }
   }
   if (!stop && r >= 0) for (auto& x : in) for (auto& t : x->tracks) if (t.audio) t.audio->feed(nullptr, heard(*x, t)); if (parts.count() > 1) placeChapters(film.f, film.base, placed, out); early = parts.early;
