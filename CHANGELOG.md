@@ -2,6 +2,16 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.13.0 · 28 December 2026
+
+Several parts as one video, and whole folders. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
+
+- **Join parts of a video:** in the tab "Save" of the panel, mark a part and press "Add the Marked Part", then the next one. Drag them into the order you want. "Join…" makes one video of them.
+- **Two ways, you choose each time:** as they are, which takes seconds and loses nothing, but a part can begin a little earlier than your mark; or exactly by your marks, converted, with restoring and all the rest if you like.
+- **Convert a whole folder:** drop it on the window, or use File › Convert Folder. The copies go next to the originals or into a new folder that is sorted like the old one: you choose each time.
+- **What needs nothing is left out:** videos that already have a copy, and with Restore alone those with nothing pixelated in them. Beryl looks through each one first, about a minute for an hour of video.
+- **It goes on by itself** the next time you open Beryl. If the disk is nearly full it waits instead of filling it.
+
 ## 1.12.0 · 28 December 2026
 
 HDR as it was made. [Which file is the right one](https://github.com/algoprog/beryl#get-it)

@@ -8,7 +8,7 @@ This page describes the Mac with an Apple chip, for which it was written and on 
 
 | Folder | What it is |
 |---|---|
-| `app/main` | The program's outer shell (Electron): window, menus, files, conversion queue, starting the engine and starting it again after a crash; the link to the extension (`link.js`); making subtitles (`speech.js`); videos from websites (`online.js`); videos on a TV (`tv.js`) |
+| `app/main` | The program's outer shell (Electron): window, menus, files, conversion queue, starting the engine and starting it again after a crash; the link to the extension (`link.js`); making subtitles (`speech.js`); whole folders (`folders.js`); videos from websites (`online.js`); videos on a TV (`tv.js`) |
 | `app/ui` | The page in the window: player, controls, subtitles, the panel on the right, dialogs, drawing (WebGL) |
 | `extension` | The extension for Chrome: finds the video in a page, shows the improved picture over it, and has the button for downloading |
 | `engine/src` | The engine (C++20): reading, tracking, windows, blending masks, finished video, writing files, the protocol |
@@ -79,10 +79,20 @@ Changing a switch starts again from the picture on screen, which stays until the
 `save.js` in `app/ui` asks where something goes, `app/main/save.js` puts it there.
 
 - **The picture** is read from the canvas just after it is drawn, and put into its right shape.
-- **A part** is cut out by the engine (`cut.cpp`) without decoding: packets are copied. A video can only begin at a whole picture. MP4 and MOV can say from where on they are to be shown (an edit list, which FFmpeg writes when times are below zero): what is needed before that comes along and is skipped. MKV and WebM can't, so the part begins earlier, and the app says by how much. At the end, pictures that a shown one leans on come along, too. Checked with 24 kinds of files, three parts each: the first picture is the right one, and in MP4 and MOV the sound is off by less than a third of a millisecond.
+- **A part** is cut out by the engine (`cut.cpp`) without decoding: packets are copied. A video can only begin at a whole picture. MP4 and MOV can say from where on they are to be shown (an edit list, which FFmpeg writes when times are below zero): what is needed before that comes along and is skipped. MKV and WebM can't, so the part begins earlier, and the app says by how much. At the end, a shown one may lean on pictures that come after the mark. They come along, but each is shown for a thousandth of a second only (`kMoment`), one right after the other: too short for a screen, so nobody sees what comes after the mark, not even right before a cut. Checked with 24 kinds of files, three parts each: the first picture is the right one, and in MP4 and MOV the sound is off by less than a third of a millisecond.
+- **Several parts as they are** (`cut.cpp`, given `parts`). In a file made of several parts nothing can be skipped, so each begins at a whole picture and the app says beforehand how much earlier that is (`cutEarly`). Four things have to fit where two parts meet. The pictures of a part that lean on ones before its beginning are left out. Those after its end that others need pass in thousandths of a second, as above. The last picture stands until the next one would have come in the video, not for as long as its packet says; one that stands there for long, such as a slide, only up to the mark. And the sound is put where its pictures are: it has pieces of its own length, so each part keeps its own beginning, and the joint is off by at most half a piece. Chapters and subtitles move with their parts.
+- **Several parts exactly by the marks** is one conversion (`Exporter::run`) with a reader for each part and one writer. The marks are first moved onto pictures (`toPictures`), so that the numbers of pictures and the times are the same as in the parts by themselves.
 - **A GIF** is a conversion with another ending (`gif.cpp`): it goes through the same restoring and the same picture settings. FFmpeg's own way needs its filters, which are not built in. At most 15 pictures a second: more make it larger and hardly smoother. Its 255 colours are the best for the whole part (median cut, then a few rounds of k-means, in a space where distances are as the eye sees them); between them it mixes with a fixed pattern, so that what does not move stays the same from picture to picture and takes no room.
 - **The overview** asks for small pictures (`thumb`): the whole picture before each place, which is quick, or where that is too far off a nearer one (`near`), with the time at which it is really shown (`stamp`). With `restore` a small picture is restored first (`pictures.cpp`): the ones before it are looked at as after a jump, and one short window goes through the network. That takes about half a second each, and nothing where there is no mosaic.
 - Parts and GIFs go through the list of conversions, beside a conversion that takes long (`Jobs.take`).
+
+### Whole folders
+
+- `walk` in `app/main/folders.js` lists the videos, `withCopy` finds those that have a copy: a file of the same name with "(restored)" and so on, where this one would go. Of two videos with the same name ("Film.avi", "Film.mkv") one copy is only one.
+- **Is there anything pixelated in it?** `search.cpp` looks at 24 pictures from all over the video, then at three of each second. Where the detector sees something, half a second before and after goes through the whole way of restoring: only what would really be restored counts, so a mosaic over a face does not. It ends at the first find. On an M2 Pro a video in Full HD without any goes through at 55 times its speed. A scene shorter than a third of a second can be missed.
+- **In the list** every video is a conversion of its own (`jobs.js`), and a `Folder` counts them. The window only gets the numbers, the video at work and what went wrong, because the list is sent several times a second and a folder can have 2,000. All of them are asked for when somebody wants to see them.
+- **How long it takes** is worked out from what was done so far, weighed by the number and size of the pictures. The engine tells these numbers (`probe`) while the first video is converted already.
+- **It stands still** instead of failing 2,000 times when the disk is full, or the folder is gone, or the engine does not come up. What is to be done is noted in `unfinished`, beside what FlashVSR keeps there.
 
 ### Media keys, and hiding
 
@@ -308,10 +318,11 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 | `attachment` | `path`, `index` | a file inside a video, such as a font |
 | `fonts` | `name` | the files of a font on this computer |
 | `join`, `joinStop` | `job`, `inputs`, `output`, `title`, `sound` | put the streams of several files into one, unchanged. `sound`: only the best sound of the first one; the answer says which ending `output` got |
-| `convert` | `job`, `input`, `output`, `codec`, `quality`, `start`, `end`, `restore`, `upscale`, `smooth`, `fields`, `look`, `sound`, `size` | `look` and `sound`: what somebody has set for this video (`look.h`, `sound.h`). An `output` that ends in `.gif` becomes a GIF, its longer side `size` |
+| `convert` | `job`, `input`, `output`, `codec`, `quality`, `start`, `end`, `parts`, `only`, `restore`, `upscale`, `smooth`, `fields`, `look`, `sound`, `size` | `look` and `sound`: what somebody has set for this video (`look.h`, `sound.h`). An `output` that ends in `.gif` becomes a GIF, its longer side `size`. `parts`: instead of `start` and `end`, `[[from, to], …]`, which become one video. `only`: look through the video first, and make no copy when nothing would be restored (`looking` in `progress`, `nothing` in `converted`) |
 | | `redraw` | with FlashVSR: `model`, `folder` (for the pieces), `longer` and `shorter` (how long the sides can be; 0 for as they are), `pace` (how many seconds are expected for 16 pictures). `compare`: a sample of two seconds, twice as high, above as super-resolution makes it. An `output` that ends in `.png` is one picture |
 | `rest` | `on` | FlashVSR lets others have the graphics chip |
-| `cut`, `cutStop` | `job`, `input`, `output`, `start`, `end` | a part of a video as it is. Works before the models are loaded |
+| `cut`, `cutStop` | `job`, `input`, `output`, `start`, `end`, `parts` | a part of a video as it is, or several as one. Works before the models are loaded |
+| `cutEarly` | `input`, `output`, `parts` | how many seconds before its mark each part would begin in such a file |
 | `pause`, `resume`, `cancel` | `job` | |
 | `settings` | `detector` | `fast` or `accurate` |
 | `warm` | `upscale`, `smooth` | get what these two need ready, so that the first video starts sooner |

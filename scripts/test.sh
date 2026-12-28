@@ -21,7 +21,7 @@ export LADA_ENGINE=$E ELECTRON=$(scripts/electron.sh); N() { ELECTRON_RUN_AS_NOD
   if want watch; then N player jump $C/long.mp4 $C/fast60.mp4 $C/many.mp4; SECS=12 N player smooth $C/main.mp4 $C/long.mp4 $C/fast60.mp4 $C/many.mp4; fi
   if want queue; then N queue $F/f5994.mp4 $C/long.mp4 $F/h264.ts; fi
   if want saving; then N saving $C/main.mp4 $C/main_true.mp4; N joining $C/long.mp4; fi
-  if want folders; then N folders; N folders $C/main.mp4 $C/main_true.mp4; fi
+  if want folders; then N folders; [ -f $C/own/tracks.mp4 ] || $PY tests/clips.py $C "$@" --only own; N folders $F/f5994.mp4 $C/own/tracks.mp4; fi
   if want own; then [ -f $C/own/tracks.mp4 ] || $PY tests/clips.py $C "$@" --only own; N own $C/own $C/long.mp4; fi
   if want playlist; then N playlist $F/rich.mkv; fi
   if want subtitles; then N subtitles $C/long.mp4; fi

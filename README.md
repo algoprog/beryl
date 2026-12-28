@@ -1,6 +1,6 @@
 # Beryl
 
-A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links, one or a whole list. It finds the next episode, and knows chapters. A video that is too dark, too quiet or filmed the wrong way up is put right with a few clicks. A small player stays in front of your work, and parts of a video become files or GIFs of their own. With AirPlay or a Chromecast, your TV shows the better picture, too. On a Mac with an Apple chip, FlashVSR can draw short clips and single pictures again, with far more details. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it, unless you send a video to your TV.
+A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links, one or a whole list. It finds the next episode, and knows chapters. A video that is too dark, too quiet or filmed the wrong way up is put right with a few clicks. A small player stays in front of your work, and parts of a video become files or GIFs of their own, or several of them one video. A whole folder of videos is converted in one go. With AirPlay or a Chromecast, your TV shows the better picture, too. On a Mac with an Apple chip, FlashVSR can draw short clips and single pictures again, with far more details. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it, unless you send a video to your TV.
 
 ![Beryl with a drawn film: the pixelated original on the left, restored on the right](docs/beryl.jpg)
 
@@ -55,6 +55,8 @@ To improve pictures while you watch, it needs a fast graphics chip, like those i
 **Subtitles:** the button with "cc" opens the panel for them. A video that has none can get some: "Make Subtitles…" writes down what is said and translates it. See [below](#subtitles).
 
 **Convert:** use the convert button at the bottom right of a video, or drop several videos at once. Choose there which of the three it gets. The original is never changed; the copy is called "… (restored)". Sound tracks, subtitles, chapters and titles come along. Super-resolution makes the copy twice as wide and high, at most 4K; or [FlashVSR](#flashvsr) draws it again, which takes much longer. If you have changed the picture or the sound of the video, the window asks whether the copy gets that, too.
+
+**Convert a whole folder:** drop it on the window, or use File › Convert Folder. See [below](#whole-folders).
 
 | Format | Good for |
 |---|---|
@@ -159,11 +161,24 @@ The button with the camera, or `G`, saves the picture you see. The tab **Save**,
 
 - **Picture:** in the video's full size, with all that is improved and set, without subtitles. It can also be copied, to paste it elsewhere.
 - **A part of the video** as a file of its own: "From here" where it begins, "To here" where it ends. It repeats until you save it, so you see what you get. It takes only seconds, because nothing is converted: the part is as good as the video, and as it is in the file, without restoring. (With restoring, use Convert.) In MP4 and MOV it begins exactly at your mark. MKV and WebM can only begin at certain pictures: Beryl says how much earlier that is.
+- **Several parts as one video:** "Add the Marked Part" puts the part you have marked into a list. Mark the next one, and so on; drag them into the order you want. "Join…" makes one video of them, in one of two ways. **As they are:** in seconds, with nothing lost, but a part can begin a little earlier than your mark. Beryl says beforehand how much. **Exactly by your marks:** that means converting, so it takes longer, and restoring and all the rest can be done with it. Chapters, subtitles and all sound tracks come along.
 - **GIF:** the same part, up to 30 seconds, as a small moving picture without sound that plays everywhere. It shows what you see: restored, and with your picture settings. Three sizes.
 - **With FlashVSR,** on a Mac with an Apple chip: the picture or the part drawn again, larger and with more details. See [below](#flashvsr).
 - **Overview:** one picture with up to 20 small ones from the whole video, each with its time. Pixelated areas are restored in them, too, if Restore is on. That takes a few seconds more.
 
 An MP4 or MOV that begins in the middle still holds the few seconds before your mark, up to the last whole picture: players skip them, but they are in the file. If nobody is to see them, convert the part instead.
+
+## Whole folders
+
+Drop a folder on the window, or use File › Convert Folder. All videos in it are converted, and those in the folders inside it, one after the other.
+
+- **Where the copies go,** you choose each time: next to each original, or into a new folder that is sorted like the old one inside.
+- **What is left out:** videos that already have a copy. And if only Restore is on, also those with nothing pixelated in them: Beryl looks through each video first. On a Mac with an M2 Pro that takes about a minute for an hour of video. Both can be switched off.
+- **In the list** the folder is one row: how much is done, how long the rest takes, which video is being worked on and what went wrong. "Show all" has every video, and one that was left out can be converted after all.
+- **It goes on by itself** the next time you open Beryl, if you quit it in the middle. If the disk is nearly full, or is not there any more, it waits until you press "Continue". A single video that you convert meanwhile comes first.
+- Copies that Beryl has made are not converted again. Projects and libraries of other programs, such as the one of Photos, are left alone.
+
+At most 2,000 videos at a time.
 
 ## FlashVSR
 
