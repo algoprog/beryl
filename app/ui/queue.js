@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0
 // The list of downloads and conversions at the side.
+import { folderRow } from './folder.js';
 import { $, bytes, fileName, h, lada, rough } from './lib.js';
 
 /** How large a file is that is sent to somebody: 0.4 MB matters there. */
 const size = (b) => b < 9.95e6 ? `${Math.max(0.1, (b || 0) / 1e6).toFixed(1)} MB` : bytes(b);
 export class Queue {
   /** `opened()`: called when it appears. */
-  constructor({ play, add, opened }) { this.play = play; this.opened = opened; this.jobs = []; this.rows = new Map(); this.list = h('ul'); this.none = h('div', { class: 'empty' }, 'Nothing here yet. What you download goes to your Downloads folder. Converted videos keep their sound, subtitles and chapters. Parts that you save go where you say.'); this.clear = h('button', { class: 'quiet', onclick: () => lada.job('', 'clear') }, 'Clear finished'); this.halt = h('button', { class: 'quiet', title: 'Takes out what has not begun yet', onclick: () => lada.job('', 'halt') }, 'Cancel waiting'); $('#queue').append(h('header', {}, h('h2', {}, 'Downloads and conversions'), h('button', { class: 'tool', icon: 'close', 'aria-label': 'Close', onclick: () => this.toggle(false) })), this.none, this.list, h('footer', {}, h('button', { onclick: add }, 'Convert Videos…'), h('span'), this.halt, this.clear)); $('#queueButton').addEventListener('click', () => this.toggle()); this.set([]); }
+  constructor({ play, add, opened }) { this.play = play; this.opened = opened; this.jobs = []; this.rows = new Map(); this.list = h('ul'); this.none = h('div', { class: 'empty' }, 'Nothing here yet. What you download goes to your Downloads folder. Converted videos keep their sound, subtitles and chapters. Parts that you save go where you say. Drop a folder on the window to convert all videos in it.'); this.clear = h('button', { class: 'quiet', onclick: () => lada.job('', 'clear') }, 'Clear finished'); this.halt = h('button', { class: 'quiet', title: 'Takes out what has not begun yet', onclick: () => lada.job('', 'halt') }, 'Cancel waiting'); $('#queue').append(h('header', {}, h('h2', {}, 'Downloads and conversions'), h('button', { class: 'tool', icon: 'close', 'aria-label': 'Close', onclick: () => this.toggle(false) })), this.none, this.list, h('footer', {}, h('button', { onclick: add }, 'Convert Videos…'), h('span'), this.halt, this.clear)); $('#queueButton').addEventListener('click', () => this.toggle()); this.set([]); }
   toggle(open = $('#queue').hidden) { if (open) this.opened(); $('#queue').hidden = !open; $('#queueButton').setAttribute('aria-expanded', open); }
 
   set(jobs) {
     this.jobs = jobs; const open = jobs.filter((j) => ['waiting', 'working', 'paused'].includes(j.state)).length; const b = $('#queueButton'); b.querySelector('b')?.remove(); if (open) b.append(h('b', {}, String(open)));
     this.none.hidden = jobs.length > 0; this.list.hidden = !jobs.length; this.halt.hidden = jobs.filter((j) => j.state === 'waiting').length < 2; this.clear.hidden = !jobs.some((j) => ['done', 'failed', 'cancelled'].includes(j.state)); const seen = new Set();
-    for (const j of jobs) { seen.add(j.id); let row = this.rows.get(j.id); if (!row || row.state !== j.state || row.title !== j.name + j.label) { const e = this.#row(j); if (row) row.el.replaceWith(e.el); else this.list.append(e.el); row = e; this.rows.set(j.id, row); } if (row.bar) row.bar.value = j.done; row.note.textContent = this.#note(j); }
+    for (const j of jobs) { seen.add(j.id); let row = this.rows.get(j.id); if (j.kind === 'folder') { if (!row) { row = folderRow((file) => this.play(file)); this.rows.set(j.id, row); this.list.append(row.el); } row.update(j); continue; } if (!row || row.state !== j.state || row.title !== j.name + j.label) { const e = this.#row(j); if (row) row.el.replaceWith(e.el); else this.list.append(e.el); row = e; this.rows.set(j.id, row); } if (row.bar) row.bar.value = j.done; row.note.textContent = this.#note(j); }
     for (const [id, r] of this.rows) if (!seen.has(id)) { r.el.remove(); this.rows.delete(id); }
   }
   #note(j) {

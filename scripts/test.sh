@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 # Runs the tests with neutral clips made on the spot.   scripts/test.sh VIDEO [VIDEO2 VIDEO3]
 #   VIDEO is any ordinary video of 10 s or more. Needs python3 with: pip install av opencv-python-headless numpy (PYTHON=... to choose one)
-#   CLIPS=folder keeps the clips for the next time.  ONLY=engine,convert,cut,formats,seek,watch,queue,saving,own,playlist,subtitles,making,redraw,stays,links,tv,remote,browser runs a part (each takes up to 2 minutes).
+#   CLIPS=folder keeps the clips for the next time.  ONLY=engine,convert,cut,formats,seek,watch,queue,saving,folders,own,playlist,subtitles,making,redraw,stays,links,tv,remote,browser runs a part (each takes up to 2 minutes).
 #   making needs the models that make subtitles, redraw and stays that of FlashVSR, links needs yt-dlp (docs/building.md); without them these are left out. tv and remote need the internet, for the page that a Chromecast shows.
 #   browser needs Google Chrome (it starts a hidden one of its own), and Beryl must not be open.
 #   APP=/Applications/Beryl.app/Contents/MacOS/Beryl tests a packaged app. Its engine leaves many of the neutral clips
@@ -20,7 +20,8 @@ export LADA_ENGINE=$E ELECTRON=$(scripts/electron.sh); N() { ELECTRON_RUN_AS_NOD
   if want seek; then N player seek $F/f5994.mp4 $F/phone.mp4 $F/start.mp4 $F/rot90.mp4 $F/h264.ts $F/late.ts $F/wmv.wmv $F/ac3.mkv; fi
   if want watch; then N player jump $C/long.mp4 $C/fast60.mp4 $C/many.mp4; SECS=12 N player smooth $C/main.mp4 $C/long.mp4 $C/fast60.mp4 $C/many.mp4; fi
   if want queue; then N queue $F/f5994.mp4 $C/long.mp4 $F/h264.ts; fi
-  if want saving; then N saving $C/main.mp4 $C/main_true.mp4; fi
+  if want saving; then N saving $C/main.mp4 $C/main_true.mp4; N joining $C/long.mp4; fi
+  if want folders; then N folders; N folders $C/main.mp4 $C/main_true.mp4; fi
   if want own; then [ -f $C/own/tracks.mp4 ] || $PY tests/clips.py $C "$@" --only own; N own $C/own $C/long.mp4; fi
   if want playlist; then N playlist $F/rich.mkv; fi
   if want subtitles; then N subtitles $C/long.mp4; fi
