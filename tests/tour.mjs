@@ -18,7 +18,7 @@ const { without } = await a.until(() => ['ready', 'failed'].includes(test.player
 const before = await a.run(() => { test.player.want({ restore: false, upscale: true }); return { ...test.player.wants }; }), titles = [];
 
 await a.run(() => { test.tour.welcome(); }); await sleep(400); await shot('0 welcome'); check('it is offered', (await a.run(() => document.querySelector('dialog h1').textContent)) === 'Welcome to Beryl'); await a.run(() => { document.querySelector('dialog .primary').click(); });
-const count = await a.until(() => test.tour.on && test.tour.stops?.length); check('and has all its stops', count === (idle ? 10 : 11), count);
+const count = await a.until(() => test.tour.on && test.tour.stops?.length); check('and has all its stops', count === (idle ? 11 : 12), count);
 for (let n = 0; n < count; n++) {
   await at(n); const { title, film } = await a.run(() => ({ title: test.tour.title.textContent, film: test.player.file?.path || '' })), about = await a.run(() => test.tour.stop.at || ''); titles.push(title); const wrong = await well(); check(`${n + 1} ${title}`, !wrong && (n > 1) === /A balloon\.mp4$/.test(film), wrong);
   if (about === '#controls .parts' && idle) check('  and why this computer can’t', (await a.run(() => test.tour.text.textContent)).endsWith(idle)); else if (about === '#controls .parts') { check('  the squares are there first', !(await a.run(() => test.player.wants.restore))); await shot(`${n + 1} before`); await a.until(() => test.player.wants.restore && test.player.view.list.length > 0, 20000); await sleep(1200); check('  and are filled in by themselves', true); }
