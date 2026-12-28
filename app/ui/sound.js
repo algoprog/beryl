@@ -10,6 +10,9 @@ export const TONES = {
 /** What is to be done to the sound: { gain, voices, bands }, or null when it stays as it is. */
 export function shaped({ boost = 1, voices = false, tone = '' }) { const t = TONES[tone]; return boost === 1 && !voices && !t ? null : { gain: boost * 10 ** ((t?.level || 0) / 20), voices, bands: t?.bands || [] }; }
 
+/** The browser part has a process of its own for the sound, which it starts with the first video, and that waits for it. This starts it now; no speaker or headphones are touched. */
+export function wakeSound() { new Audio().setSinkId('default').catch(() => {}); }
+
 /**
  * The sound of a <video>. It only goes another way than usual once something is to be done to it, and stays on that way then, because there
  * is none back. `late`: seconds that it is heard after its picture there, as with wireless headphones: the player lets it come sooner by that.

@@ -27,7 +27,7 @@ export class Player extends EventTarget {
     const on = (names, fn) => { for (const n of names.split(' ')) video.addEventListener(n, fn); };
     on('timeupdate seeking waiting ratechange', () => this.#settle()); on('volumechange durationchange play pause', () => this.#changed()); on('loadeddata seeked', () => { this.#show(); this.#arrived(); this.#settle(); });
     on('loadedmetadata', () => { if (this.file && !video.videoWidth) this.#mediaError(); }); on('error', () => this.#mediaError()); on('ended', () => { if (!this.last && this.within && Number.isFinite(this.part?.to)) this.seek(this.part.from); else if (!this.last && this.repeat) this.seek(0); else this.#over(); });
-    setInterval(() => { if (this.file && !video.paused) this.#playhead(); }, 250);
+    setInterval(() => { if (this.file && !video.paused) this.#playhead(); const t = video.currentTime, still = !!this.file && !video.paused && !video.seeking && t === this.beat; this.beat = t; if (still !== this.still) { this.still = still; this.#changed(); } }, 250);
   }
   #reset() { this.wantPlay = false; this.waiting = false; this.loading = false; this.error = ''; this.notice = ''; this.offset = 0; this.gen = 0; this.range = null; this.frames = new Map(); this.bytes = 0; this.shown = -1; this.speed = 0; this.marks = []; this.found = 0; this.stalls = 0; this.grew = 0; this.stream = null; this.playable = false; this.finished = false; this.broken = ''; this.lost = ''; this.dried = 0; this.again = null; this.part = null; this.within = false; this.chapters = []; }
   /** The computer's memory in bytes. A part of it holds finished patches: three quarters for what comes next, the rest for jumping back. */
@@ -79,6 +79,8 @@ export class Player extends EventTarget {
   get time() { return this.video.readyState || this.stream ? this.video.currentTime : this.start || 0; }
   get duration() { const d = this.video.duration; return Number.isFinite(d) && d > 0 ? d : this.file?.info?.duration || 0; }
   get playing() { return this.wantPlay; }
+  /** Whether it should go on, but has to wait: for the engine, or because the browser part does not get on: with the first sound on a busy Mac that can take seconds (askForSound in the engine). */
+  get held() { return this.wantPlay && (this.waiting || !!this.still); }
   /** A time here as seconds from the beginning of the file, as the engine counts them when it is to take out a part. */
   since(t) { return Math.max(0, t + this.offset - (this.file.info.startTime || 0)); }
   /** 1 is as fast as it was filmed. It stays for the videos after this one. */

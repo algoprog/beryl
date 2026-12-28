@@ -38,6 +38,9 @@ int main(int argc, char** argv) {
   int fd = 1; if (serve) fd = takeOutput(); // nothing but the protocol may reach the app
   auto be = makeBackend(bo); const double t0 = now();
   if (serve) { // questions about files are answered while the models load, which takes a while the first time
+#ifdef __APPLE__
+    if (get("locked", "0") != "1") askForSound();
+#endif
     Server server(*be, bo.lanes, fd, bo.detector);
     std::thread loader([&] { std::string e; const bool ok = be->load(e, [&](double d, const char* w) { server.say(Json::object({{"event", "loading"}, {"done", d}, {"what", w}})); }); if (!ok) { server.say(Json::object({{"event", "fatal"}, {"error", e}})); return; }
       logf("%s, ready in %.2f s", be->name().c_str(), now() - t0); server.say(Json::object({{"event", "ready"}, {"device", be->name()}, {"seconds", now() - t0}, {"without", be->without()}})); server.loaded(); });

@@ -18,6 +18,7 @@ import { Queue } from './queue.js';
 import { Saver } from './save.js';
 import { Sleep } from './sleep.js';
 import { Small } from './small.js';
+import { wakeSound } from './sound.js';
 import { isSubtitle, Subtitles } from './subtitles.js';
 import { Tour } from './tour.js';
 import { News } from './updates.js';
@@ -131,6 +132,6 @@ let depth = 0; const veil = (on, items = []) => { $('#veil').hidden = !on; if (!
 addEventListener('dragenter', (e) => { e.preventDefault(); if ((files(e) || links(e)) && !inDialog()) { depth++; veil(true, files(e) ? e.dataTransfer.items : 'link'); } }); addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) { veil(false); $('#panel').classList.remove('takes'); } }); addEventListener('dragover', (e) => { e.preventDefault(); if (!depth || inDialog()) return; const it = toList(e); $('#veil').hidden = it; $('#panel').classList.toggle('takes', it); });
 addEventListener('drop', (e) => { const it = toList(e); e.preventDefault(); depth = 0; veil(false); $('#panel').classList.remove('takes'); if (inDialog()) return; if (it) { addToList([...e.dataTransfer.files].map((f) => lada.pathOf(f)).filter(Boolean)); return; } if (!files(e)) { const a = addressIn(e.dataTransfer.getData('text/uri-list').split('\n').find((l) => l && l[0] !== '#')); if (a) openLink(a); return; } dropped([...e.dataTransfer.files].map((f) => lada.pathOf(f)).filter(Boolean)); });
 
-const first = await lada.start(); ({ settings, recent, version, browser } = first); list.restore(first.playlist); list.addEventListener('change', () => { player.repeat = list.repeat === 'one'; }); web(); player.memory = first.memory; player.want({ restore: settings.restore, upscale: settings.upscale, smooth: settings.smooth }); player.video.volume = settings.volume; player.video.muted = settings.muted; subs.set({ subtitles: settings.subtitles, languages: first.languages }); engineState(first.engine); queue.set(first.jobs); news.set(first.update); refresh(); body.dataset.ready = '1'; lada.up();
+wakeSound(); const first = await lada.start(); ({ settings, recent, version, browser } = first); list.restore(first.playlist); list.addEventListener('change', () => { player.repeat = list.repeat === 'one'; }); web(); player.memory = first.memory; player.want({ restore: settings.restore, upscale: settings.upscale, smooth: settings.smooth }); player.video.volume = settings.volume; player.video.muted = settings.muted; subs.set({ subtitles: settings.subtitles, languages: first.languages }); engineState(first.engine); queue.set(first.jobs); news.set(first.update); refresh(); body.dataset.ready = '1'; lada.up();
 if (!settings.toured && location.hash !== '#test') setTimeout(() => { if (body.dataset.view === 'home' && !inDialog()) tour.welcome(); }, 600); // the first time, unless a video was opened with it: then the next time
 if (location.hash === '#test') Object.assign(window, { test: { tour, news, small, saver, sleep, player, own, controls, queue, subs, panel, list, play, leave } }); // used by tests/

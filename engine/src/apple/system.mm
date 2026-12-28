@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0
 // What system.h leaves to a Mac's own frameworks.
+#import <AudioToolbox/AudioToolbox.h>
 #import <CoreText/CoreText.h>
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <NaturalLanguage/NaturalLanguage.h>
 #include <algorithm>
 #include <cmath>
+#include <thread>
 #include "../system.h"
 
 namespace lp {
 
 bool wholeMetal() { @autoreleasepool { for (id<MTLDevice> d in MTLCopyAllDevices()) if ([d supportsFamily:MTLGPUFamilyMac2]) return true; return false; } }
+void askForSound() { std::thread([] { const AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_HALOutput, kAudioUnitManufacturer_Apple, 0, 0}; AudioComponentFindNext(nullptr, &d); }).detach(); }
 std::string readText(const std::vector<uint8_t>& b) {
   @autoreleasepool { NSString* s = nil; BOOL lossy = NO; NSData* d = [NSData dataWithBytesNoCopy:(void*)b.data() length:b.size() freeWhenDone:NO]; const NSStringEncoding e = [NSString stringEncodingForData:d encodingOptions:@{NSStringEncodingDetectionAllowLossyKey: @NO} convertedString:&s usedLossyConversion:&lossy]; return e && s ? std::string(s.UTF8String ?: "") : ""; }
 }

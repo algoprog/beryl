@@ -38,7 +38,7 @@ export class Small {
   /** Another state of the player, or another picture. */
   update() {
     if (!this.on) return; const p = this.player, d = this.window.document, go = $('#go', d), over = this.over = p.video.ended && !p.playing, wrong = $('#wrong', d); setIcon(go, p.playing ? 'pause' : over ? 'again' : 'play'); go.title = p.playing ? 'Pause (Space)' : 'Play (Space)'; go.setAttribute('aria-label', p.playing ? 'Pause' : 'Play'); wrong.hidden = !p.error; wrong.textContent = p.error; $('.centre', d).hidden = !!p.error; if (over || p.error) d.body.classList.remove('calm');
-    const wait = !p.error && (p.loading || (p.playing && p.waiting)); if (wait) this.waits ||= setTimeout(() => { if (this.on) $('#wait', this.window.document).hidden = false; }, 350); else { clearTimeout(this.waits); this.waits = 0; $('#wait', d).hidden = true; }
+    const wait = !p.error && (p.loading || p.held); if (wait) this.waits ||= setTimeout(() => { if (this.on) $('#wait', this.window.document).hidden = false; }, 350); else { clearTimeout(this.waits); this.waits = 0; $('#wait', d).hidden = true; }
   }
   /** The shape of the picture, when it is another one now. */
   fit(shape) { if (Math.abs(shape / this.shape - 1) < 0.004) return; this.shape = shape; lada.small('fit', shape); }
