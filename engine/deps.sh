@@ -24,8 +24,8 @@ tools() { # what builds things, in a folder of its own; on Windows from MSYS2
 
 # ---- models ---------------------------------------------------------------------------------------------------------------------------
 
-[ -n "$vulkan" ] && M=vulkan-1 tag=v2 || M=core-ml-1 tag=v1 # as docs/building.md converts them
-if [ "$(cat resources/models/version 2>/dev/null)" != $M ]; then say "models"; work; fetch https://huggingface.co/algoprog/beryl-models/resolve/$tag/$M.tar.gz $M.tar.gz; mkdir -p "$E/resources"; rm -rf "$E/resources/models"; mv models "$E/resources/"; cd "$E"; fi
+[ -n "$vulkan" ] && M=vulkan-2 || M=core-ml-2 # as docs/building.md converts them
+if [ "$(cat resources/models/version 2>/dev/null)" != $M ]; then say "models"; work; fetch https://huggingface.co/algoprog/beryl-models/resolve/v3/$M.tar.gz $M.tar.gz; mkdir -p "$E/resources"; rm -rf "$E/resources/models"; mv models "$E/resources/"; cd "$E"; fi
 
 # ---- FFmpeg ---------------------------------------------------------------------------------------------------------------------------
 
