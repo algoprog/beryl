@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "finer.h"
 #include "clean.h"
+#include "eight.h"
 #include <algorithm>
 
 namespace lp {
@@ -9,7 +10,7 @@ namespace {
 constexpr int kSizes[][2] = {{336, 256}, {368, 304}, {496, 376}, {656, 376}, {736, 592}, {864, 496}}, kShare = 16; // the squares that the network takes; where several are needed, so much of each is only for its neighbour
 constexpr double kPixels = 460e3;   // a large picture is made smaller, so that the network has no more than this: it is quicker, and what coarse storing does to such a picture is larger, too
 constexpr float kPart = 0.5f;       // how much of what the network changes is taken: all of it would wipe out what it does not know
-constexpr double kBusy = 0.55;      // while watching the network works for so much of the time
+constexpr double kBusy = 0.55, kShared = 0.15; // while watching the network works for so much of the time, and when others need the chip, too
 constexpr double kPatience = 0.04;  // and for a copy so many seconds for each picture
 constexpr int kSeldom = 12;         // every how many pictures it sees one, at most
 constexpr double kRun = 0.7;        // so many seconds one square may take: some drivers take a chip that works on something for longer for one that is stuck
@@ -19,7 +20,7 @@ struct Colours { float kr, kb, kg, rv, bu, black, range, wide; explicit Colours(
 
 /// Smaller: the average of what lies there. Larger: what lies in between.
 Finer::Side::Side(int in, int out) {
-  const double k = (double)in / out, reach = std::max(1., k); n = k > 1 ? (int)std::ceil(reach) * 2 : 2;
+  const double k = (double)in / out, reach = std::max(1., k); n = k > 1 ? ((int)std::ceil(reach) * 2 + 3) / 4 * 4 : 2;
   for (int i = 0; i < out; i++) { const double c = (i + 0.5) * k - 0.5; const int a = (int)std::floor(c - reach) + 1; std::vector<double> v; double sum = 0; for (int u = 0; u < n; u++) { v.push_back(std::max(0., 1 - std::abs(a + u - c) / reach)); sum += v.back(); } from.push_back(a); for (double x : v) by.push_back((float)(x / sum)); }
 }
 
@@ -32,18 +33,18 @@ Finer::View Finer::look(int w, int h, double most, double one) {
   return v;
 }
 
-std::unique_ptr<Finer> Finer::make(Backend& be, int w, int h, int bits, double rate, bool live, std::string& err) {
+std::unique_ptr<Finer> Finer::make(Backend& be, int w, int h, int bits, double rate, bool live, bool others, std::string& err) {
   auto net = be.makeFiner(err); if (!net) return nullptr; const double speed = net->speed(); if (live && speed * 2 * kSeldom * kBusy / rate < kSizes[0][0] * kSizes[0][1]) { err = "This computer's graphics chip is too slow to draw them while a video plays."; return nullptr; }
-  const View v = look(w, h, std::min(kPixels, live ? speed * kSeldom * kBusy / rate : 1e18), speed * kRun); std::unique_ptr<Finer> f(new Finer(be, v, w, h, bits, rate, live, std::move(net)));
+  const View v = look(w, h, std::min(kPixels, live ? speed * kSeldom * kBusy / rate : 1e18), speed * kRun); std::unique_ptr<Finer> f(new Finer(be, v, w, h, bits, rate, live, others ? kShared : kBusy, std::move(net)));
   auto once = [&] { const double t = now(); return f->net_->run(v.W, v.H, f->x_.data(), f->y_.data()) ? (now() - t) * v.across * v.down : -1; }; if (once() < 0) { err = "The network for fine lines does not work on this computer."; return nullptr; }
   f->took_ = once(); f->pace(); logf("fine lines: %d x %d of %d x %d, every %d pictures", v.w, v.h, w, h, f->every_); f->th_ = std::thread([p = f.get()] { p->work(); }); return f;
 }
-Finer::Finer(Backend& be, const View& v, int w, int h, int bits, double rate, bool live, std::unique_ptr<FinerNet> net) : Follower(v.w, v.h), be_(be), v_(v), fw_(w), fh_(h), bits_(bits), rate_(rate), live_(live), less_(v.w < w || v.h < h), net_(std::move(net)),
+Finer::Finer(Backend& be, const View& v, int w, int h, int bits, double rate, bool live, double share, std::unique_ptr<FinerNet> net) : Follower(v.w, v.h), be_(be), v_(v), fw_(w), fh_(h), bits_(bits), rate_(rate), share_(share), live_(live), less_(v.w < w || v.h < h), net_(std::move(net)),
   sx_(w, v.w), sy_(h, v.h), scx_((w + 1) / 2, (v.w + 1) / 2), scy_((h + 1) / 2, (v.h + 1) / 2), lx_(v.w, w), ly_(v.h, h), lcx_((v.w + 1) / 2, (w + 1) / 2), lcy_((v.h + 1) / 2, (h + 1) / 2), others_(2) { noise_ = 2; x_.assign((size_t)v.W * v.H * 3, 0.5f); y_.resize(x_.size()); }
 Finer::~Finer() { { std::lock_guard<std::mutex> l(m_); stop_ = true; } cv_.notify_all(); if (th_.joinable()) th_.join(); }
 
 /// Every how many pictures one goes through the network, by how long that takes. For a copy at most every second one, which is as good as each and flickers less.
-void Finer::pace() { every_ = live_ ? clampv((int)std::ceil(took_ * rate_ / kBusy), 1, 2 * kSeldom) : clampv((int)std::ceil(took_ / kPatience), 2, kSeldom); }
+void Finer::pace() { every_ = live_ ? clampv((int)std::ceil(took_ * rate_ / share_), 1, 2 * kSeldom) : clampv((int)std::ceil(took_ / kPatience), 2, kSeldom); }
 
 void Finer::work() {
   std::unique_lock<std::mutex> l(m_); while (true) {
@@ -54,7 +55,7 @@ void Finer::work() {
 
 /// What the network changes in a picture.
 bool Finer::draw(Key& k) {
-  const Seen& s = *k.seen; const Colours q(s.f->color); const int w = w_, h = h_, W = v_.W, H = v_.H; const size_t n = (size_t)w * h; rgb_.resize(3 * n); sum_.assign(3 * n, 0.f); many_.assign(n, 0.f); const float gu = -q.bu * q.kb / q.kg, gv = -q.rv * q.kr / q.kg;
+  const Seen& s = *k.seen; const Colours q(k.color); const int w = w_, h = h_, W = v_.W, H = v_.H; const size_t n = (size_t)w * h; rgb_.resize(3 * n); sum_.assign(3 * n, 0.f); many_.assign(n, 0.f); const float gu = -q.bu * q.kb / q.kg, gv = -q.rv * q.kr / q.kg;
   hands().run(h, [&](int y) {
     const auto* l = (const uint16_t*)s.fine.at(0, y); const float cy = ((float)y + 0.5f) / 2 - 0.5f + shift_[1]; const int y0 = (int)std::floor(cy); const float fy = cy - (float)y0; const auto *a = (const uint16_t*)s.colours.at(0, y0), *b = (const uint16_t*)s.colours.at(0, y0 + 1); float *R = rgb_.data() + (size_t)y * w, *G = R + n, *B = G + n;
     for (int x = 0; x < w; x++) { const float cx = ((float)x + 0.5f) / 2 - 0.5f + shift_[0]; const int i = (int)std::floor(cx); const float fx = cx - (float)i; auto at = [&](int c) { return ((1 - fy) * ((1 - fx) * a[2 * i + c] + fx * a[2 * i + 2 + c]) + fy * ((1 - fx) * b[2 * i + c] + fx * b[2 * i + 2 + c]) - 512) / q.wide; }; const float Y = ((float)l[x] - q.black) / q.range, u = at(0), v = at(1); R[x] = clampv(Y + q.rv * v, 0.f, 1.f); G[x] = clampv(Y + gu * u + gv * v, 0.f, 1.f); B[x] = clampv(Y + q.bu * u, 0.f, 1.f); }
@@ -77,18 +78,25 @@ bool Finer::draw(Key& k) {
 
 /// The picture as large as the network sees it: brightness, or colours.
 void Finer::smaller(const Pixels& p, int which) {
-  const Side &sx = which ? scx_ : sx_, &sy = which ? scy_ : sy_; const int each = 1 + which, w = which ? (fw_ + 1) / 2 : fw_, h = which ? (fh_ + 1) / 2 : fh_, W = which ? (w_ + 1) / 2 : w_, H = which ? (h_ + 1) / 2 : h_, row = W * each; if (middle_.size() < (size_t)row * h) middle_.resize((size_t)row * h); small_[which].resize((size_t)row * H);
-  many().run((h + 15) / 16, [&](int part) { for (int y = part * 16; y < std::min(h, part * 16 + 16); y++) { const auto* r = (const uint16_t*)(p.data[which] + y * p.stride[which]); float* d = middle_.data() + (size_t)y * row; for (int x = 0; x < W; x++) { const int a = sx.from[(size_t)x]; const float* k = sx.by.data() + (size_t)x * sx.n; const bool in = a >= 0 && a + sx.n <= w; for (int c = 0; c < each; c++) { float v = 0; for (int u = 0; u < sx.n; u++) v += (float)r[(in ? a + u : clampv(a + u, 0, w - 1)) * each + c] * k[u]; d[x * each + c] = v; } } } });
-  many().run((H + 15) / 16, [&](int part) { std::vector<float> v((size_t)row); for (int y = part * 16; y < std::min(H, part * 16 + 16); y++) { std::fill(v.begin(), v.end(), 0.f); for (int u = 0; u < sy.n; u++) { const float k = sy.by[(size_t)y * sy.n + u], *r = middle_.data() + (size_t)clampv(sy.from[(size_t)y] + u, 0, h - 1) * row; for (int x = 0; x < row; x++) v[(size_t)x] += k * r[x]; } uint16_t* d = small_[which].data() + (size_t)y * row; for (int x = 0; x < row; x++) d[x] = (uint16_t)std::min(65535.f, v[(size_t)x] + 32); } }); // the lowest 6 bits do not count
+  const Side &sx = which ? scx_ : sx_, &sy = which ? scy_ : sy_; const int each = 1 + which, w = which ? (fw_ + 1) / 2 : fw_, h = which ? (fh_ + 1) / 2 : fh_, W = which ? (w_ + 1) / 2 : w_, H = which ? (h_ + 1) / 2 : h_, row = W * each; small_[which].resize((size_t)row * H);
+  const int side = sx.n + 2; many().run((H + 15) / 16, [&](int part) { // first the rows that make up one, then along it
+    std::vector<float> room((size_t)((w + 2 * side) * each)); float* const v = room.data() + side * each; const auto sum = [](F4 a) { return (a[0] + a[1]) + (a[2] + a[3]); };
+    for (int y = part * 16; y < std::min(H, part * 16 + 16); y++) {
+      std::fill(v, v + w * each, 0.f); for (int u = 0; u < sy.n; u++) { const float k = sy.by[(size_t)(y * sy.n + u)]; if (k == 0) continue; const auto* __restrict r = (const uint16_t*)(p.data[which] + clampv(sy.from[(size_t)y] + u, 0, h - 1) * p.stride[which]); float* __restrict o = v; for (int x = 0; x < w * each; x++) o[x] += k * (float)r[x]; }
+      for (int k = 1; k <= side; k++) for (int c = 0; c < each; c++) { v[c - k * each] = v[c]; v[(w - 1 + k) * each + c] = v[(w - 1) * each + c]; }
+      uint16_t* d = small_[which].data() + (size_t)y * row; const auto put = [&](float x) { return (uint16_t)std::min(65535.f, x + 32); }; // the lowest 6 bits do not count
+      for (int x = 0; x < W; x++) { const float *r = v + sx.from[(size_t)x] * each, *k = &sx.by[(size_t)(x * sx.n)]; F4 a{}, b{}; for (int u = 0; u < sx.n; u += 4) { const F4 f = load<F4>(k + u); if (which) { const F4 p = load<F4>(r + 2 * u), q = load<F4>(r + 2 * u + 4); a += __builtin_shufflevector(p, q, 0, 2, 4, 6) * f; b += __builtin_shufflevector(p, q, 1, 3, 5, 7) * f; } else a += load<F4>(r + u) * f; } d[x * each] = put(sum(a)); if (which) d[2 * x + 1] = put(sum(b)); }
+    }
+  });
 }
 
 bool Finer::push(const FramePtr& f, const Out& out) {
-  if (f->width != fw_ || f->height != fh_ || f->color.bits < 10) return false; const Pixels p = be_.pixels(*f, false); if (!p.data[0]) return false; shift_[0] = p.shift[0] * (float)w_ / (float)fw_; shift_[1] = p.shift[1] * (float)h_ / (float)fh_; auto s = std::make_shared<Seen>(); s->f = f;
+  if (f->width != fw_ || f->height != fh_ || f->color.bits < 10) return false; const Pixels p = be_.pixels(*f, false); if (!p.data[0]) return false; shift_[0] = p.shift[0] * (float)w_ / (float)fw_; shift_[1] = p.shift[1] * (float)h_ / (float)fh_; std::shared_ptr<Seen> s; for (auto& p : seen_) if (p.use_count() == 1) { std::atomic_thread_fence(std::memory_order_acquire); s = p; break; } if (!s) seen_.push_back(s = std::make_shared<Seen>()); // one that nobody needs any more
   if (less_) { Pixels q; for (int i = 0; i < 2; i++) { smaller(p, i); q.data[i] = (uint8_t*)small_[i].data(); q.stride[i] = (i ? (w_ + 1) / 2 * 2 : w_) * 2; } q.width = w_; q.height = h_; q.bits = 10; see<uint16_t>(q, *s); } else see<uint16_t>(p, *s);
-  const int64_t n = count_++; line_.push_back({n, s}); if (n == due_) { auto k = std::make_shared<Key>(); k->n = n; k->seen = s; keys_.push_back(k); { std::lock_guard<std::mutex> l(m_); jobs_.push_back(k); busy_++; due_ = n + every_; } cv_.notify_all(); } return give(false, out);
+  const int64_t n = count_++; line_.push_back({n, s, f}); if (n == due_) { auto k = std::make_shared<Key>(); k->n = n; k->seen = s; k->color = f->color; keys_.push_back(k); { std::lock_guard<std::mutex> l(m_); jobs_.push_back(k); busy_++; due_ = n + every_; } cv_.notify_all(); } return give(false, out);
 }
 bool Finer::finish(const Out& out) {
-  if (!line_.empty() && line_.back().n - keys_.back()->n > 1) { auto k = std::make_shared<Key>(); k->n = line_.back().n; k->seen = line_.back().seen; keys_.push_back(k); { std::lock_guard<std::mutex> l(m_); jobs_.push_back(k); busy_++; } cv_.notify_all(); }
+  if (!line_.empty() && line_.back().n - keys_.back()->n > 1) { auto k = std::make_shared<Key>(); k->n = line_.back().n; k->seen = line_.back().seen; k->color = line_.back().f->color; keys_.push_back(k); { std::lock_guard<std::mutex> l(m_); jobs_.push_back(k); busy_++; } cv_.notify_all(); }
   if (!give(true, out)) return false; keys_.clear(); count_ = due_ = 0; return true;
 }
 
@@ -103,7 +111,7 @@ bool Finer::give(bool over, const Out& out) {
 }
 
 bool Finer::make(const Given& g, const Key& a, const Key* b, const Out& out) {
-  const Seen& s = *g.seen; ColorInfo ci = s.f->color; ci.bits = bits_; const FramePtr o = be_.blank(*s.f, fw_, fh_, ci); if (!o) return false; const Pixels in = be_.pixels(*s.f, false), d = be_.pixels(*o, true); if (!d.data[0] || !in.data[0]) return false; const int row = bw_ * 8, cw = bw_ * 2, ch = bh_ * 2;
+  const Seen& s = *g.seen; ColorInfo ci = g.f->color; ci.bits = bits_; const FramePtr o = be_.blank(*g.f, fw_, fh_, ci); if (!o) return false; const Pixels in = be_.pixels(*g.f, false), d = be_.pixels(*o, true); if (!d.data[0] || !in.data[0]) return false; const int row = bw_ * 8, cw = bw_ * 2, ch = bh_ * 2;
   // The changes come from one or two pictures. `part`: how much each of them counts, cell by cell.
   const Key* from[2] = {&a, b}; const int n = a.n == g.n ? 0 : b ? 2 : 1; std::vector<float> part[2]; const float late = b ? (float)(g.n - a.n) / (float)(b->n - a.n) : 0;
   if (n) {
@@ -126,12 +134,13 @@ bool Finer::make(const Given& g, const Key& a, const Key* b, const Out& out) {
     });
     // It is added to the picture itself.
     const int each = 1 + which, W = which ? (fw_ + 1) / 2 : fw_, full = which ? (fh_ + 1) / 2 : fh_; const Side &lx = which ? lcx_ : lx_, &ly = which ? lcy_ : ly_; const int edge = (which ? (w_ + 1) / 2 : w_) - 1; const bool deep = d.bits > 8; many().run((full + 15) / 16, [&](int band) {
-      std::vector<float> v((size_t)W * each), t((size_t)row); for (int y = band * 16; y < std::min(full, band * 16 + 16); y++) {
-        const float* add = c.data() + (size_t)y * row; if (less_) {
-          const float *r0 = c.data() + (size_t)clampv(ly.from[(size_t)y], 0, H - 1) * row, *r1 = c.data() + (size_t)clampv(ly.from[(size_t)y] + 1, 0, H - 1) * row, k0 = ly.by[(size_t)y * 2], k1 = ly.by[(size_t)y * 2 + 1]; for (int x = 0; x < row; x++) t[(size_t)x] = k0 * r0[x] + k1 * r1[x];
-          for (int x = 0; x < W; x++) { const int i = lx.from[(size_t)x], i0 = clampv(i, 0, edge) * each, i1 = clampv(i + 1, 0, edge) * each; const float f0 = lx.by[(size_t)x * 2], f1 = lx.by[(size_t)x * 2 + 1]; for (int u = 0; u < each; u++) v[(size_t)(x * each + u)] = f0 * t[(size_t)(i0 + u)] + f1 * t[(size_t)(i1 + u)]; } add = v.data();
-        }
-        const auto* r = (const uint16_t*)(in.data[which] + y * in.stride[which]); uint8_t* to = d.data[which] + y * d.stride[which]; const uint8_t* grain = kGrain[y & 7]; if (deep) for (int x = 0; x < W * each; x++) ((uint16_t*)to)[x] = (uint16_t)(clampv((int)((float)(r[x] >> 6) + add[x] + 0.5f), 0, 1023) << 6); else for (int x = 0; x < W * each; x++) to[x] = (uint8_t)clampv((int)(((float)(r[x] >> 6) + add[x]) / 4 + (float)grain[x / each & 7] / 256), 0, 255);
+      const int y0 = band * 16, y1 = std::min(full, y0 + 16), n = W * each; std::vector<float> v((size_t)n), wide; float add8[16]; int r0 = 0; const auto at = [&](int y) { return clampv(y, 0, H - 1); };
+      if (less_) { r0 = at(ly.from[(size_t)y0]); const int r1 = at(ly.from[(size_t)y1 - 1] + 1); wide.resize((size_t)(r1 - r0 + 1) * (size_t)n); for (int r = r0; r <= r1; r++) { const float* t = c.data() + (size_t)r * row; float* o = wide.data() + (size_t)(r - r0) * (size_t)n; for (int x = 0; x < W; x++) { const int i = lx.from[(size_t)x], i0 = clampv(i, 0, edge) * each, i1 = clampv(i + 1, 0, edge) * each; const float f0 = lx.by[(size_t)x * 2], f1 = lx.by[(size_t)x * 2 + 1]; for (int u = 0; u < each; u++) o[x * each + u] = f0 * t[i0 + u] + f1 * t[i1 + u]; } } }
+      for (int y = y0; y < y1; y++) {
+        const float* __restrict add = c.data() + (size_t)y * row; if (less_) { const float *__restrict a = wide.data() + (size_t)(at(ly.from[(size_t)y]) - r0) * (size_t)n, *__restrict b = wide.data() + (size_t)(at(ly.from[(size_t)y] + 1) - r0) * (size_t)n; const float k0 = ly.by[(size_t)y * 2], k1 = ly.by[(size_t)y * 2 + 1]; float* __restrict o = v.data(); for (int x = 0; x < n; x++) o[x] = k0 * a[x] + k1 * b[x]; add = o; }
+        const auto* __restrict r = (const uint16_t*)(in.data[which] + y * in.stride[which]); uint8_t* __restrict to = d.data[which] + y * d.stride[which];
+        if (deep) { auto* __restrict q = (uint16_t*)to; for (int x = 0; x < n; x++) { const int i = (int)((float)(r[x] >> 6) + add[x] + 0.5f); q[x] = (uint16_t)((i < 0 ? 0 : i > 1023 ? 1023 : i) << 6); } continue; }
+        for (int k = 0; k < 16; k++) add8[k] = (float)kGrain[y & 7][k / each & 7] / 256; const auto put = [&](int x, int k) { const int i = (int)(((float)(r[x] >> 6) + add[x]) / 4 + add8[k]); to[x] = (uint8_t)(i < 0 ? 0 : i > 255 ? 255 : i); }; int x = 0; for (; x + 16 <= n; x += 16) for (int k = 0; k < 16; k++) put(x + k, k); for (; x < n; x++) put(x, x & 15);
       }
     });
   }

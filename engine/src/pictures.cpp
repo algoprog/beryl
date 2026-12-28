@@ -20,7 +20,7 @@ bool Pictures::open(double early, double at) {
 FramePtr Pictures::next() {
   if (!o_.cleaning.any()) return raw(); const auto out = [this](const FramePtr& f) { line_.push_back(f); return true; };
   while (line_.empty() && !ended_) { // each one is compared with those that come after it, so several are read before the first one is there
-    const FramePtr f = raw(); if (!f && (h_.cancel || h_.bad || !err.empty())) return nullptr; if (f && !fresh_) fresh_ = std::make_unique<Refresher>(be_, o_.cleaning, bits ? bits : f->color.bits, rd.fps(), o_.live); if (f && !left_.empty()) kept_[f->index] = std::move(left_);
+    const FramePtr f = raw(); if (!f && (h_.cancel || h_.bad || !err.empty())) return nullptr; if (f && !fresh_) fresh_ = std::make_unique<Refresher>(be_, o_.cleaning, bits ? bits : f->color.bits, rd.fps(), o_.live, others || o_.restore); if (f && !left_.empty()) kept_[f->index] = std::move(left_);
     if (!f) { ended_ = true; if (fresh_ && !fresh_->finish(out)) err = kNotCleaned; } else if (const FramePtr c = be_.composite(f, now_, f->color.bits); !c || !fresh_->push(c, out)) err = kNotCleaned; if (!err.empty()) return nullptr;
   }
   if (line_.empty()) return nullptr; const FramePtr f = std::move(line_.front()); line_.pop_front(); now_.clear(); left_.clear(); if (auto it = kept_.find(f->index); it != kept_.end()) { left_ = std::move(it->second); kept_.erase(it); } return f;

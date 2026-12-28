@@ -100,7 +100,7 @@ TvStream::End TvStream::run(double before, std::string& err) {
   const double begin = o_.first * (double)kPiece; Pictures in(be_, pool_, o_, hold_); if (!in.open(std::max(0., o_.sound.delay) + 0.3, o_.first ? o_.zero + begin - before : NAN)) { err = in.err; return End::Wrong; } Reader& rd = in.rd; AVFormatContext* f = rd.format();
 
   const std::vector<Way> ways = waysFor(be_, o_, rd, *in.look); const Way* way = &ways[0]; for (auto& y : ways) if (y.name == o_.way) way = &y; in.bits = way->high() ? 0 : way->bits;
-  const Target& t = way->t; const double fps = way->fps, gap = way->gap; const int w = in.look->width, h = in.look->height; const bool sized = t.width != w || t.height != h, high = way->high(), chip = be_.without().empty();
+  const Target& t = way->t; in.others = t.any(); const double fps = way->fps, gap = way->gap; const int w = in.look->width, h = in.look->height; const bool sized = t.width != w || t.height != h, high = way->high(), chip = be_.without().empty();
 
   // The sound
   std::unique_ptr<OtherSound> other; if (soundOf(o_.input) != o_.input) { other = std::make_unique<OtherSound>(); if (!other->open(soundOf(o_.input), [this] { return hold_.cancel.load(); }, err)) return End::Wrong; }

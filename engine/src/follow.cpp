@@ -5,7 +5,10 @@
 
 namespace lp {
 
-Hands& many() { static Hands h(clampv((int)std::thread::hardware_concurrency() - 3, 1, 7)); return h; }
+static thread_local Hands* mine = nullptr;
+Hands& many() { static Hands h(clampv((int)std::thread::hardware_concurrency() - 3, 1, 7)); return mine ? *mine : h; }
+OwnHands::OwnHands(int n) : h(n) { mine = &h; }
+OwnHands::~OwnHands() { mine = nullptr; }
 
 namespace {
 

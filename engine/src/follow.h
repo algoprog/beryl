@@ -9,6 +9,8 @@ namespace lp {
 
 /// More of them than hands(), because this is far more work than anything else the processor does here.
 Hands& many();
+/// As long as there is one, the thread that made it has `n` hands of its own instead, and does not wait until another one needs them no more.
+struct OwnHands { explicit OwnHands(int n); ~OwnHands(); Hands h; };
 
 class Follower {
  public:

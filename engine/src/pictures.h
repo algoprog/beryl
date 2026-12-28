@@ -31,6 +31,7 @@ class Pictures {
   /// `early`: the other tracks are read from so many seconds before. `at`: another place to begin at, as the file counts.
   bool open(double early = 0, double at = NAN);
   int bits = 0;                                                          // as in the options. Can be changed before the first picture
+  bool others = false;                                                   // what is done with the pictures afterwards needs networks, too. To be said before the first picture
   /// The next one, as it is in the file, once all that is restored in it is there. When something is cleaned, that is done with it already, and what is restored
   /// is in it. Null at the end, when it is stopped, or with `err`.
   FramePtr next();

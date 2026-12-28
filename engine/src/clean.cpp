@@ -11,6 +11,7 @@ constexpr int kWhole = 32;                   // how much the picture itself coun
 constexpr double kLeast = 0.35;              // below that it is taken for this much
 constexpr double kWaves = 2.6;               // waves up to so many times the noise are taken out
 constexpr double kUnknown = 3;               // errors of storing, where nothing says how large they are
+constexpr double kTime = 0.7;                // while watching, all steps together may take so much of the time that a picture is shown
 
 /// Eight columns of 8 into waves (cosines, from the longest to the shortest), and back.
 constexpr Num k1 = (Num)0.490392640, k2 = (Num)0.461939766, k3 = (Num)0.415734806, k4 = (Num)0.353553391, k5 = (Num)0.277785117, k6 = (Num)0.191341716, k7 = (Num)0.097545161;
@@ -127,18 +128,40 @@ bool Cleaner::push(const FramePtr& f, const Out& out) {
 
 bool Cleaner::finish(const Out& out) { while (next_ < seen_.size()) if (!make(next_++, out)) return false; seen_.clear(); next_ = 0; return true; }
 
+Beside::~Beside() { { std::lock_guard<std::mutex> l(m_); stop_ = true; } cv_.notify_all(); th_.join(); }
+bool Beside::give(std::unique_lock<std::mutex>& l, const Out& out) { while (!done_.empty()) { const FramePtr f = std::move(done_.front()); done_.pop_front(); l.unlock(); const bool more = out(f); l.lock(); if (!more) return false; } return !bad_; }
+bool Beside::push(const FramePtr& f, const Out& out) {
+  std::unique_lock<std::mutex> l(m_); while (true) { if (!give(l, out)) return false; if (todo_.size() < kMost) break; cv_.wait(l, [&] { return bad_ || !done_.empty() || todo_.size() < kMost; }); } todo_.push_back(f); cv_.notify_all(); return true;
+}
+bool Beside::finish(const Out& out) { std::unique_lock<std::mutex> l(m_); last_ = true; cv_.notify_all(); while (true) { if (!give(l, out)) return false; if (over_) return true; cv_.wait(l, [&] { return bad_ || over_ || !done_.empty(); }); } }
+void Beside::work() {
+  const OwnHands own(clampv((int)std::thread::hardware_concurrency() / 3, 1, 3)); const Out out = [this](const FramePtr& f) { { std::lock_guard<std::mutex> l(m_); if (stop_) return false; done_.push_back(f); } cv_.notify_all(); return true; };
+  for (std::unique_lock<std::mutex> l(m_); !over_ && !bad_;) {
+    cv_.wait(l, [&] { return stop_ || last_ || !todo_.empty(); }); if (stop_) return; FramePtr f; if (!todo_.empty()) { f = std::move(todo_.front()); todo_.pop_front(); cv_.notify_all(); }
+    l.unlock(); const bool ok = f ? each_(f, out) : rest_(out), end = !f; f.reset(); l.lock(); if (ok) over_ = end; else bad_ = true; cv_.notify_all();
+  }
+}
+
+Refresher::~Refresher() { second_.reset(); if (many_) logf("cleaning %d x %d took for each of %lld pictures: %.1f ms for flicker, %.1f for noise, %.1f for fine lines, %.1f for the colours of tapes", w_, h_, (long long)many_, took_[0] * 1000 / many_, took_[1] * 1000 / many_, took_[2] * 1000 / many_, took_[3] * 1000 / many_); }
+
 bool Refresher::push(const FramePtr& f, const Out& out) {
+  many_++;
   if (f->width != w_ || f->height != h_ || f->color.bits != in_) { // the first one, or a video that goes on in another size
     if (w_ && !finish(out)) return false; w_ = f->width; h_ = f->height; in_ = f->color.bits; if (c_.tape) { even_ = std::make_unique<Evener>(be_, rate_); tints_ = std::make_unique<Tints>(be_, bits_); }
-    if (c_.fine) { fine_ = Finer::make(be_, w_, h_, c_.tape ? 10 : bits_, rate_, live_, without_); if (!fine_) { logf("no fine lines: %s", without_.c_str()); c_.fine = false; c_.blocks = std::max(c_.blocks, 1.5); } } if (c_.noise > 0 || c_.blocks > 0 || (c_.fine && in_ < 10)) clean_ = std::make_unique<Cleaner>(be_, c_, w_, h_, c_.tape || c_.fine ? 10 : bits_, live_ ? 0.7 / rate_ : 0);
+    if (c_.fine) { fine_ = Finer::make(be_, w_, h_, c_.tape ? 10 : bits_, rate_, live_, others_, without_); if (!fine_) { logf("no fine lines: %s", without_.c_str()); c_.fine = false; c_.blocks = std::max(c_.blocks, 1.5); } } if (c_.noise > 0 || c_.blocks > 0 || (c_.fine && in_ < 10)) clean_ = std::make_unique<Cleaner>(be_, c_, w_, h_, c_.tape || c_.fine ? 10 : bits_, live_ ? kTime / rate_ : 0);
+    if (clean_ && (fine_ || tints_)) second_ = std::make_unique<Beside>([this](const FramePtr& p, const Out& o) { return fine(p, o); }, [this](const Out& o) { return rest(o); });
   }
-  return even_ ? even_->push(f, [&](const FramePtr& p) { return clean(p, out); }) : clean(f, out);
+  return even_ ? timed(0, [&](const Out& next) { return even_->push(f, next); }, [&](const FramePtr& p) { return clean(p, out); }) : clean(f, out);
 }
-bool Refresher::clean(const FramePtr& f, const Out& out) { return clean_ ? clean_->push(f, [&](const FramePtr& p) { return fine(p, out); }) : fine(f, out); }
-bool Refresher::fine(const FramePtr& f, const Out& out) { return fine_ ? fine_->push(f, [&](const FramePtr& p) { return last(p, out); }) : last(f, out); }
-bool Refresher::last(const FramePtr& f, const Out& out) { if (!tints_) return out(f); const FramePtr p = tints_->make(f); return p && out(p); }
+/// Runs a step, and counts how long it takes without what comes after it.
+template <class F> bool Refresher::timed(int which, const F& step, const Out& next) { const double t = now(); double other = 0; const bool ok = step([&](const FramePtr& p) { const double u = now(); const bool more = next(p); other += now() - u; return more; }); const double spent = now() - t - other; took_[which] += spent; lately_[which] += 0.1 * (spent - lately_[which]); return ok; }
+bool Refresher::clean(const FramePtr& f, const Out& out) { if (clean_ && many_ % 24 == 0) clean_->within(std::max(0.2, kTime - rate_ * lately_[0]) / rate_); return clean_ ? timed(1, [&](const Out& next) { return clean_->push(f, next); }, [&](const FramePtr& p) { return after(p, out); }) : fine(f, out); }
+bool Refresher::after(const FramePtr& f, const Out& out) { return second_ ? second_->push(f, out) : fine(f, out); }
+bool Refresher::fine(const FramePtr& f, const Out& out) { return fine_ ? timed(2, [&](const Out& next) { return fine_->push(f, next); }, [&](const FramePtr& p) { return last(p, out); }) : last(f, out); }
+bool Refresher::last(const FramePtr& f, const Out& out) { return tints_ ? timed(3, [&](const Out& next) { const FramePtr p = tints_->make(f); return p && next(p); }, out) : out(f); }
 bool Refresher::finish(const Out& out) {
-  if (even_ && !even_->finish([&](const FramePtr& p) { return clean(p, out); })) return false; if (clean_ && !clean_->finish([&](const FramePtr& p) { return fine(p, out); })) return false; return !fine_ || fine_->finish([&](const FramePtr& p) { return last(p, out); });
+  if (even_ && !even_->finish([&](const FramePtr& p) { return clean(p, out); })) return false; if (clean_ && !clean_->finish([&](const FramePtr& p) { return after(p, out); })) return false; const bool ok = second_ ? second_->finish(out) : rest(out); second_.reset(); in_ = 0; return ok;
 }
+bool Refresher::rest(const Out& out) { return !fine_ || fine_->finish([&](const FramePtr& p) { return last(p, out); }); }
 
 }  // namespace lp
