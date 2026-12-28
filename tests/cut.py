@@ -43,17 +43,24 @@ def joined(engine, source, out, ext, a, parts, *how):
     if code: print("BAD ", name, said); return False
     early = [0.0] * len(parts) if how else [float(x) for x in re.search(r"begins ([\d., ]+) s", said)[1].split(",")]; b = read(path); numbers, times = a["numbers"], [t - a["zero"] for t in a["times"]]; usual = times[1] - times[0]; smooth = "--smooth" in how
     i, at, spans, off, most = 0, 0.0, [], [], 0  # `spans`: from where to where in the video, and where that is in the new one
+    here = lambda j: b["times"][i] - at - times[j] + times[lead]  # how much later the next picture comes than the video's `j`th
     for k, (start, end) in enumerate(parts):
         first = max((j for j, t in enumerate(times) if t <= start + 1e-4), default=0); last = min((j for j, t in enumerate(times) if t >= end - 1e-4), default=len(times)); lead = min(range(first + 1), key=lambda j: abs(times[first] - times[j] - early[k]))
         if abs(times[first] - times[lead] - early[k]) > 0.002: bad.append(f"says that part {k + 1} begins {early[k]:.3f} s sooner")
-        if smooth: ends = last
-        else:
+        ends, moved = last, False
+        if not smooth:
             want = numbers[lead:last]; got = b["numbers"][i:i + len(want)]
             if got != want: bad.append(f"part {k + 1}: pictures {got[:3]} to {got[-3:]} instead of {want[:3]} to {want[-3:]}"); break
-            ends = last; i += len(want)
-            while not how and i < len(b["numbers"]) and ends < len(numbers) and b["numbers"][i] == numbers[ends]: ends += 1; i += 1
-            most = max(most, ends - last); off += [b["times"][i - len(numbers[lead:ends]) + j] - at - times[lead + j] + times[lead] for j in range(ends - lead)]
-        upto = times[ends] if ends < len(times) else times[-1] + usual; spans.append((times[lead], upto, at)); at += upto - times[lead]
+            for j in range(lead, last): off.append(here(j)); i += 1
+            while not how and i < len(b["numbers"]) and b["numbers"][i] in numbers[ends:ends + 4]:  # one before the end needs them: at their times, or sooner when the one before them stands there for long
+                j = numbers.index(b["numbers"][i], ends); late = here(j); sooner = late < -0.0035; moved |= sooner or j > ends; off += [] if sooner and b["times"][i] > b["times"][i - 1] else [late]; ends = j + 1; i += 1
+            most = max(most, ends - last)
+        upto = times[ends] if ends < len(times) else times[-1] + usual
+        if moved and k + 1 < len(parts):
+            then = b["times"][i] - at + times[lead]
+            if not times[last] - 0.002 < then < upto + 0.002: bad.append(f"part {k + 1} ends at {then:.3f} s instead of {times[last]:.3f} to {upto:.3f}")
+            upto = then
+        spans.append((times[lead], upto, at)); at += upto - times[lead]
     if smooth:
         far = [q - p for p, q in zip(b["times"], b["times"][1:])]; off = [b["times"][0]]
         if max(far) - min(far) > 0.0015: bad.append(f"a new picture after {min(far) * 1000:.1f} to {max(far) * 1000:.1f} ms")
