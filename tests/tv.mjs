@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0
 // Videos on a TV, without the window: is a Chromecast found, does it get the finished video, does the remote work, what happens when something
 // goes wrong? Google's own page for videos plays it here, in a stand-in on this computer (tv/receiver.mjs). For AirPlay there is only a stand-in that
-// fetches what a TV would.   tv.mjs VIDEO [cast,air]      VIDEO: 20 s or more. Needs the internet for Google's page.
+// fetches what a TV would.   tv.mjs VIDEO [cast,air,best] [HDR]      VIDEO: 20 s or more. Needs the internet for Google's page.
+//   best: what newer TVs get, 4K and the light of HDR. HDR: a short video that has that (formats/hdr10.mp4).
 import { createRequire } from 'node:module';
 import { Engine } from '../app/main/engine.js';
 import { readAnswer } from '../app/main/chromecast.js';
 import { Tv } from '../app/main/tv.js';
 import { announce, stand } from './tv/stand.mjs';
 
-const [file, only = 'cast,air'] = process.argv.slice(2), sleep = (ms) => new Promise((ok) => { setTimeout(ok, ms); }); let bad = 0; const check = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'BAD ', what, more); }, late = setTimeout(() => { check('in time', false); process.exit(1); }, 100000);
+const [file, only = 'cast,air', light] = process.argv.slice(2), sleep = (ms) => new Promise((ok) => { setTimeout(ok, ms); }); let bad = 0; const check = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'BAD ', what, more); }, late = setTimeout(() => { check('in time', false); process.exit(1); }, 100000);
 const until = async (what, fn, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return Date.now() - t || 1; await sleep(40); } check(what, false, `not within ${ms / 1000} s`); return 0; };
 const engine = new Engine(process.env.LADA_ENGINE); engine.start(); const { info } = await engine.request('probe', { path: file }); await engine.ready(); console.log('    ', `${info.width} × ${info.height}, ${info.fps.toFixed(2)} pictures a second, ${info.duration.toFixed(1)} s`);
 let turn = 0; const video = (more = {}) => ({ turn: ++turn, path: file, zero: info.startTime, length: info.duration, from: 0, paused: false, rate: 1, texts: [{ id: 'a', name: 'English', language: 'en' }, { id: 'b', name: 'English', language: 'en' }], text: null, ...more, make: { restore: false, upscale: false, smooth: false, reach: 0, reserve: 0, fields: 'auto', ...more.make } });
@@ -51,5 +52,18 @@ if (only.includes('air')) {
   w.tv.pause(); await until('paused', () => w.now.phase === 'paused'); w.tv.seek({ time: 3 }); await until('a jump', () => Math.abs(w.now.time - 3) < 0.1); w.tv.play(); await until('it goes on', () => w.now.phase === 'playing' && w.now.time > 3.2); lib.rate(0); await until('its own remote pauses it', () => w.now.phase === 'paused'); lib.rate(1); await until('and goes on', () => w.now.phase === 'playing'); check('AirPlay: pause, jump, the TV’s own remote', true);
   w.tv.load(video({ from: 4 })); await until('the next one', () => w.now.turn === turn && w.now.phase === 'playing' && w.now.time > 4.2, 10000); check('AirPlay: another video', lib.asked.filter((n) => n === 'main.m3u8').length === 2); w.tv.seek({ time: info.duration - 1.5 }); await until('the end', () => w.now.phase === 'ended'); check('AirPlay: the end', Math.abs(w.now.time - info.duration) < 0.1);
   lib.tv({ away: false }); await until('it is taken back', () => w.off, 16000); check('AirPlay: the TV stops', /stopped showing/.test(w.off?.message) && !w.tv.busy, w.off?.message);
+}
+if (only.includes('best')) {
+  const tv = await stand(), w = window(), made = []; engine.on('event', (m) => { if (m.event === 'streamInfo') made.push(m.way); }); const colours = () => tv.js("(() => { const find = (r) => r.querySelector('video') || [...r.querySelectorAll('*')].map((e) => e.shadowRoot && find(e.shadowRoot)).find(Boolean), f = new VideoFrame(find(document)), { transfer } = f.colorSpace; f.close(); return transfer; })()");
+  w.tv = new Tv({ engine, tell: w.tell, library: null, view: () => null, awake() {}, target: tv.target }); w.tv.look(true); await until('a TV is found', () => w.menu?.tvs.length); const { id } = w.menu.tvs[0]; w.tv.look(false);
+  /** Shows it on a TV that can do this. */
+  const on = async (can, v, more = () => true) => { await tv.set({ can }); made.length = 0; w.now = null; w.start({ id, video: v }); await until(`it plays on one that can: ${can || 'nothing more'}`, () => w.off || (w.now?.phase === 'playing' && w.now.time > (v.from || 0) + 0.3 && w.now.picture && more()), 30000); return w.off ? { message: w.off.message } : tv.video(); };
+  if (light) {
+    const { info: i } = await engine.request('probe', { path: light }), v = (make) => video({ path: light, zero: i.startTime, length: i.duration, texts: [], make }); let r = await on('hevc 4k hdr', v({ upscale: true })); check('HDR stays HDR, and becomes 4K', r?.height === 2160 && (await colours()) === 'pq' && w.now.picture.hdr && w.now.picture.height === 2160, `${r?.width} × ${r?.height}, ${await colours()}`); await w.tv.stop();
+    r = await on('hevc 4k', v({ upscale: true })); check('ordinary colours, where a TV knows no HDR', r?.height === 2160 && (await colours()) === 'bt709' && !w.now.picture.hdr, `${r?.width} × ${r?.height}, ${await colours()}, made: ${made}`); await w.tv.stop(); r = await on('', v({})); check('and Full HD at most on an older one', r?.height === i.height && (await colours()) === 'bt709', `${r?.width} × ${r?.height}, made: ${made}`); await w.tv.stop();
+  }
+  let r = await on('hevc 4k', video({ from: 4, make: { upscale: true } })); check('4K with super-resolution', r?.height === 2160 && w.now.picture.height === 2160 && made.join() === 'large', `${r?.width} × ${r?.height}, made: ${made}`); w.tv.load(video({ from: 1, texts: [], make: { upscale: true } })); await until('the next one', () => w.now?.turn === turn && w.now.phase === 'playing', 15000); check('and the next one', (await tv.video()).height === 2160 && made.length === 2, `made: ${made}`); await w.tv.stop();
+  r = await on('hevc 4k wrong', video({ from: 6, make: { upscale: true } })); check('one that says more than it can gets the picture that every TV plays', r?.height === info.height && r.time > 6 && r.time < 12 && !w.off, `${r?.width} × ${r?.height} at ${r?.time?.toFixed(1)}, made: ${made}`); await w.tv.stop(); r = await on('hevc 4k', video({ make: { upscale: true } })); check('and that is remembered', r?.height === info.height && made.join() === 'plain', `made: ${made}`); await w.tv.stop();
+  tv.stop();
 }
 clearTimeout(late); engine.stop(); setTimeout(() => process.exit(bad ? 1 : 0), 300);

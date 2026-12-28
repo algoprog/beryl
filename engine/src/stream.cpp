@@ -9,11 +9,6 @@ constexpr int kLead = 10;
 constexpr double kRestoreLead = 4, kComfort = 6; // seconds: restoring keeps this far in front of finished video, and only goes further once that is so far in front of the player
 constexpr double kFinishedQuality = 0.72, kBefore = 0.07 /* so that the picture on screen at the start is there, also at 15 a second */;
 
-/// Profile and level from the parameter sets an encoder made (start codes, then 00 00 03 where the data has two zeros).
-static void hevcLevel(const uint8_t* x, int n, int& profile, int& level) {
-  for (int i = 0; i + 24 < n; i++) if (!x[i] && !x[i + 1] && x[i + 2] == 1 && ((x[i + 3] >> 1) & 63) == 33) { uint8_t b[16]; int k = 0, zeros = 0; for (int j = i + 3; j < n && k < 15; j++) { if (zeros >= 2 && x[j] == 3) { zeros = 0; continue; } zeros = x[j] ? 0 : zeros + 1; b[k++] = x[j]; } if (k == 15) { profile = b[3] & 31; level = b[14]; } return; }
-}
-
 void MediaStream::start(const std::string& path, double t, const StreamOptions& o) {
   o_ = o; playhead_ = t; at_ = t; th_ = std::thread([=, this] { std::string err; if (!run(path, t, err) && !stop_) info_(Json::object({{"event", "streamFailed"}, {"error", err}})); });
 }
@@ -57,9 +52,9 @@ bool MediaStream::run(const std::string& path, double t, std::string& err) {
       if (a->codecpar->codec_id == AV_CODEC_ID_AAC && !a->codecpar->extradata_size && av_bsf_alloc(av_bsf_get_by_name("aac_adtstoasc"), &adts) >= 0) { avcodec_parameters_copy(adts->par_in, a->codecpar); adts->time_base_in = a->time_base; if (av_bsf_init(adts) < 0) av_bsf_free(&adts); } } else { sound = std::make_unique<AudioTranscoder>(); std::string e; if (sound->open(a, true, e)) { ao = avformat_new_stream(out, nullptr); avcodec_parameters_from_context(ao->codecpar, sound->encoder()); ao->time_base = sound->encoder()->time_base; } else { logf("stream without sound: %s", e.c_str()); sound.reset(); } } }
     AVDictionary* o = nullptr; av_dict_set(&o, "movflags", "empty_moov+delay_moov+default_base_moof+frag_keyframe+frag_discont+negative_cts_offsets", 0); av_dict_set(&o, "frag_duration", "500000", 0); av_dict_set(&o, "avoid_negative_ts", "disabled", 0); av_dict_set(&o, "use_editlist", "0", 0);
     const int r = avformat_write_header(out, &o); av_dict_free(&o); if (r < 0) { err = "stream: " + avErr(r); return false; } header = true;
-    char codec[64] = ""; const AVCodecParameters* q = vo->codecpar; const uint8_t* x = q->extradata;
+    char codec[64] = ""; const AVCodecParameters* q = vo->codecpar;
     if (q->codec_id == AV_CODEC_ID_H264) snprintf(codec, sizeof codec, "%s", h264Name(q).c_str());
-    else if (q->codec_id == AV_CODEC_ID_HEVC) { int profile = q->profile, level = q->level; if (enc) hevcLevel(x, q->extradata_size, profile, level); snprintf(codec, sizeof codec, "hvc1.%d.%d.L%d.B0", profile == 2 ? 2 : 1, profile == 2 ? 4 : 6, level > 0 ? level : 120); }
+    else if (q->codec_id == AV_CODEC_ID_HEVC) snprintf(codec, sizeof codec, "%s", hevcName(q, enc != nullptr).c_str());
     else if (q->codec_id == AV_CODEC_ID_VP9) snprintf(codec, sizeof codec, "vp09.%02d.%02d.%02d", std::max(0, q->profile), q->level > 0 ? q->level : 41, pd ? pd->comp[0].depth : 8); else if (q->codec_id == AV_CODEC_ID_AV1) snprintf(codec, sizeof codec, "av01.%d.%02dM.%02d", std::max(0, q->profile), q->level > 0 ? q->level : 8, pd ? pd->comp[0].depth : 8);
     std::string mime = std::string("video/mp4; codecs=\"") + codec; if (ao) mime += ao->codecpar->codec_id == AV_CODEC_ID_AAC ? ",mp4a.40.2" : ao->codecpar->codec_id == AV_CODEC_ID_OPUS ? ",opus" : ",flac"; Json i = Json::object({{"event", "streamInfo"}, {"mime", mime + "\""}, {"copied", copyVideo}, {"lead", kLead}});
     if (o_.finished) { i.set("width", enc->width); i.set("height", enc->height); i.set("fps", target.smooth ? Target::kClock / (double)target.step : rd.fps()); } info_(i); return true;

@@ -29,6 +29,8 @@ std::string soundOf(const std::string& path);
 AVFormatContext* openInput(const std::string& path, std::string& err, AVIOContext* io = nullptr, const std::function<bool()>* stopped = nullptr);
 /// YCbCr matrix, range and bit depth of decoded pictures, with the usual guesses when a file does not say.
 ColorInfo colorOf(const AVFrame* f);
+/// Whether black and white lie at the ends of the numbers. Mostly there is some room left.
+bool fullRange(AVPixelFormat f, AVColorRange r);
 /// An open encoder, or null. `fill` sets the size, times and colours of the video; it is asked again when one encoder does not open and another is tried.
 AVCodecContext* openEncoder(Backend& be, const std::string& codec, int bits, double quality, bool live, const std::function<void(AVCodecContext*)>& fill, std::string& err);
 /// VideoToolbox can keep to a quality only on Apple's own chips. On other Macs this tells it how much to write, once it knows the size of the pictures.
@@ -37,6 +39,10 @@ void giveRate(AVCodecContext* c, double quality);
 void encoderParameters(AVCodecParameters* p, const AVCodecContext* c, const std::vector<uint8_t>* extra = nullptr);
 /// The kind of H.264 as web pages and playlists name it, "avc1.640028", from what an encoder made or a file says.
 std::string h264Name(const AVCodecParameters* p);
+/// The same for HEVC, "hvc1.2.4.L153.B0". `made`: by an encoder here.
+std::string hevcName(const AVCodecParameters* p, bool made);
+/// And what it will be, before there is an encoder: with so many bits, pictures of this size, and so many of them a second.
+std::string nameFor(bool hevc, int bits, int width, int height, double fps);
 /// Clockwise rotation in degrees a player should apply (0, 90, 180, 270).
 int rotationOf(const AVStream* s);
 /// The number of the video among a file's tracks, and not of a cover; below 0 when there is none.

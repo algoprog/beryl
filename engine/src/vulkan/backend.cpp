@@ -199,8 +199,11 @@ class VulkanBackend : public Backend {
     if (c->pix_fmt == have) { a->buf[0] = av_buffer_create(px[0], f.at.bytes(), [](void* o, uint8_t*) { delete (std::shared_ptr<uint8_t>*)o; }, new std::shared_ptr<uint8_t>(f.px), AV_BUFFER_FLAG_READONLY); a->data[0] = px[0]; a->data[1] = px[1]; a->linesize[0] = a->linesize[1] = f.at.stride; }
     else if (av_frame_get_buffer(a, 0) >= 0) repack(px, ls, have, a->data, a->linesize, c->pix_fmt, f.width, f.height, f.color); return a;
   }
+  /// Whether an encoder of the graphics chip is there and works. Tried once.
+  bool works(const Maker& m, int bits) { std::lock_guard<std::mutex> l(tryM_); auto k = std::pair(std::string(m.name), bits); auto it = tried_.find(k); if (it == tried_.end()) it = tried_.emplace(k, avcodec_find_encoder_by_name(m.name) && proven(m, bits)).first; return it->second; }
+  bool encodes(const std::string& codec, int bits) override { return std::any_of(std::begin(kMakers), std::end(kMakers), [&](auto& m) { return m.chip && codec == m.codec && works(m, bits); }); }
   const AVCodec* setupEncoder(AVCodecContext*& c, const std::string& codec, int bits, double quality, bool live, int n) override {
-    for (auto& m : kMakers) { if (codec != m.codec) continue; if (m.chip) { std::lock_guard<std::mutex> l(tryM_); auto k = std::pair(std::string(m.name), bits); auto it = tried_.find(k); if (it == tried_.end()) it = tried_.emplace(k, avcodec_find_encoder_by_name(m.name) && proven(m, bits)).first; if (!it->second) continue; } if (const AVCodec* k = avcodec_find_encoder_by_name(m.name); k && n-- == 0) return prepare(m, c, bits, quality, live); } return nullptr;
+    for (auto& m : kMakers) { if (codec != m.codec) continue; if (m.chip && !works(m, bits)) continue; if (const AVCodec* k = avcodec_find_encoder_by_name(m.name); k && n-- == 0) return prepare(m, c, bits, quality, live); } return nullptr;
   }
   void trim() override { recorders_.trim(); if (enhance_) enhance_->recorders.trim(); if (restorer_) restorer_->trim(); store_->trim(); }
   Restorer& restorer() { return *restorer_; }

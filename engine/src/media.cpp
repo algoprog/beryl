@@ -14,7 +14,7 @@ std::string avErr(int e) {
   char b[AV_ERROR_MAX_STRING_SIZE] = {0}; av_strerror(e, b, sizeof b); return b;
 }
 
-static bool fullRange(AVPixelFormat f, AVColorRange r) { return r == AVCOL_RANGE_JPEG || f == AV_PIX_FMT_YUVJ420P || f == AV_PIX_FMT_YUVJ422P || f == AV_PIX_FMT_YUVJ444P; }
+bool fullRange(AVPixelFormat f, AVColorRange r) { return r == AVCOL_RANGE_JPEG || f == AV_PIX_FMT_YUVJ420P || f == AV_PIX_FMT_YUVJ422P || f == AV_PIX_FMT_YUVJ444P; }
 
 static int matrixOf(AVColorSpace s, int width, int height) {
   switch (s) {
@@ -50,12 +50,20 @@ AVCodecContext* openEncoder(Backend& be, const std::string& codec, int bits, dou
   }
 }
 
-/// Apple's encoder writes the level of H.264 (its Annex A: how much a player has to manage) as though there were never more than 30 pictures in a second.
-/// An older TV believes that and stumbles over 60. So it is raised to what the pictures need.
+namespace {
+struct Level { int level; int64_t size, rate; }; // in a picture, and in a second
+template <size_t N> int levelFor(const Level (&all)[N], int64_t size, double fps, int most) { for (auto& l : all) if (size <= l.size && (double)size * fps <= (double)l.rate) return l.level; return most; }
+/// H.264 (Annex A), in blocks of 16 x 16
+int h264Level(int w, int h, double fps) { static const Level k[] = {{30, 1620, 40500}, {31, 3600, 108000}, {32, 5120, 216000}, {40, 8192, 245760}, {42, 8704, 522240}, {50, 22080, 589824}, {51, 36864, 983040}}; return levelFor(k, (int64_t)((w + 15) / 16) * ((h + 15) / 16), fps, 52); }
+/// HEVC (Annex A), in pixels: only those that Apple's encoder names. The lower ones say little, as every player manages Full HD.
+int hevcLevel(int w, int h, double fps) { static const Level k[] = {{123, 2228224, 133693440}, {153, 8912896, 534773760}, {156, 8912896, 1069547520}}; return levelFor(k, (int64_t)w * h, fps, 180); }
+std::string hevcName(int profile, int level) { const bool deep = profile == 2; char b[24]; snprintf(b, sizeof b, "hvc1.%d.%d.L%d.B0", deep ? 2 : 1, deep ? 4 : 6, level); return b; }
+}  // namespace
+
+/// Apple's encoder writes the level of H.264 (how much a player has to manage) as though there were never more than 30 pictures in a second. An
+/// older TV believes that and stumbles over 60. So it is raised to what the pictures need.
 static void raiseLevel(AVCodecParameters* p, double fps) {
-  static const struct { int level; int64_t size, rate; } kLevels[] = {{30, 1620, 40500}, {31, 3600, 108000}, {32, 5120, 216000}, {40, 8192, 245760}, {42, 8704, 522240}, {50, 22080, 589824}, {51, 36864, 983040}}; // blocks of 16 x 16 in a picture, and in a second
-  const int64_t size = (int64_t)((p->width + 15) / 16) * ((p->height + 15) / 16); int need = 52; for (auto& l : kLevels) if (size <= l.size && (double)size * fps <= (double)l.rate) { need = l.level; break; }
-  uint8_t* x = p->extradata; const int n = p->extradata_size; auto raise = [&](int i) { if (i < n && x[i] < need) x[i] = (uint8_t)need; }; if (p->level < need) p->level = need;
+  const int need = h264Level(p->width, p->height, fps); uint8_t* x = p->extradata; const int n = p->extradata_size; auto raise = [&](int i) { if (i < n && x[i] < need) x[i] = (uint8_t)need; }; if (p->level < need) p->level = need;
   if (n > 11 && x[0] == 1) { raise(3); if ((x[8] & 31) == 7) raise(11); } else for (int i = 0; i + 6 < n; i++) if (!x[i] && !x[i + 1] && x[i + 2] == 1 && (x[i + 3] & 31) == 7) raise(i + 6);
 }
 
@@ -70,6 +78,15 @@ std::string h264Name(const AVCodecParameters* p) {
   const uint8_t *x = p->extradata, *k = nullptr; const int n = p->extradata_size; if (n >= 4 && x[0] == 1) k = x + 1; else for (int i = 0; i + 7 < n && !k; i++) if (!x[i] && !x[i + 1] && x[i + 2] == 1 && (x[i + 3] & 31) == 7) k = x + i + 4;
   char b[16]; snprintf(b, sizeof b, "avc1.%02X%02X%02X", k ? k[0] : 0x64, k ? k[1] : 0, k ? k[2] : 0x28); return b;
 }
+
+/// Its parameter sets are looked through for them (start codes, then 00 00 03 where the data has two zeros).
+std::string hevcName(const AVCodecParameters* p, bool made) {
+  int profile = p->profile, level = p->level; const uint8_t* x = p->extradata; const int n = made ? p->extradata_size : 0;
+  for (int i = 0; i + 24 < n; i++) if (!x[i] && !x[i + 1] && x[i + 2] == 1 && ((x[i + 3] >> 1) & 63) == 33) { uint8_t b[16]; int k = 0, zeros = 0; for (int j = i + 3; j < n && k < 15; j++) { if (zeros >= 2 && x[j] == 3) { zeros = 0; continue; } zeros = x[j] ? 0 : zeros + 1; b[k++] = x[j]; } if (k == 15) { profile = b[3] & 31; level = b[14]; } break; }
+  return hevcName(profile, level > 0 ? level : 120);
+}
+
+std::string nameFor(bool hevc, int bits, int w, int h, double fps) { if (hevc) return hevcName(bits > 8 ? 2 : 1, hevcLevel(w, h, fps)); char b[16]; snprintf(b, sizeof b, "avc1.6400%02X", h264Level(w, h, fps)); return b; }
 
 int rotationOf(const AVStream* s) {
   const AVPacketSideData* sd = av_packet_side_data_get(s->codecpar->coded_side_data, s->codecpar->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);

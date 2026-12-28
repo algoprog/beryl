@@ -244,6 +244,7 @@ class AppleBackend : public Backend {
     if (codec == "hevc" && quality < 0.7) av_opt_set_int(c->priv_data, "prio_speed", 1, 0); // half as fast again, for half a decibel
     av_opt_set_int(c->priv_data, "allow_sw", 1, 0); return k;
   }
+  bool encodes(const std::string&, int) override { return true; }
   void trim() override { gpu_.bufs->trim(); gpu_.textures->trim(); }
   Restorer& restorer() { return *restorer_; }
 

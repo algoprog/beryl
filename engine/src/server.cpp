@@ -95,9 +95,9 @@ void Server::stream(const Json& j) {
   m->start(j["path"].str(), j["time"].num(), o); say(Json::object({{"id", j["id"]}, {"ok", true}}));
 }
 
-/// See tv.h. `width` and `height` are those of the TV here.
+/// See tv.h.
 void Server::tv(const Json& j) {
-  endTv(); TvOptions o; o.input = j["path"].str(); o.zero = j["zero"].num(); o.length = j["length"].num(); o.first = std::max(0, j["first"].integer()); o.pieces = j["pieces"].integer(); o.width = clampv(j["width"].integer(1920), 320, 3840); o.height = clampv(j["height"].integer(1080), 240, 2160); o.most = clampv(j["most"].num(60), 20., 60.);
+  endTv(); TvOptions o; o.input = j["path"].str(); o.zero = j["zero"].num(); o.length = j["length"].num(); o.first = std::max(0, j["first"].integer()); o.pieces = j["pieces"].integer(); o.way = j["way"].str(); o.better = j["better"].boolean(); o.speed = j["speed"].num(); o.most = clampv(j["most"].num(60), 20., 60.);
   o.extras = extrasOf(j); o.restore = j["restore"].boolean(); o.reach = j["reach"].num(); o.reserve = j["reserve"].integer(); o.stride = stride_; o.fields = fieldsOf(j["fields"].str("off")); o.look = Look::of(j["look"]); o.sound = SoundLook::of(j["sound"]); const auto s = (uint32_t)j["stream"].integer();
   tv_ = std::make_shared<TvStream>(be_, pool_, [this, s](int piece, const uint8_t* b, size_t n) { const struct { uint32_t stream; int32_t piece; } h{s, piece}; send('H', &h, sizeof h, b, n); }, [this, s](const Json& i) { Json k = i; k.set("stream", (int)s); say(k); }); tv_->start(o); say(Json::object({{"id", j["id"]}, {"ok", true}}));
 }

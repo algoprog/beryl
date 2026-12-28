@@ -28,7 +28,7 @@ export LADA_ENGINE=$E ELECTRON=$(scripts/electron.sh); N() { ELECTRON_RUN_AS_NOD
   if want redraw; then [ -f $C/small.mp4 ] || $PY tests/clips.py $C "$@" --only small.mp4; N redraw $C/small.mp4 $C/long.mp4; fi
   if want stays; then m=${BERYL_MODELS:-$HOME/Library/Application Support/Beryl/models}/flashvsr-plus-turbo-8bit.safetensors; if [ -f $m ] && [ -f engine/dist/redraw/beryl-redraw ]; then $PY tests/stays.py engine/dist/lada-engine $m $C $W/stays || true; else print -- "-- What stays pixelated is not tested: FlashVSR or its model is not there"; fi; fi # with the real engine
   if want links; then [ -f $C/stream/list.m3u8 ] || $PY tests/clips.py $C "$@" --only stream; N links $C/long.mp4 $C/stream; fi
-  if want tv; then N tv $C/long.mp4; fi
-  if want remote; then for p in play set over air; do N remote $C/long.mp4 $F/start.mp4 $p; done; [ -f $C/stream/list.m3u8 ] || $PY tests/clips.py $C "$@" --only stream; N remote $C/stream/list.m3u8 '' web; [ -f $C/talk.mkv ] || $PY tests/clips.py $C "$@" --only talk.mkv; N remote $C/talk.mkv '' made; fi
+  if want tv; then N tv $C/long.mp4; N tv $C/main.mp4 best $F/hdr10.mp4; fi
+  if want remote; then for p in play set over best air; do N remote $C/long.mp4 $F/start.mp4 $p; done; [ -f $C/stream/list.m3u8 ] || $PY tests/clips.py $C "$@" --only stream; N remote $C/stream/list.m3u8 '' web; [ -f $C/talk.mkv ] || $PY tests/clips.py $C "$@" --only talk.mkv; N remote $C/talk.mkv '' made; fi
   if want browser; then N browser $C/main.mp4 $C/web.mp4; N picture $C/long.mp4; N offer $C/long.mp4; fi
 } 2>&1 | grep -v "^objc" | tee $W/log; print; if grep -E "^(BAD|error)|page errors" $W/log; then print "Not all is well."; exit 1; else print "All is well: $(grep -c '^ok' $W/log) checks."; fi

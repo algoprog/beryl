@@ -134,6 +134,8 @@ class Backend {
   /// The encoder for "h264", "hevc" or "prores", with the settings it needs before opening. A computer can have several of them: `n` counts
   /// from the best one on, and null means that there are no more. `live`: it has to keep up with watching. See openEncoder.
   virtual const AVCodec* setupEncoder(AVCodecContext*& c, const std::string& codec, int bits, double quality, bool live, int n) = 0;
+  /// Whether the graphics chip encodes this ("hevc") with so many bits. Only that is quick enough for the large pictures of a TV.
+  virtual bool encodes(const std::string& /*codec*/, int /*bits*/) { return false; }
   /// Frees cached memory that is not in use.
   virtual void trim() {}
 };

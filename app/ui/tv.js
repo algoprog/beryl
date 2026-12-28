@@ -8,6 +8,8 @@ import { head, rows } from './panel.js';
 
 const OURS = 2500, LOADS = 15000, CALM = 700, AGAIN = 4000, SOON = 2.5; // milliseconds: how long what was done here counts more than what the TV says, and while it gets another video; how long nothing more has to change before the TV is told; between two times that it fetches the subtitles again. Seconds before a line in which it has to have it
 export const SPEEDS = [0.5, 2]; // no TV plays slower or faster
+/** What is better than usual in the picture on the TV: " in 4K with HDR". */
+const better = (p) => `${p && (p.width > 3800 || p.height > 2100) ? ' in 4K' : ''}${p?.hdr ? ' with HDR' : ''}`;
 
 /** Tells of every change with "change". */
 export class Tv extends EventTarget {
@@ -62,7 +64,7 @@ export class Tv extends EventTarget {
   #now(m) {
     const { player: p } = this; if (!this.has || m.turn !== this.#turn) return; const ours = Date.now() < this.#until, there = m.phase === 'playing' || m.phase === 'paused', plays = m.phase === 'playing'; this.#said = m; if (Date.now() > this.#loudly) this.#loud = { level: m.volume, muted: m.muted };
     if (m.phase === 'ended') { if (this.#place !== null && this.#place < p.duration - 1.5) this.load(this.#place); /* somebody has just gone back */ else if (!this.ended) { this.ended = true; this.#place = null; p.finish(); } return; }
-    if (this.#place !== null && !this.#dragged && there && (!ours || Math.abs(m.time - this.#place) < 3)) this.#place = null; if (there && plays === p.playing) this.#until = 0; p.follow(there && !ours ? plays : p.playing, !there || (ours && plays !== p.playing));
+    if (this.#place !== null && !this.#dragged && there && (!ours || Math.abs(m.time - this.#place) < 3)) this.#place = null; if (there && plays === p.playing) this.#until = 0; p.follow(there && !ours ? plays : p.playing, !there || (ours && plays !== p.playing)); this.#draw();
   }
   /** The TV does not show it any more: it is here again, and waits. */
   #off({ message, time, ready }) {
@@ -117,7 +119,7 @@ export class Tv extends EventTarget {
 
   // ---- what is to be seen ----
   #draw() {
-    const { has, on, player: p } = this; document.body.classList.toggle('on-tv', has); $('#away').hidden = !has; this.button.classList.toggle('on', has); if (!has) return; const title = on?.phase === 'connecting' ? `Connecting to ${this.name}…` : `On ${this.name}`, state = on?.phase === 'connecting' ? '' : p.loading ? 'Opening the video…' : p.held ? 'Loading…' : p.playing ? 'Playing' : this.ended ? 'At the end' : 'Paused';
+    const { has, on, player: p } = this; document.body.classList.toggle('on-tv', has); $('#away').hidden = !has; this.button.classList.toggle('on', has); if (!has) return; const title = on?.phase === 'connecting' ? `Connecting to ${this.name}…` : `On ${this.name}`, state = on?.phase === 'connecting' ? '' : p.loading ? 'Opening the video…' : p.held ? 'Loading…' : p.playing ? `Playing${better(this.#said?.picture)}` : this.ended ? 'At the end' : 'Paused';
     if (this.title.textContent !== title) this.title.textContent = title; if (this.state.textContent !== state) this.state.textContent = state;
   }
 }
