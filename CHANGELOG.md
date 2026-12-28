@@ -2,6 +2,20 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.10.0 · 28 December 2026
+
+FlashVSR: short clips and single pictures drawn again, with far more details. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
+
+- **FlashVSR** (only on Macs with an Apple chip and 16 GB of memory): when you convert a video with super-resolution, choose it beside "Method". It draws every picture again and adds details that fit. That takes long, so Beryl shows beside each size how long it will be on your Mac.
+- **For a whole clip, a marked part, or a single picture.** The last two are in the tab "Save" of the panel.
+- **Two seconds first:** Beryl makes a sample and shows it beside the quick method, with a line between them that follows the mouse.
+- **It goes on where it was,** also after you have quit Beryl or the Mac was switched off. While a video plays that needs the graphics chip, it rests.
+- What it adds is made up. Small writing often comes out as other letters: look at the sample first. The first time, its model is downloaded (1.9 GB).
+- **`⌃⌥Q` hides Beryl from any other program** (`Ctrl+Alt+H` on Windows and Linux), as `Q` does within it.
+- **Overviews are restored, too,** if Restore is on.
+- Mended: when something went wrong in the middle of a conversion, the ones waiting behind it could fail as well.
+- Mended: on a very busy Mac the swap to a new version could be put off to the next time.
+
 ## 1.9.1 · 27 December 2026
 
 Restoring without gaps. [Which file is the right one](https://github.com/algoprog/beryl#get-it)

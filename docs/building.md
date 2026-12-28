@@ -11,7 +11,7 @@ What is needed:
 
 ```sh
 scripts/run.sh [VIDEO...]        # builds what is missing and starts the app from this folder
-engine/build.sh                  # only the engine and its three small programs, into engine/dist
+engine/build.sh                  # only the engine and its four small programs, into engine/dist
 scripts/package.sh               # Beryl.app in dist/
 scripts/package.sh --install     # the same, and a copy in /Applications
 ```
@@ -55,7 +55,7 @@ npm run dist                                      # an installer in dist/
 
 ## What is fetched
 
-The first build fetches what it needs and checks each part against a fixed SHA-256 sum: FFmpeg 9.1, dav1d 1.5.5, whisper.cpp 1.9.6 and llama.cpp 1.2.0 as source code (compiled into `engine/deps`, about 5 minutes on a Mac), the converted models (into `engine/resources`, 75 MB) and Electron 45.8.2 (into `build/`, about 110 MB). For all but Apple's chips also ncnn, x264 and x265, for Windows and Linux a compiler for programs that run on graphics chips, and for Intel Macs MoltenVK; there it takes about half an hour. Packing adds electron-builder (into `app/node_modules`). Later builds need no internet connection. `engine/deps`, `engine/resources`, `engine/build*`, `engine/dist*`, `app/node_modules`, `build/` and `dist/` can be deleted at any time; they are made again when needed.
+The first build fetches what it needs and checks each part against a fixed SHA-256 sum: FFmpeg 9.1, dav1d 1.5.5, whisper.cpp 1.9.6 and llama.cpp 1.2.0 as source code (compiled into `engine/deps`, about 5 minutes on a Mac), the converted models (into `engine/resources`, 75 MB) and Electron 45.8.2 (into `build/`, about 110 MB). For Apple's chips also MLX 0.33.0, with JSON for Modern C++, {fmt} and Apple's metal-cpp, for FlashVSR. For all but Apple's chips also ncnn, x264 and x265, for Windows and Linux a compiler for programs that run on graphics chips, and for Intel Macs MoltenVK; there it takes about half an hour. Packing adds electron-builder (into `app/node_modules`). Later builds need no internet connection. `engine/deps`, `engine/resources`, `engine/build*`, `engine/dist*`, `app/node_modules`, `build/` and `dist/` can be deleted at any time; they are made again when needed.
 
 The settings, the history and all that the app fetches later live in one folder and survive an update:
 
@@ -82,7 +82,7 @@ The extension for Chrome needs no building. The app carries `extension/` along a
 | `LADA_LOG=1` | Print what the engine says |
 | `BERYL_UPDATES=http://127.0.0.1:PORT` | Look for new versions on a server on this computer |
 | `LADA_ENGINE=folder` | Use the engine in that folder (only when run from the source, never in the packaged app) |
-| `BERYL_MODELS=folder` | Where the models for making subtitles are, or are downloaded to |
+| `BERYL_MODELS=folder` | Where the models for making subtitles and for FlashVSR are, or are downloaded to |
 | `BERYL_PROGRAM=folder` | The same for yt-dlp. Tests take one that is there already, instead of 55 MB for each |
 | `BERYL_GPU=n`, `BERYL_VULKAN=file` | Which graphics chip and which driver to use, on Windows, Linux and Intel Macs |
 | `LADA_TRACE=1`, `LADA_VT_FAIL=n` | Test build of the engine only: a time line of its work; let VideoToolbox fail at packet n |
@@ -156,6 +156,27 @@ They are not in this folder, nor in the app: 1.9 GB that many people never need.
 | `Index-Translate-2B.Q4_K_M.gguf` | `044b313d29342bd3b2c77cbb64023ca0d209bd9b3247763f9d162767ef2d746a` |
 
 They come from [huggingface.co/algoprog/subtitle-models](https://huggingface.co/algoprog/subtitle-models), at the tag `v1`: unchanged copies of what others published, so nothing had to be converted. If a file is missing there, the app takes it from where it was first published. To use another model: upload it, give the repository a new tag, and change address, size and sum in `models.js`. Another speech model also needs its own `dtw_aheads_preset` in `listen.cpp`, for the times of the words; another translation model needs its own way of asking (`ask` in `speech.js`).
+
+### The model for FlashVSR
+
+It is not in the app either: 1.9 GB, which the app downloads when FlashVSR is first used, into the same folder.
+
+| File | SHA-256 |
+|---|---|
+| `flashvsr-plus-turbo-8bit.safetensors` | `b973c29e1969b4d59cfab35e0b859e10597c2cb324725d4070683e4b6e91bf57` |
+
+It lies at [huggingface.co/algoprog/FlashVSR-Plus-Turbo-MLX](https://huggingface.co/algoprog/FlashVSR-Plus-Turbo-MLX), at the tag `v1`, and was made from the files of its authors: `turbo/dit.safetensors`, `turbo/lq_proj_in.safetensors` and `TCDecoder.ckpt` from [huggingface.co/ruchangyao/FlashVSR_plus](https://huggingface.co/ruchangyao/FlashVSR_plus) (revision `1168fe35adad72cd7d4d51a0289591d6b0186f3e`), and `prompt_tensor/posi_prompt.pth` from [their program](https://github.com/OpenImagingLab/FlashVSR_Plus). Their sums are in the script and on that page.
+
+```sh
+v/bin/pip install torch numpy safetensors mlx
+v/bin/python engine/models/convert_flashvsr.py FOLDER-WITH-THE-THREE posi_prompt.pth flashvsr-plus-turbo-8bit.safetensors
+```
+
+That takes about a minute and gives exactly the same file. To try it without the app:
+
+```sh
+engine/dist/lada-engine convert in.mp4 out.mp4 --redraw flashvsr-plus-turbo-8bit.safetensors --pieces an-empty-folder --box 1280x720
+```
 
 ## Giving the app to other people
 

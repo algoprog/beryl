@@ -13,6 +13,7 @@ Beryl is free software under the [GNU Affero General Public License 3.0](LICENSE
 | [dav1d](https://code.videolan.org/videolan/dav1d) 1.5.5 | Decoding AV1 | [BSD 2-Clause](licenses/dav1d.txt) |
 | [libass](https://github.com/libass/libass) with FreeType, FriBidi, HarfBuzz and Brotli, as built in [JASSUB](https://github.com/ThaUnknown/jassub) 2.5.39 | Drawing styled subtitles | [ISC, MIT, FreeType License, LGPL 2.1](licenses/JASSUB.txt) |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.9.6 and [llama.cpp](https://github.com/ggml-org/llama.cpp) 1.2.0 | Running the three models below | [MIT](licenses/ggml.txt) |
+| [MLX](https://github.com/ml-explore/mlx) 0.33.0, from Apple, with PocketFFT, {fmt}, JSON for Modern C++ and metal-cpp, only on Macs with Apple chips | Running FlashVSR on the graphics chip | [MIT, BSD 3-Clause, Apache-2.0](licenses/MLX.txt) |
 | [Electron](https://www.electronjs.org) 45.8.2, with Chromium and Node.js | The window and the player | MIT and others, listed inside the app |
 
 The versions for Windows, Linux and Macs with Intel chips also have:
@@ -40,6 +41,12 @@ Nor are these models in the app. It downloads them when subtitles are first made
 | [Whisper](https://github.com/openai/whisper) large-v3-turbo, from OpenAI, [made smaller for whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) (q5_0) | Writing down what is said | [MIT](licenses/Whisper.txt) |
 | [Silero VAD](https://github.com/snakers4/silero-vad) 6.2.0, [for whisper.cpp](https://huggingface.co/ggml-org/whisper-vad) | Finding where somebody speaks | [MIT](licenses/Silero-VAD.txt) |
 | [Index-Translate-2B](https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF), from IndexTeam (Q4_K_M) | Translating subtitles | [Apache-2.0](licenses/Apache-2.0.txt) |
+
+Nor is this one, only for Macs with Apple chips. The app downloads it from [huggingface.co/algoprog/FlashVSR-Plus-Turbo-MLX](https://huggingface.co/algoprog/FlashVSR-Plus-Turbo-MLX) when FlashVSR is first used:
+
+| Model | What it is used for | Licence |
+|---|---|---|
+| [FlashVSR+](https://github.com/OpenImagingLab/FlashVSR_Plus) Turbo ([paper](https://arxiv.org/abs/2610.17552)), converted for MLX and made smaller (8 bits). It is based on [Wan2.1](https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B); its decoder on [TAEHV](https://github.com/madebyollin/taehv) | Drawing the pictures of a video again, larger and with more details | [Apache-2.0](licenses/Apache-2.0.txt); [MIT](licenses/TAEHV.txt) for TAEHV |
 
 The extension for Chrome is part of this app and has no parts from others.
 

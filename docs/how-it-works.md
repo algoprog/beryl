@@ -16,6 +16,7 @@ This page describes the Mac with an Apple chip, for which it was written and on 
 | `engine/src/vulkan` | Its part for Windows, Linux and Intel Macs: ncnn on graphics chips with Vulkan |
 | `engine/src/speech` | Two small programs of their own: `beryl-listen` writes down what is said, `beryl-translate` translates |
 | `engine/src/script` | A third one, `beryl-script`: runs the JavaScript some websites ask for, locked in |
+| `engine/src/redraw` | A fourth, `beryl-redraw`, only for Macs with Apple chips: draws pictures again with FlashVSR |
 | `engine/resources` | The converted models, and on a Mac the compiled Metal code |
 | `engine/models` | The scripts that converted the models |
 
@@ -78,7 +79,7 @@ Changing a switch starts again from the picture on screen, which stays until the
 - **The picture** is read from the canvas just after it is drawn, and put into its right shape.
 - **A part** is cut out by the engine (`cut.cpp`) without decoding: packets are copied. A video can only begin at a whole picture. MP4 and MOV can say from where on they are to be shown (an edit list, which FFmpeg writes when times are below zero): what is needed before that comes along and is skipped. MKV and WebM can't, so the part begins earlier, and the app says by how much. At the end, pictures that a shown one leans on come along, too. Checked with 24 kinds of files, three parts each: the first picture is the right one, and in MP4 and MOV the sound is off by less than a third of a millisecond.
 - **A GIF** is a conversion with another ending (`gif.cpp`): it goes through the same restoring and the same picture settings. FFmpeg's own way needs its filters, which are not built in. At most 15 pictures a second: more make it larger and hardly smoother. Its 255 colours are the best for the whole part (median cut, then a few rounds of k-means, in a space where distances are as the eye sees them); between them it mixes with a fixed pattern, so that what does not move stays the same from picture to picture and takes no room.
-- **The overview** asks for small pictures (`thumb`): the whole picture before each place, which is quick, or where that is too far off a nearer one (`near`), with the time at which it is really shown (`stamp`).
+- **The overview** asks for small pictures (`thumb`): the whole picture before each place, which is quick, or where that is too far off a nearer one (`near`), with the time at which it is really shown (`stamp`). With `restore` a small picture is restored first (`pictures.cpp`): the ones before it are looked at as after a jump, and one short window goes through the network. That takes about half a second each, and nothing where there is no mosaic.
 - Parts and GIFs go through the list of conversions, beside a conversion that takes long (`Jobs.take`).
 
 ### Media keys, and hiding
@@ -96,6 +97,33 @@ Changing a switch starts again from the picture on screen, which stays until the
 - **Stripes.** In a recording from television or a camcorder every picture holds two halves, its even lines and its odd ones, taken a moment apart. `fields.cpp` makes a whole picture of each half, with the method of FFmpeg's `bwdif`: from the lines above and below, and from the halves before and after. Then it moves as smoothly as it was filmed. This comes before everything else, so restoring, super-resolution and 60 fps get whole pictures too. It is done for files that say so themselves, or for any if somebody wants it; then what can be seen in the pictures decides which half comes first. The video chips' decoders say nothing about halves, so FFmpeg decodes such files.
 - **Sound.** `sound-worklet.js` has an equaliser, the clearer voices (what is the same on both sides is mostly speech: it is raised around 2800 Hz, the rest is lowered) and the loudness, with a limiter that looks 5 ms ahead: whatever goes in, nothing comes out above 97 %. `sound.cpp` does the same for copies, line by line; the two differ by less than 0.0000001.
 - **Another track, or a delay,** is up to the engine: it makes the stream with that sound (`audio`, `delay`), also for files the browser could play by itself.
+
+## FlashVSR
+
+`beryl-redraw` draws the pictures of a video again, larger and with their details. The network is [FlashVSR+](https://github.com/OpenImagingLab/FlashVSR_Plus) in its Turbo version ([paper](https://arxiv.org/abs/2610.17552)): a model for making video, with 1.3 billion weights, that was taught to enlarge in a single step. Its authors' program needs PyTorch and a large graphics card, and what there is for Macs needs macOS 26. So it is written anew here, in C++ on [MLX](https://github.com/ml-explore/mlx).
+
+**The network** (`redraw/net.h`)
+
+- **16 pictures at a time,** 13 the first time. They come in enlarged to the finished size, filled up to multiples of 128. What the network saw before goes on to count, up to 12 pictures back.
+- **Words in windows.** 8 × 8 words, two of time deep, are a window, and look only at the windows around them. MLX's own attention would work out all of them and throw most away. `redraw/windows.h` is a kernel for Metal that does only those that count.
+- **8 bits.** The weights take 1.9 GB instead of 3.5, for a twelfth more time, and the result is as close to the original program's as with 16. They stay in their file, which the chip reads where it lies, so macOS can put away what is not in use.
+- **Worked out beforehand:** the prompt, the time step, and the enlarging in the decoder, which is part of the convolution after it. That halved the decoder's time.
+- **In bands.** The decoder makes the picture in strips, so that Full HD fits into 16 GB.
+- **The original's colours.** From the network come the details; how bright and in which colour a place is on the whole comes from the video (`finish` in `redraw.cpp`).
+
+**Around it** (`redrawer.cpp`, `exporter.cpp`, `pieces.cpp`)
+
+- **A program of its own,** because it needs some gigabytes, which are free again the moment it ends. If it goes down, the engine does not.
+- **Order:** first what is restored, then FlashVSR, then 60 fps.
+- **Pieces.** Every 48 finished pictures are encoded on their own and put into a folder. After a pause, a crash or a restart it goes on after the last piece: the network sees the 32 pictures before it once more, so nothing shows where it was cut off. The key of a piece says what it was made of; if the video or a setting has changed, it is of no use. In the end the pieces and the sound are put into one file.
+- **It rests** (`SIGUSR1`, `SIGUSR2`) while something else needs the graphics chip: as soon as less than 8 seconds are ready in the player, until there are 12 (`app.js`), and while a video in Chrome is improved. A sample or a single picture does not rest, because somebody waits for it.
+
+**In the app** (`app/main/redraw.js`, `jobs.js`, `app/ui/redraw.js`)
+
+- **How long it takes** depends only on how many pieces of 128 × 128 pixels a finished picture has. The engine says how long 16 pictures took, and the app keeps the seconds for one piece (`pace`). Until then it goes by the number of graphics cores.
+- **What is not finished** lies in `unfinished` in the folder with the settings, each conversion with a note of what is to be done. They go on when Beryl opens.
+- **One at a time.** There is memory for one. While somebody tries two seconds or draws a picture, conversions wait (`Jobs.hold`).
+- **The model** is fetched when it is first needed, like those for subtitles (`models.js`).
 
 ## Subtitles
 
@@ -238,12 +266,14 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 | | `hevc` | whether the player can play HEVC. If not, everything it gets is H.264 |
 | | `fields`, `audio`, `delay` | what to do with pictures that hold two halves: `off`, `auto` (where the file says so) or `on`; which sound; how many seconds later it comes |
 | `feed` | `source`, `op`, `offset`, `from`, `to`, `size`, `until`, `at`, `bytes` | video from a browser, for the path `feed:SOURCE`. `append`, `restart`, `remove`, `end`: pieces from a page's player; `file`, `data`: a file on the web; `drop`: forget it. `bytes` bytes follow the line |
-| `thumb` | `path`, `time`, `width`, `near`, `stamp` | a preview picture. `near`: how many seconds beside `time` it may be, when that is quicker; `stamp`: 8 bytes before it say at which time it is shown |
+| `thumb` | `path`, `time`, `width`, `near`, `stamp`, `restore`, `fields` | a preview picture. `near`: how many seconds beside `time` it may be, when that is quicker; `stamp`: 8 bytes before it say at which time it is shown; `restore`: with its mosaics restored |
 | `subtitles`, `subtitlesStop` | `track`, `path`, `own`, `index`, `from`, `fps` | read subtitles: stream `index` of a video, or (`own`) a file of their own. `track` is a number the app makes up |
 | `attachment` | `path`, `index` | a file inside a video, such as a font |
 | `fonts` | `name` | the files of a font on this computer |
 | `join`, `joinStop` | `job`, `inputs`, `output`, `title`, `sound` | put the streams of several files into one, unchanged. `sound`: only the best sound of the first one; the answer says which ending `output` got |
 | `convert` | `job`, `input`, `output`, `codec`, `quality`, `start`, `end`, `restore`, `upscale`, `smooth`, `fields`, `look`, `sound`, `size` | `look` and `sound`: what somebody has set for this video (`look.h`, `sound.h`). An `output` that ends in `.gif` becomes a GIF, its longer side `size` |
+| | `redraw` | with FlashVSR: `model`, `folder` (for the pieces), `longer` and `shorter` (how long the sides can be; 0 for as they are), `pace` (how many seconds are expected for 16 pictures). `compare`: a sample of two seconds, twice as high, above as super-resolution makes it. An `output` that ends in `.png` is one picture |
+| `rest` | `on` | FlashVSR lets others have the graphics chip |
 | `cut`, `cutStop` | `job`, `input`, `output`, `start`, `end` | a part of a video as it is. Works before the models are loaded |
 | `pause`, `resume`, `cancel` | `job` | |
 | `settings` | `detector` | `fast` or `accurate` |
@@ -258,7 +288,7 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 | `T` | `u32` id, the bytes asked for (JPEG, font) |
 | `M` | `u32` stream number, a piece of MP4 |
 
-`ready` comes once, when the models are loaded. If it says `without`, that is the reason why this computer can not restore, enlarge or smooth pictures; everything else works then. The engine ends with code 3 when trying again would not help, and its last line says why.
+`ready` comes once, when the models are loaded. If it says `without`, that is the reason why this computer can not restore, enlarge or smooth pictures; everything else works then. `withoutRedraw` says the same of FlashVSR, and `cores` how many the graphics chip has, if that is known. The engine ends with code 3 when trying again would not help, and its last line says why.
 
 ## Measurements
 
@@ -401,10 +431,12 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `seek` | Does a jump land on the right picture? Do single steps, the end and starting over work? |
 | `watch` | How long does a jump take? Is any picture missed, does playback have to wait? |
 | `queue` | Do the conversion queue, settings, history, broken files and a crash of the engine behave, also when a graphics driver is behind it? |
+| `saving` | Are pixelated areas restored in an overview? |
 | `own` | Do picture and sound come out as they were set, for this video only, also in a copy? Are the stripes gone from old recordings? Does the next video start by itself only when it should? |
 | `playlist` | Which files belong together? Is the right one next, does nothing start by itself, does a part repeat, is the speed right, is the list there the next time? |
 | `subtitles` | Are the right subtitles chosen, shown at their time, two at once, in their own style, and remembered? |
 | `making` | Are the right subtitles made from speech, at the right times, translated and kept? |
+| `redraw` | Does FlashVSR draw a picture, a sample and a marked part, make way for what is more urgent, and go on where it was after a pause and when the app was killed? |
 | `links` | Are videos on a website found, played, downloaded and opened again, alone, all at once or only their sound, also when their addresses run out or the website stops? |
 | `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? Is the video shown as it was set in the extension's window, and is it as before afterwards? Does the button on it save the sound, and open the video in the app where it was? |
 
