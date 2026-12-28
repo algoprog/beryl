@@ -14,6 +14,7 @@ The app, the extension, the protocol and most of the engine are the same on ever
 | FlashVSR | `beryl-redraw`, with MLX on the graphics chip | Not there: MLX works on Apple's chips only |
 | The JavaScript of YouTube | `beryl-script` | The app itself, which can run as Node |
 | The lock around the engine for Chrome | Seatbelt | Landlock and seccomp on Linux, an AppContainer on Windows |
+| On a TV | AirPlay and Chromecast | Chromecast. The firewall of Windows asks the first time, because the TV fetches the video from this computer |
 | A new version | A script swaps the app | The same script for an AppImage, the installer on Windows, the system's package manager for the .deb |
 | Without a window | Beryl stays in the Dock while videos in Chrome are on | On Windows an icon next to the clock (`corner()` in `main.js`); on Linux, where not every desktop has a place for one, closing the window ends Beryl |
 | Text in old encodings, the language of a text, installed fonts | macOS | iconv or Windows; a short list of common words for each language; Fontconfig or Windows' list of fonts |

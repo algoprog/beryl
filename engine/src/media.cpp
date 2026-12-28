@@ -47,8 +47,18 @@ AVCodecContext* openEncoder(Backend& be, const std::string& codec, int bits, dou
   }
 }
 
-void encoderParameters(AVCodecParameters* p, const AVCodecContext* c) {
-  avcodec_parameters_from_context(p, c); if (c->color_range != AVCOL_RANGE_JPEG) return; // FFmpeg makes VideoToolbox's headers from a test picture, which never has the full range
+/// Apple's encoder writes the level of H.264 (its Annex A: how much a player has to manage) as though there were never more than 30 pictures in a second.
+/// An older TV believes that and stumbles over 60. So it is raised to what the pictures need.
+static void raiseLevel(AVCodecParameters* p, double fps) {
+  static const struct { int level; int64_t size, rate; } kLevels[] = {{30, 1620, 40500}, {31, 3600, 108000}, {32, 5120, 216000}, {40, 8192, 245760}, {42, 8704, 522240}, {50, 22080, 589824}, {51, 36864, 983040}}; // blocks of 16 x 16 in a picture, and in a second
+  const int64_t size = (int64_t)((p->width + 15) / 16) * ((p->height + 15) / 16); int need = 52; for (auto& l : kLevels) if (size <= l.size && (double)size * fps <= (double)l.rate) { need = l.level; break; }
+  uint8_t* x = p->extradata; const int n = p->extradata_size; auto raise = [&](int i) { if (i < n && x[i] < need) x[i] = (uint8_t)need; }; if (p->level < need) p->level = need;
+  if (n > 11 && x[0] == 1) { raise(3); if ((x[8] & 31) == 7) raise(11); } else for (int i = 0; i + 6 < n; i++) if (!x[i] && !x[i + 1] && x[i + 2] == 1 && (x[i + 3] & 31) == 7) raise(i + 6);
+}
+
+void encoderParameters(AVCodecParameters* p, const AVCodecContext* c, const std::vector<uint8_t>* extra) {
+  avcodec_parameters_from_context(p, c); if (extra) { av_freep(&p->extradata); p->extradata = (uint8_t*)av_mallocz(extra->size() + AV_INPUT_BUFFER_PADDING_SIZE); memcpy(p->extradata, extra->data(), extra->size()); p->extradata_size = (int)extra->size(); }
+  if (c->codec_id == AV_CODEC_ID_H264) raiseLevel(p, c->framerate.num > 0 && c->framerate.den > 0 ? av_q2d(c->framerate) : 0); if (c->color_range != AVCOL_RANGE_JPEG) return; // FFmpeg makes VideoToolbox's headers from a test picture, which never has the full range
   const AVBitStreamFilter* f = av_bsf_get_by_name(c->codec_id == AV_CODEC_ID_HEVC ? "hevc_metadata" : "h264_metadata"); AVBSFContext* b = nullptr; if ((c->codec_id != AV_CODEC_ID_HEVC && c->codec_id != AV_CODEC_ID_H264) || !f || av_bsf_alloc(f, &b) < 0) return;
   avcodec_parameters_copy(b->par_in, p); av_opt_set_int(b->priv_data, "video_full_range_flag", 1, 0); if (av_bsf_init(b) >= 0) avcodec_parameters_copy(p, b->par_out); av_bsf_free(&b);
 }

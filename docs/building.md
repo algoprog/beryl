@@ -84,6 +84,7 @@ The extension for Chrome needs no building. The app carries `extension/` along a
 | `LADA_ENGINE=folder` | Use the engine in that folder (only when run from the source, never in the packaged app) |
 | `BERYL_MODELS=folder` | Where the models for making subtitles and for FlashVSR are, or are downloaded to |
 | `BERYL_PROGRAM=folder` | The same for yt-dlp. Tests take one that is there already, instead of 55 MB for each |
+| `BERYL_TV=host:port`, `BERYL_AIRPLAY=file` | Look for a Chromecast only there, and take this instead of the library for AirPlay (only when run from the source). The tests set them, so that they never reach somebody's TV |
 | `BERYL_GPU=n`, `BERYL_VULKAN=file` | Which graphics chip and which driver to use, on Windows, Linux and Intel Macs |
 | `LADA_TRACE=1`, `LADA_VT_FAIL=n` | Test build of the engine only: a time line of its work; let VideoToolbox fail at packet n |
 

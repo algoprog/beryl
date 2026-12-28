@@ -33,8 +33,8 @@ ColorInfo colorOf(const AVFrame* f);
 AVCodecContext* openEncoder(Backend& be, const std::string& codec, int bits, double quality, bool live, const std::function<void(AVCodecContext*)>& fill, std::string& err);
 /// VideoToolbox can keep to a quality only on Apple's own chips. On other Macs this tells it how much to write, once it knows the size of the pictures.
 void giveRate(AVCodecContext* c, double quality);
-/// What a file says about the pictures an opened encoder makes.
-void encoderParameters(AVCodecParameters* p, const AVCodecContext* c);
+/// What a file says about the pictures an opened encoder makes. `extra`: they were made before, and this is what the encoder has said about them then.
+void encoderParameters(AVCodecParameters* p, const AVCodecContext* c, const std::vector<uint8_t>* extra = nullptr);
 /// The kind of H.264 as web pages and playlists name it, "avc1.640028", from what an encoder made or a file says.
 std::string h264Name(const AVCodecParameters* p);
 /// Clockwise rotation in degrees a player should apply (0, 90, 180, 270).

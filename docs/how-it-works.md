@@ -8,12 +8,13 @@ This page describes the Mac with an Apple chip, for which it was written and on 
 
 | Folder | What it is |
 |---|---|
-| `app/main` | The program's outer shell (Electron): window, menus, files, conversion queue, starting the engine and starting it again after a crash; the link to the extension (`link.js`); making subtitles (`speech.js`); videos from websites (`online.js`) |
+| `app/main` | The program's outer shell (Electron): window, menus, files, conversion queue, starting the engine and starting it again after a crash; the link to the extension (`link.js`); making subtitles (`speech.js`); videos from websites (`online.js`); videos on a TV (`tv.js`) |
 | `app/ui` | The page in the window: player, controls, subtitles, the panel on the right, dialogs, drawing (WebGL) |
 | `extension` | The extension for Chrome: finds the video in a page, shows the improved picture over it, and has the button for downloading |
 | `engine/src` | The engine (C++20): reading, tracking, windows, blending masks, finished video, writing files, the protocol |
 | `engine/src/apple` | Its Apple part: VideoToolbox, Core ML on the Neural Engine, Metal on the graphics chip |
 | `engine/src/vulkan` | Its part for Windows, Linux and Intel Macs: ncnn on graphics chips with Vulkan |
+| `engine/src/airplay` | A small library for the app, only for Macs: Apple's player and its list of TVs |
 | `engine/src/speech` | Two small programs of their own: `beryl-listen` writes down what is said, `beryl-translate` translates |
 | `engine/src/script` | A third one, `beryl-script`: runs the JavaScript some websites ask for, locked in |
 | `engine/src/redraw` | A fourth, `beryl-redraw`, only for Macs with Apple chips: draws pictures again with FlashVSR |
@@ -144,6 +145,28 @@ The engine reads them all with FFmpeg (`subtitles.cpp`), because a browser knows
 
 `panel.js` has the panel and the things its tabs are made of; each tab is a file of its own (`panel-subtitles.js`, and `panel-making.js` for the part where subtitles are made).
 
+## Videos on a TV
+
+A TV gets a video of its own, which is made while it plays: H.264 with stereo sound, at most Full HD, in pieces of two seconds, with a list of them (HLS). An Apple TV plays that as well as a Chromecast, so there is one way for both. `main/tv.js` holds it all together, and `ui/tv.js` is the remote. Meanwhile the player in the window plays nothing: it asks the remote for what it would have asked its `<video>`.
+
+**The pieces** (`tv.cpp`, `main/hls.js`)
+
+- What is switched on is done in the same way as for a copy: restore, enlarge, smooth, then the settings for picture and sound. What stays pixelated in the player stays so on a TV. HDR gets ordinary colours first (`light.cpp`).
+- The list of all pieces is there before the first one is made; it follows from the length of the video. So each has to begin exactly at its time, with a whole picture, no matter where the engine has started. If no picture is due at that moment, the one before it is sent once more.
+- They are made as the TV asks for them, and five more. A Chromecast begins to play when it has five or six. After a jump the engine begins anew at that place. What is finished is kept, up to 160 MB.
+
+**The server** (`main/hls.js`) runs only while a TV shows something, listens only at this computer's address in the network the TV is in (never at that of a VPN), and answers only computers in the same network that know the word in its address: 32 random letters, new each time. It is not encrypted, because no TV would trust a certificate of ours.
+
+**Chromecast** (`main/chromecast.js`). Beryl looks for them from the moment the list is opened until it is closed (mDNS). Then it speaks to the one that was chosen: a connection with TLS, and small messages that open Google's own player there, tell it where the list of pieces is, and are its remote. An older one that can't show 60 pictures a second in Full HD says no, and gets 30.
+
+**AirPlay** (`engine/src/airplay`, `main/airplay.js`) needs Apple's player and Apple's button for the list, so there is a small library with both. The player is silent and shows nothing on the Mac. macOS doesn't say which TV was chosen, only that one was.
+
+**Subtitles** go along as text, in pieces of ten seconds. The page has them (`part` in `subtitles.js`), and is asked for a piece when the TV wants it. Some lines may still have to be read, or to be made. A Chromecast plays on while it waits for a piece, so it waits for up to 22 seconds. Apple's player does not start without the first piece, so there it is less than a second. When lines turn up that the TV does not have, it is made to fetch them again (`renew`), if possible while there is nothing to read.
+
+**Who knows where it is.** The TV does, and the window shows what the TV says. Only for two and a half seconds after a click the click counts more, or the knob would jump back until the TV has heard of it. Every video has a number, which comes back with all that is said about it. So nothing is taken for the next video that was meant for the last one.
+
+**What the checks use.** There is no TV in them. `tests/tv/receiver.mjs` is a Chromecast made of Electron: it speaks the same language as a real one and shows Google's own page, the one a Chromecast loads. For AirPlay, `tests/tv/airplay.cjs` stands in for the library and fetches what a TV would.
+
 ## Making subtitles
 
 | File | What it does |
@@ -266,6 +289,8 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 | | `finished`, `restore`, `upscale`, `smooth`, `width`, `height`, `ahead`, `reach`, `reserve`, `sound`, `exact` | finished video. `exact`: begin with the first picture after `time`, not with the one on screen then |
 | | `hevc` | whether the player can play HEVC. If not, everything it gets is H.264 |
 | | `fields`, `audio`, `delay` | what to do with pictures that hold two halves: `off`, `auto` (where the file says so) or `on`; which sound; how many seconds later it comes |
+| `tv` | `stream`, `path`, `zero`, `length`, `pieces`, `first`, `width`, `height`, `most`, and what is to be done as for `convert` | video for a TV, in pieces of two seconds, from number `first` on. `zero`: the time of the first picture; `most`: pictures a second at most |
+| `tvWant`, `tvStop` | `piece` | where the TV is: so many more are made after it |
 | `feed` | `source`, `op`, `offset`, `from`, `to`, `size`, `until`, `at`, `bytes` | video from a browser, for the path `feed:SOURCE`. `append`, `restart`, `remove`, `end`: pieces from a page's player; `file`, `data`: a file on the web; `drop`: forget it. `bytes` bytes follow the line |
 | `thumb` | `path`, `time`, `width`, `near`, `stamp`, `restore`, `fields` | a preview picture. `near`: how many seconds beside `time` it may be, when that is quicker; `stamp`: 8 bytes before it say at which time it is shown; `restore`: with its mosaics restored |
 | `subtitles`, `subtitlesStop` | `track`, `path`, `own`, `index`, `from`, `fps` | read subtitles: stream `index` of a video, or (`own`) a file of their own. `track` is a number the app makes up |
@@ -288,6 +313,7 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 | `S` | a subtitle that is a picture: 48-byte head (`track`, 0, `from`, `to`, the canvas's width and height, `x`, `y`, `w`, `h`), PNG |
 | `T` | `u32` id, the bytes asked for (JPEG, font) |
 | `M` | `u32` stream number, a piece of MP4 |
+| `H` | `u32` stream number, `i32` number of the piece, the piece as MP4. Number -1 is what comes before all of them |
 
 `ready` comes once, when the models are loaded. If it says `without`, that is the reason why this computer can not restore, enlarge or smooth pictures; everything else works then. `withoutRedraw` says the same of FlashVSR, and `cores` how many the graphics chip has, if that is known. The engine ends with code 3 when trying again would not help, and its last line says why.
 
@@ -430,6 +456,10 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 - **Through Web Audio, Chrome no longer makes up for the delay of wireless headphones.** `Sound.late` in `sound.js` does.
 - **At 60 pictures a second a picture of the original can be due a hundredth of a second later** than the one on screen. While paused it never came, and comparing showed the improved picture on both sides. `beside.js` therefore goes to the exact time.
 - **Something that is said at most every 30 ms can leave out the last word,** and then nobody makes up for it: everything was restored, but the player had only heard of a part and would have waited for the rest. In `pipeline.cpp` a thread of its own says how far everything is (`reportLoop`). The check `bench --jumps 12 --ahead 4.6` depends on that last word.
+- **Apple's encoder writes "level 4.0" for any number of pictures a second** in H.264. That is right for 30 of them in Full HD. A TV that can show no more would take 60 and stumble, instead of saying no. `raiseLevel` in `media.cpp` puts it right.
+- **A Chromecast remembers from the video before** at which speed it was played and which language its subtitles had. Both have to be said each time.
+- **It reads subtitles twice:** what is between `&lt;` and `&gt;` it takes for a style and leaves it out. So they are written as `‹` and `›`.
+- **Apple's player stops when a piece is larger than the list has promised** ("Segment exceeds specified bandwidth"). The list promises a lot.
 - **Referer.** Many servers of video files answer only if the request seems to come from their website. The extension's requests get the page's address, for that tab alone.
 
 ## Tests
@@ -453,6 +483,8 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `redraw` | Does FlashVSR draw a picture, a sample and a marked part, make way for what is more urgent, and go on where it was after a pause and when the app was killed? |
 | `stays` | Is what stays pixelated as it was after FlashVSR, also in a picture that was turned? (With the real engine.) |
 | `links` | Are videos on a website found, played, downloaded and opened again, alone, all at once or only their sound, also when their addresses run out or the website stops? |
+| `tv` | Is a Chromecast found, does it get the right video, do jumps, speed, volume and subtitles work, and what happens when something goes wrong? (Without the window; needs the internet for Google's page.) |
+| `remote` | Is the window the remote of a TV: does the video go on there from where it is, do buttons, keys, settings, subtitles and the next video go along, is it here again afterwards? |
 | `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? Is the video shown as it was set in the extension's window, and is it as before afterwards? Does the button on it save the sound, and open the video in the app where it was? |
 
 Four more run on every system, and on GitHub's computers with each app that is built there: `tests/packed.mjs` (is everything in a packed app, and does it run?), `tests/tour.mjs` (does the tour point at the right things, and is all as before when it is over?), `tests/locked.mjs` (is the engine for web video locked in, and does it work there?) and `tests/update.mjs` (does the app put a new version in its place, and keep the old one when that does not work?).

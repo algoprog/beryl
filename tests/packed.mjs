@@ -7,6 +7,8 @@ import { copyFileSync, createReadStream, existsSync, mkdtempSync, readFileSync, 
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Engine } from '../app/main/engine.js';
+import { Station } from '../app/main/hls.js';
 import { launch, sleep } from './drive.mjs';
 
 if (!process.env.APP) { console.error('Say which app: APP=.../Beryl.app/Contents/MacOS/Beryl'); process.exit(2); }
@@ -55,6 +57,19 @@ await part('the small player', async () => {
   await a.run(() => test.small.back()); await sleep(300); const back = await seen([0.02, 0.97], [0.5, 0.05]); check('and comes back', await a.run(() => !test.small.on && test.player.view.canvas.ownerDocument === document && !test.player.error) && sky(back[0]) && hills(back[1]), back.join(' and '));
 });
 await a.run(() => test.leave());
+await part('what a TV gets', async () => { // the video in pieces of two seconds, each of which begins with a whole picture
+  const e = new Engine(engine); try {
+    e.start(); await e.ready(); const { info } = await e.request('probe', { path: film }), s = new Station(e); await s.open('127.0.0.1'); const began = Date.now(), show = s.show({ path: film, zero: info.startTime || 0, length: info.duration, width: 1920, height: 1080, most: 60, restore: !without, upscale: false, smooth: !without, reach: 0, reserve: 0, fields: 'auto' }, { texts: [{ id: 'a', name: 'English', language: 'en' }], lines: async () => [[1, 2, 'A line']] });
+    const get = async (n) => { const r = await fetch(s.url(show, n), { signal: AbortSignal.timeout(60000) }); if (!r.ok) throw new Error(`${n}: ${r.status} ${show.error}`); return Buffer.from(await r.arrayBuffer()); }, main = `${await get('main.m3u8')}`, names = `${await get('video.m3u8')}`.match(/^\d+\.m4s$/gm), head = await get('init.mp4'), pieces = []; for (const n of names) pieces.push(await get(n)); const took = (Date.now() - began) / 1000, whole = path.join(dir, 'tv.mp4'), third = path.join(dir, 'tv 3.mp4'); writeFileSync(whole, Buffer.concat([head, ...pieces])); writeFileSync(third, Buffer.concat([head, pieces[2]]));
+    const { info: made } = await e.request('probe', { path: whole }), { info: one } = await e.request('probe', { path: third }), picture = await e.request('thumb', { path: third, time: one.startTime || 0, width: 64 }), [top, low] = await a.run(async (b) => { const i = await createImageBitmap(new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], { type: 'image/jpeg' })), c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); return [[2, 2], [i.width >> 1, i.height - 3]].map(([x, y]) => [...c.getImageData(x, y, 1, 1).data]); }, Buffer.from(picture).toString('base64'));
+    check('a TV gets the whole video, with its sound', names.length === 4 && Math.abs(made.duration - info.duration) < 0.15 && made.videoCodec === 'h264' && made.audio[0]?.codec === 'aac' && made.width === 640 && Math.round(made.fps) === (without ? 30 : 60) && /CODECS="avc1\.\w{6},mp4a\.40\.2"/.test(main) && /A line/.test(`${await get('s0-0.vtt')}`), `${names.length} pieces, ${made.duration.toFixed(2)} s, ${made.videoCodec} and ${made.audio[0]?.codec}, ${made.width} × ${made.height}, ${made.fps.toFixed(1)} pictures a second, in ${took.toFixed(1)} s`);
+    check('each piece can be shown by itself', sky(top) && hills(low), `the sky ${top}, the hills ${low}`); s.close();
+  } finally { e.stop(); }
+});
+if (mac) check('AirPlay is there', existsSync(path.join(engine, 'airplay', 'beryl-airplay.node')));
+if (process.env.CI) await part('the list of TVs', async () => { // not on somebody's own computer: it would look for TVs there
+  await a.run((f) => { test.play(f); }, film); await a.until(() => test.player.error || test.player.shown >= 0, 30000); await a.run(() => document.querySelector('#tvButton').click()); await a.until(() => document.querySelector('#tvs .note:not([hidden])'), 8000); await sleep(1500); const said = await a.run(() => document.querySelector('#tvs').innerText.replace(/\n+/g, ' ')); check('the list of TVs opens', /Show on a TV/i.test(said) && /AirPlay…/.test(said) === mac && /Looking for|found so far|Local Network|can’t reach/.test(said), said); await a.run(() => test.leave());
+});
 await part('converting', async () => {
   for (const [name, o, own] of [['HEVC', { format: 'mp4', codec: 'hevc', restore: !without }], without ? ['H.264', { format: 'mkv', codec: 'h264', restore: false }] : ['H.264, twice as large', { format: 'mp4', codec: 'h264', upscale: true }], ...(apple ? [] : [['ProRes', { format: 'mov', codec: 'prores', restore: false }]]), ['H.264, turned, louder, without stripes', { format: 'mp4', codec: 'h264', restore: false }, { look: { turn: 90 }, sound: { gain: 2 }, fields: 'on' }]]) {
     await a.run((f, o, own) => lada.convert([{ path: f, ...own }], { quality: 0.65, suffix: ' (made)', folder: '', ...o }), film, o, own); await a.until(() => /done|failed/.test(test.queue.jobs.at(-1)?.state), 180000); const j = await a.run(() => test.queue.jobs.at(-1)), made = j.state === 'done' && JSON.parse(execFileSync(path.join(engine, `lada-engine${exe}`), ['probe', j.output], { encoding: 'utf8' }));

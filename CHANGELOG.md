@@ -2,6 +2,19 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.11.0 · 28 December 2026
+
+Your videos on a TV. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
+
+- **Show on a TV:** the new button with the screen, or `T`. The TV shows the video with everything you have switched on, and the window becomes the remote.
+- **With AirPlay,** from a Mac: on an Apple TV, and on TVs that know AirPlay. **With a Chromecast,** from any computer: also on TVs with Google TV or Android TV.
+- **Subtitles** appear in the TV's own style. You can switch them without a pause, and have them made while you watch.
+- **`Q` and `⌃⌥Q`** stop it on the TV as well. The TV never shows the name of a video, only "Beryl".
+- You can use the computer for other things meanwhile. It only has to stay on.
+- This is new and was not yet tried with a real TV. If yours does not play along, tell us on GitHub.
+- Mended: a copy in H.264 with 60 pictures a second in Full HD or 4K said of itself that it had 30. Older devices could stumble over that.
+- Mended: a video with the full range of colours, made larger with FlashVSR, did not say so in every place, so some players could show it a little too pale or too dark.
+
 ## 1.10.0 · 28 December 2026
 
 FlashVSR: short clips and single pictures drawn again, with far more details. [Which file is the right one](https://github.com/algoprog/beryl#get-it)

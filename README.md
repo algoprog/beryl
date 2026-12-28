@@ -1,6 +1,6 @@
 # Beryl
 
-A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links, one or a whole list. It finds the next episode, and knows chapters. A video that is too dark, too quiet or filmed the wrong way up is put right with a few clicks. A small player stays in front of your work, and parts of a video become files or GIFs of their own. On a Mac with an Apple chip, FlashVSR can draw short clips and single pictures again, with far more details. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it.
+A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links, one or a whole list. It finds the next episode, and knows chapters. A video that is too dark, too quiet or filmed the wrong way up is put right with a few clicks. A small player stays in front of your work, and parts of a video become files or GIFs of their own. With AirPlay or a Chromecast, your TV shows the better picture, too. On a Mac with an Apple chip, FlashVSR can draw short clips and single pictures again, with far more details. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it, unless you send a video to your TV.
 
 ![Beryl with a drawn film: the pixelated original on the left, restored on the right](docs/beryl.jpg)
 
@@ -48,6 +48,8 @@ To improve pictures while you watch, it needs a fast graphics chip, like those i
 
 **While you do something else:** the small player stays in front of all other windows. See [below](#the-small-player).
 
+**On your TV:** the button with the screen shows the video there, and the window becomes the remote. See [below](#on-your-tv).
+
 **Keep something:** the picture you see, a part of the video, a GIF, or an overview of all of it. See [below](#keeping-a-picture-a-part-or-a-gif).
 
 **Subtitles:** the button with "cc" opens the panel for them. A video that has none can get some: "Make Subtitles…" writes down what is said and translates it. See [below](#subtitles).
@@ -79,7 +81,7 @@ To improve pictures while you watch, it needs a fast graphics chip, like those i
 | `I` | The small player, and back | `⌘⇧R` `⌘⇧L` | Turn right, turn left |
 | `G` or `⌘S` | Save the picture you see | `⌘⇧S` | Save a part, a GIF, an overview |
 | `Q` | Pause, mute and hide Beryl at once | `⌃⌥Q` | The same, from any other program |
-| `?` | This list | | |
+| `T` | Show the video on a TV | `?` | This list |
 
 On Windows and Linux it is `Ctrl` instead of `⌘`, and `Ctrl+Alt+H` instead of `⌃⌥Q`. On a Mac's keyboard without `Page ↑` and `Page ↓`, they are `fn` with `↑` and `↓`. On a keyboard with other letters, such as Greek or Cyrillic ones, the keys are in the same places.
 
@@ -130,6 +132,26 @@ The button next to full screen, or `I`, moves the picture into a small window th
 - **Move it** by dragging the picture, and make it larger or smaller at its edges. It opens there again the next time.
 - **With the mouse over it** it shows what is needed: play, 10 seconds back and forward, and the bar to jump. The keyboard stays with the program you are working in; the media keys always work.
 - **Back to the large window:** a double-click, the button at the top right, or `I` again.
+
+## On your TV
+
+The button with the screen, or `T`, shows the video on a TV, with everything you have switched on: restored, sharper, smoother, with your picture and sound settings. The window becomes the remote.
+
+| With | For | From |
+|---|---|---|
+| AirPlay | An Apple TV, and TVs that know AirPlay themselves (many by LG, Samsung, Sony and others). "AirPlay…" opens the Mac's own list | Macs |
+| Chromecast | A Chromecast, and TVs and boxes with Google TV or Android TV. They are in Beryl's list after a few seconds | Macs, Windows, Linux |
+
+- **From the window** you pause, jump, go to the next video, change the speed (0.5× to 2×), and switch subtitles and improvements. The TV's own remote works, too. With a Chromecast, the volume in the window is that of the TV; with AirPlay only the TV's remote can change it.
+- **Use the computer for other things meanwhile.** It only has to stay on, with Beryl open. While the TV plays, it does not go to sleep by itself.
+- **Subtitles** appear in the TV's own style. You can switch them at any time without a pause, and also have them made while you watch. Styled ones become plain text. Those that are pictures (Blu-ray, DVD) can't be shown there.
+- **The picture** has up to 1920 × 1080 pixels and 60 pictures a second. Larger videos are made smaller for it, and HDR gets ordinary colours.
+- **It stops on the TV** when you press `Q` or `⌃⌥Q`, close the video, or quit Beryl, and when the sleep timer is up.
+- **The first time** macOS asks whether Beryl may look for devices in your network; it needs that for Chromecasts. Windows asks whether Beryl may be reached from your network, because the TV fetches the video from your computer. Both have to be in the same network. A VPN can get in the way.
+- **Who gets to know what:** the video goes from your computer straight to the TV, within your own network. The TV is only told where to fetch it, how long it is, the languages of its subtitles, and "Beryl" as its title. A Chromecast loads its player from Google, as it always does.
+- **Not possible:** comparing with the original, single pictures forward and back, and saving a picture while the TV shows the video; TVs that know neither AirPlay nor Chromecast (DLNA).
+
+This is new. It was tried with Google's own player for the TV and with Apple's, but not yet with a real TV. If yours does not play along, [tell us](https://github.com/algoprog/beryl/issues).
 
 ## Keeping a picture, a part or a GIF
 
