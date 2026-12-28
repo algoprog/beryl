@@ -154,6 +154,7 @@ Super-resolution makes a picture sharper while you watch, and keeps to what is t
 | A single picture | The tab Save, beside "Save Picture…" |
 
 - **You choose the size** each time: as it is, HD or Full HD. Beside each you see how long it will take on your Mac. It gets better at that with every use.
+- **A small video is best made HD,** which is what Beryl suggests. The smaller the finished picture, the more shapes in it come out wrong: at 640 × 266 even the signs on large buttons did, which were right in HD.
 - **Try two seconds first.** "Try Two Seconds First…" makes a sample from the place you are watching, and shows it beside the quick method. A line between the two follows the mouse.
 - **It works in the background.** While a video plays that needs the graphics chip, it rests.
 - **It goes on where it was,** by itself: after a pause, when you have quit Beryl, or when the Mac was switched off in the middle. If you cancel it, "Go on" picks it up again, as long as it is in the list.
