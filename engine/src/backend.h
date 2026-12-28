@@ -18,7 +18,7 @@ inline bool overlaps(const Box& a, const Box& b) { return a.l < b.r && b.l < a.r
 struct ColorInfo { int matrix = 709; bool full = false; int bits = 8; };
 
 /// A decoded picture. Backends derive from it and keep the pixels wherever is fastest (GPU surface, system memory).
-struct Frame { virtual ~Frame() = default; int width = 0, height = 0; int64_t index = 0, pts = 0, lasts = 0; /* for how long, in the same unit; 0: not known */ double time = 0; ColorInfo color; bool hardware = false; };
+struct Frame { virtual ~Frame() = default; int width = 0, height = 0; int64_t index = 0, pts = 0, lasts = 0; /* for how long, in the same unit; 0: not known */ double time = 0; double coarse = -1; /* how large the errors are that storing it brought, in steps of 8 bits; below 0: not known */ ColorInfo color; bool hardware = false; };
 using FramePtr = std::shared_ptr<Frame>;
 
 /// The pixels of a picture in normal memory: grey, then both colours in turn, at half the size. 10 bits sit at the top of 16. `hold` keeps them there.
