@@ -11,6 +11,7 @@ The app, the extension, the protocol and most of the engine are the same on ever
 | Writing video | VideoToolbox | The graphics chip (NVENC, AMF, or Windows' own Media Foundation), else x264 and x265 on the processor |
 | Pictures on their way | Stay on the graphics chip | Lie in the computer's memory; the chip is sent what it has to see |
 | Subtitles from what is said | Metal | Vulkan, else the processor |
+| FlashVSR | `beryl-redraw`, with MLX on the graphics chip | Not there: MLX works on Apple's chips only |
 | The JavaScript of YouTube | `beryl-script` | The app itself, which can run as Node |
 | The lock around the engine for Chrome | Seatbelt | Landlock and seccomp on Linux, an AppContainer on Windows |
 | A new version | A script swaps the app | The same script for an AppImage, the installer on Windows, the system's package manager for the .deb |

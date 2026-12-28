@@ -121,7 +121,7 @@ Changing a switch starts again from the picture on screen, which stays until the
 
 **In the app** (`app/main/redraw.js`, `jobs.js`, `app/ui/redraw.js`)
 
-- **How long it takes** depends only on how many pieces of 128 × 128 pixels a finished picture has. The engine says how long 16 pictures took, and the app keeps the seconds for one piece (`pace`). Until then it goes by the number of graphics cores.
+- **How long it takes** depends only on how many pieces of 128 × 128 pixels a finished picture has; in a larger one each takes a little longer (`effortOf`). The engine says how long 16 pictures took, and the app keeps the seconds for one piece (`pace`). Until then it goes by the number of graphics cores.
 - **What is not finished** lies in `unfinished` in the folder with the settings, each conversion with a note of what is to be done. They go on when Beryl opens.
 - **One at a time.** There is memory for one. While somebody tries two seconds or draws a picture, conversions wait (`Jobs.hold`).
 - **The model** is fetched when it is first needed, like those for subtitles (`models.js`).
@@ -355,6 +355,16 @@ The split network gives the same pictures as the original one to within 68.6 dB,
 | All three switches on such a video, to 3024×1702 at 60 pictures a second | on after 2 s, no picture missed, no wait |
 | In Chrome: from pressing the button to the list of qualities | 1 s on a page with a plain stream, 4 s on YouTube |
 
+**FlashVSR,** alone on the graphics chip. "Tears of Steel", made a quarter as wide and high and enlarged again:
+
+| | 896 × 512 | 1280 × 720 | 1920 × 800 | 1920 × 1080 |
+|---|---|---|---|---|
+| 16 pictures | 10.6 s | 23.5 s | 46 s | 58 to 70 s |
+| A minute of video, 24 pictures a second | 16 min | 35 min | 1 h 10 min | 1 h 35 min |
+| Memory at its peak | 4.0 GB | 6.1 GB | 8.2 GB | 10.0 GB |
+
+Next to what its authors' program gives for the same pictures: 58.8 dB for the first 16, and 46.4 dB for the next, which build on them. Where a mosaic stays, the finished picture is 1 to 2 of 255 away from what it was, which is the encoding (`tests/stays.py`).
+
 **Which network enlarges.** 16 photographs (Kodak) halved and enlarged again, closeness of the brightness to the original in dB, higher is better. "Web" and "poor" were saved as JPEG in between:
 
 | | Clean | Web | Poor |
@@ -384,6 +394,8 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 - **Telling the translation model what the film is about.** Parts of the note end up in the translation.
 - **The real QuickJS** for YouTube's JavaScript: 7 seconds for a look-up instead of 3.
 - **Letting FFmpeg fetch videos from websites itself.** Servers see that it is no browser, every reader would load everything again, and an address that runs out in the middle would end the video.
+- **FlashVSR v1.1,** the one before FlashVSR+. With MLX it needed 12 GB for 896 × 512, and more than three times as long.
+- **FlashVSR looking at all windows of a large picture,** instead of as many as there are in 1280 × 768. No difference to be seen, and the same time: it stays with its authors' rule.
 - *Not tried:* sending the page raw pictures to draw for super-resolution and 60 fps. That is 460 MB a second, and every busy moment of the page would drop some. Encoded video plays without the page's help.
 
 ## Easy to get wrong

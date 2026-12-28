@@ -4,15 +4,15 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
-const FIRST = 0.42, CORES = 16; // seconds for 16 pictures of 128 x 128 pixels on an M2 Pro with so many graphics cores: this is expected until it was measured
+const FIRST = 0.38, CORES = 16; // seconds for 16 pictures of 128 x 128 pixels on an M2 Pro with so many graphics cores: this is expected until it was measured
 
 export class Network {
   #under = null;
   /** `kept`: { get(), set(seconds) } of the speed that was measured here. `cores()`: how many the graphics chip has, or 0. */
   constructor(models, kept, cores) { Object.assign(this, { models, kept, cores }); }
-  /** How many seconds 16 pictures of 128 x 128 pixels are expected to take. Larger ones take as many times that as they have such pieces. */
+  /** How many seconds 16 pictures of 128 x 128 pixels are expected to take. Larger ones take that times their `effort` (app/ui/redraw.js). */
   get pace() { return this.kept.get() || FIRST * CORES / (this.cores() || 10); }
-  took(pieces, seconds) { if (pieces > 0 && seconds > 0) this.kept.set(seconds / pieces); }
+  took(effort, seconds) { if (effort > 0 && seconds > 0) this.kept.set(seconds / effort); }
   async missing() { return (await this.models.missing(['redraw'])).bytes; }
   /** Where the file is. When it is not there it is fetched first: all who wait for it hear how far it is, `told(bytes, all)`, and the download goes on until nobody wants it any more. */
   async file(told, signal) {
@@ -28,18 +28,18 @@ export class Trial {
   /** `dir`: a folder of its own for what was made. */
   constructor({ engine, network, jobs, dir }) {
     Object.assign(this, { engine, network, jobs, dir }); engine.on('crash', () => this.#now?.over?.(new Error('The engine stopped. Try it again.')));
-    engine.on('event', (m) => { const t = this.#now; if (!t?.over || m.job !== t.job) return; if (m.event === 'progress') { if (m.pace > 0) network.took(t.pieces, m.pace); t.told({ done: m.done, left: m.left }); } if (m.event === 'converted') t.over(m.ok ? null : new Error(m.error || 'It was stopped.')); });
+    engine.on('event', (m) => { const t = this.#now; if (!t?.over || m.job !== t.job) return; if (m.event === 'progress') { if (m.pace > 0) network.took(t.effort, m.pace); t.told({ done: m.done, left: m.left }); } if (m.event === 'converted') t.over(m.ok ? null : new Error(m.error || 'It was stopped.')); });
   }
   /**
    * `kind`: "sample", about two seconds from `start`, twice as high as they are: above as the quick super-resolution makes them, below as FlashVSR does; or "picture",
    * the one that is shown at `start`. `redraw`: see Jobs.add. `told`: { got, all } in bytes while the network is fetched, then { done, left }. Gives the file, which is
    * there until stop() or the next one.
    */
-  async make(kind, o, told) { while (this.#now) await this.stop(); const t = this.#now = { job: `try ${++this.#n}`, stop: new AbortController(), told, pieces: o.redraw.pieces, over: null }; t.work = this.#make(kind, o, t); return t.work; }
-  async #make(kind, { input, start, restore, fields, look, redraw: { longer, shorter, pieces } }, t) {
+  async make(kind, o, told) { while (this.#now) await this.stop(); const t = this.#now = { job: `try ${++this.#n}`, stop: new AbortController(), told, effort: o.redraw.effort, over: null }; t.work = this.#make(kind, o, t); return t.work; }
+  async #make(kind, { input, start, restore, fields, look, redraw: { longer, shorter, effort } }, t) {
     const { signal } = t.stop; let held = false; try {
       const model = await this.network.file((got, all) => t.told({ got, all }), signal); await this.engine.ready(); signal.throwIfAborted(); this.jobs.hold(held = true); mkdirSync(this.dir, { recursive: true, mode: 0o700 }); const output = path.join(this.dir, `${this.#n}.${kind === 'picture' ? 'png' : 'mp4'}`), over = new Promise((done) => { t.over = done; });
-      await this.engine.request('convert', { job: t.job, input, output, start, end: 0, codec: 'h264', quality: 0.85, restore, fields, look, redraw: { model, longer, shorter, pace: this.network.pace * pieces, compare: kind === 'sample' } }); const wrong = await over; signal.throwIfAborted(); if (wrong) throw wrong; return output;
+      await this.engine.request('convert', { job: t.job, input, output, start, end: 0, codec: 'h264', quality: 0.85, restore, fields, look, redraw: { model, longer, shorter, pace: this.network.pace * effort, compare: kind === 'sample' } }); const wrong = await over; signal.throwIfAborted(); if (wrong) throw wrong; return output;
     } finally { t.over = null; if (held) this.jobs.hold(false); }
   }
   /** Ends it, and takes away what it has made. */

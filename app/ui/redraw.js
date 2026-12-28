@@ -13,13 +13,15 @@ export const TOO_SMALL = 'FlashVSR needs a computer with 16 GB of memory.';
 function seen({ width, height, rotation }, look) {
   if (!look || !(look.turn || look.mirror || look.seen)) return [width, height]; const across = ((rotation + look.turn) / 90) % 2, part = (size, all) => { const a = all - all % 2; return clamp(Math.round(size * a / 2) * 2, Math.min(64, a), a); }, [, , w, h_] = look.seen || [0, 0, 1, 1]; return [part(w, across ? height : width), part(h_, across ? width : height)];
 }
-/** What a video can become, the smallest first: [{ name, longer, shorter: how long its sides can be, width, height, pieces }]. */
+/** How much work so many pieces of 128 x 128 pixels are. In a larger picture each takes a little longer: in Full HD a quarter more than in 480p, which has 28. */
+const effortOf = (pieces) => pieces * (1 + Math.max(0, pieces - 28) / 430);
+/** What a video can become, the smallest first: [{ name, longer, shorter: how long its sides can be, width, height, pieces, effort }]. */
 export function sizesOf(info, look) {
-  const [w, h_] = seen(info, look); return SIZES.map(([name, longer, shorter]) => { const k = longer ? Math.min(longer / Math.max(w, h_), shorter / Math.min(w, h_)) : 1, [width, height] = [w, h_].map((v) => Math.max(16, Math.round(v * k / 2) * 2)); return { name, longer, shorter, width, height, k, pieces: Math.ceil(width / 128) * Math.ceil(height / 128) }; }).filter((s, i) => s.pieces <= LARGEST && (!i || s.k >= 1.15) && (i < 2 || s.k <= MOST));
+  const [w, h_] = seen(info, look); return SIZES.map(([name, longer, shorter]) => { const k = longer ? Math.min(longer / Math.max(w, h_), shorter / Math.min(w, h_)) : 1, [width, height] = [w, h_].map((v) => Math.max(16, Math.round(v * k / 2) * 2)), pieces = Math.ceil(width / 128) * Math.ceil(height / 128); return { name, longer, shorter, width, height, k, pieces, effort: effortOf(pieces) }; }).filter((s, i) => s.pieces <= LARGEST && (!i || s.k >= 1.15) && (i < 2 || s.k <= MOST));
 }
 /** How many seconds it takes for so many pictures: 16 at a time, and a little to get going. */
-const takes = (size, pictures, pace) => Math.ceil((pictures + 3) / 16) * size.pieces * pace + 10;
-const forJob = ({ longer, shorter, pieces }) => ({ longer, shorter, pieces });
+const takes = (size, pictures, pace) => Math.ceil((pictures + 3) / 16) * size.effort * pace + 10;
+const forJob = ({ longer, shorter, effort }) => ({ longer, shorter, effort });
 
 /** Rows to choose a size from: set([{ name, pixels, seconds }], chosen). */
 function sizeRows(change) {

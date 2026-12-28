@@ -160,7 +160,14 @@ Super-resolution makes a picture sharper while you watch, and keeps to what is t
 - **The rest works with it:** pixelated areas are restored first, 60 fps come last, and the sound, subtitles and chapters come along.
 - **What Beryl leaves pixelated stays so.** FlashVSR would draw something in its place. So faces, and with Restore off all pixelated areas, get their old pixels back in the finished picture. Only an area that the detector doesn't see is drawn over.
 
-<!-- SPEEDS -->
+| Finished size | One minute of video takes |
+|---|---|
+| 854 × 480 | about 16 minutes |
+| 1280 × 720 | about 35 minutes |
+| 1920 × 800, a wide film | about 1 hour 10 minutes |
+| 1920 × 1080 | about 1 hour 35 minutes |
+
+That was measured on a MacBook Pro with M2 Pro (16 graphics cores), with 24 pictures a second and nothing else at work. With 30 pictures a second it takes a quarter longer, and more graphics cores make it faster. The sample takes one to five minutes, a single picture a quarter of a minute to a little over one.
 
 **What it adds is made up.** It fits, but it is not what was there. Small writing often comes out as other letters, and a small face can become that of somebody else. Never use the result to identify a person or to read something. That is what the sample is for: look at faces and writing in it.
 
