@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0
-// Converting: restored video + the original's sound, subtitles, chapters and tags into a new file; or a part of it into a moving picture.
+// Converting: restored video + the original's sound, subtitles, chapters and tags into a new file; or a part of it into a moving picture, or one
+// picture of it into a large one.
 #pragma once
 #include "enhance.h"
 #include "pictures.h"
@@ -19,7 +20,7 @@ struct Redraw {
 };
 
 struct ExportOptions : PictureOptions {
-  std::string output;                   // the container follows its extension: mp4, mov or mkv; gif: only the pictures (gif.h)
+  std::string output;                   // the container follows its extension: mp4, mov or mkv; gif: only the pictures (gif.h); png: with FlashVSR+, the one picture that is shown at `start`
   std::string codec = "hevc";           // hevc, h264 or prores
   double quality = 0.65;                // 0..1, constant quality
   int size = 480;                       // of a GIF: how long its longer side may be
@@ -42,8 +43,12 @@ class Exporter {
  private:
   Backend& be_; RestorePool& pool_; Hold hold_; std::mutex m_; Redrawer* redrawer_ = nullptr; bool resting_ = false; // the last two guarded by m_
   void use(Redrawer* r) { std::lock_guard<std::mutex> l(m_); redrawer_ = r; if (r) { r->rest(resting_); if (hold_.cancel) r->end(); } }
-  bool redraw(const ExportOptions& o, const Progress& progress, std::string& err); bool draw(const ExportOptions& o, Pieces& kept, const Progress& progress, bool& other, std::string& err); bool join(const ExportOptions& o, const Pieces& kept, std::string& err); bool sample(const ExportOptions& o, const Progress& progress, std::string& err);
+  bool redraw(const ExportOptions& o, const Progress& progress, std::string& err); bool draw(const ExportOptions& o, Pieces& kept, const Progress& progress, bool& other, std::string& err); bool join(const ExportOptions& o, const Pieces& kept, std::string& err); bool sample(const ExportOptions& o, const Progress& progress, std::string& err); bool picture(const ExportOptions& o, const Progress& progress, std::string& err);
 };
+
+/// A picture of a video for an overview: a small JPEG of the one shown at `at` (as the file counts), with what is pixelated in it restored. False when there is nothing
+/// of that kind in it, and the plain one is as good.
+bool restoredJpeg(Backend& be, RestorePool& pool, const std::string& path, double at, int width, Fields fields, Hold& hold, std::vector<uint8_t>& out);
 
 /// Decodes one audio stream and encodes it again (AAC), for containers or players that cannot take the original.
 class AudioTranscoder {

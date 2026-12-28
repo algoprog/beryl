@@ -38,6 +38,8 @@ std::shared_ptr<void> stayAwake(const char* why);
 /// Whether this Mac has a graphics chip with all of Metal, as every one with macOS 15 does. A virtual machine has only a stand-in for one,
 /// and there Metal itself ends a program that wants to know more about it, as MoltenVK does.
 bool wholeMetal();
+/// How many cores the graphics chip of a Mac has; 0 when it does not say.
+int graphicsCores();
 /// Lets macOS list its sound components, in the background and without touching any speaker or headphones. It ends the program that keeps this
 /// list whenever memory is short, and the next one that wants to be heard waits until the list is made again: some seconds, on a busy Mac ten
 /// and more. The first video would stand still for that long.

@@ -90,6 +90,13 @@ class Reader {
   bool openFeed(double from, std::string& err); bool openDecoder(std::string& err); bool read(); void fallBack(); FramePtr give(FramePtr f, int64_t pts); FramePtr nextNative(); FramePtr nextFFmpeg(); FramePtr nextHalf(); bool decode(double from, int64_t& pts);
 };
 
+/// How large a small picture of a video becomes: `width` across, as the file turns it.
+void smallSize(AVFormatContext* f, AVStream* s, AVFrame* p, int width, int& w, int& h);
+/// A decoded picture as a JPEG of this size. `sws` is kept for the next one.
+bool smallJpeg(const AVFrame* f, const ColorInfo& c, int w, int h, SwsContext*& sws, std::vector<uint8_t>& out);
+/// The coefficients of a matrix, as swscale wants them.
+const int* coefficients(int matrix);
+
 /// Small JPEG previews for the seek bar and the library; keeps the file open between calls.
 class Thumbnailer {
  public:

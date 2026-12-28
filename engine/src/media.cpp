@@ -272,6 +272,19 @@ bool Reader::decode(double from, int64_t& pts) {
   }
 }
 
+const int* coefficients(int matrix) { return sws_getCoefficients(matrix == 709 ? SWS_CS_ITU709 : matrix == 2020 ? SWS_CS_BT2020 : SWS_CS_ITU601); }
+
+void smallSize(AVFormatContext* f, AVStream* s, AVFrame* p, int width, int& w, int& h) {
+  const AVRational sar = av_guess_sample_aspect_ratio(f, s, p); const double ar = (double)p->width / p->height * (sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1); w = std::max(16, (rotationOf(s) % 180 ? (int)std::lround(width * std::min(1.0, ar)) : width) & ~1); h = std::max(16, (int)std::lround(w / ar) & ~1);
+}
+
+bool smallJpeg(const AVFrame* f, const ColorInfo& ci, int w, int h, SwsContext*& sws, std::vector<uint8_t>& out) {
+  sws = sws_getCachedContext(sws, f->width, f->height, (AVPixelFormat)f->format, w, h, AV_PIX_FMT_YUVJ420P, SWS_AREA, nullptr, nullptr, nullptr); if (!sws) return false; AVFrame* o = av_frame_alloc(); o->format = AV_PIX_FMT_YUVJ420P; o->width = w; o->height = h; av_frame_get_buffer(o, 0); bool ok = false;
+  sws_setColorspaceDetails(sws, coefficients(ci.matrix), ci.full, sws_getCoefficients(SWS_CS_ITU601), 1, 0, 1 << 16, 1 << 16); sws_scale(sws, f->data, f->linesize, 0, f->height, o->data, o->linesize);
+  const AVCodec* c = avcodec_find_encoder(AV_CODEC_ID_MJPEG); AVCodecContext* e = avcodec_alloc_context3(c); e->width = w; e->height = h; e->pix_fmt = AV_PIX_FMT_YUVJ420P; e->time_base = {1, 25}; e->flags |= AV_CODEC_FLAG_QSCALE; e->global_quality = 5 * FF_QP2LAMBDA; e->color_range = AVCOL_RANGE_JPEG; AVPacket* q = av_packet_alloc(); o->pts = 0; o->quality = e->global_quality;
+  if (avcodec_open2(e, c, nullptr) >= 0 && avcodec_send_frame(e, o) >= 0 && avcodec_receive_packet(e, q) >= 0) { out.assign(q->data, q->data + q->size); ok = true; } av_packet_free(&q); avcodec_free_context(&e); av_frame_free(&o); return ok;
+}
+
 Thumbnailer::~Thumbnailer() { if (dec_) avcodec_free_context(&dec_); if (fmt_) avformat_close_input(&fmt_); if (sws_) sws_freeContext(sws_); }
 
 bool Thumbnailer::open(const std::string& path, std::string& err) {
@@ -301,20 +314,7 @@ bool Thumbnailer::jpeg(double t, int width, std::vector<uint8_t>& out, double& a
   }
   av_packet_free(&p); bool ok = false;
   if (got) {
-    at = when(f); AVRational sar = av_guess_sample_aspect_ratio(fmt_, s, f); double ar = (double)f->width / f->height * (sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1);
-    int rot = rotationOf(s); int w = rot % 180 ? (int)std::lround(width * std::min(1.0, ar)) : width; w = std::max(16, w & ~1); int h = std::max(16, (int)std::lround(w / ar) & ~1);
-    sws_ = sws_getCachedContext(sws_, f->width, f->height, (AVPixelFormat)f->format, w, h, AV_PIX_FMT_YUVJ420P, SWS_AREA, nullptr, nullptr, nullptr);
-    AVFrame* o = av_frame_alloc(); o->format = AV_PIX_FMT_YUVJ420P; o->width = w; o->height = h; av_frame_get_buffer(o, 0);
-    if (sws_) {
-      ColorInfo ci = colorOf(f); const int* co = sws_getCoefficients(ci.matrix == 709 ? SWS_CS_ITU709 : ci.matrix == 2020 ? SWS_CS_BT2020 : SWS_CS_ITU601);
-      sws_setColorspaceDetails(sws_, co, ci.full, sws_getCoefficients(SWS_CS_ITU601), 1, 0, 1 << 16, 1 << 16);
-      sws_scale(sws_, f->data, f->linesize, 0, f->height, o->data, o->linesize);
-      const AVCodec* c = avcodec_find_encoder(AV_CODEC_ID_MJPEG); AVCodecContext* e = avcodec_alloc_context3(c); e->width = w; e->height = h; e->pix_fmt = AV_PIX_FMT_YUVJ420P; e->time_base = {1, 25}; e->flags |= AV_CODEC_FLAG_QSCALE; e->global_quality = 5 * FF_QP2LAMBDA; e->color_range = AVCOL_RANGE_JPEG;
-      AVPacket* q = av_packet_alloc(); o->pts = 0; o->quality = e->global_quality;
-      if (avcodec_open2(e, c, nullptr) >= 0 && avcodec_send_frame(e, o) >= 0 && avcodec_receive_packet(e, q) >= 0) { out.assign(q->data, q->data + q->size); ok = true; }
-      av_packet_free(&q); avcodec_free_context(&e);
-    }
-    av_frame_free(&o);
+    int w, h; at = when(f); smallSize(fmt_, s, f, width, w, h); ok = smallJpeg(f, colorOf(f), w, h, sws_, out);
   }
   av_frame_free(&f); return ok;
 }

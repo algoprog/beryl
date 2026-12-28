@@ -3,6 +3,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <CoreText/CoreText.h>
 #import <Foundation/Foundation.h>
+#import <IOKit/IOKitLib.h>
 #import <Metal/Metal.h>
 #import <NaturalLanguage/NaturalLanguage.h>
 #include <algorithm>
@@ -12,6 +13,9 @@
 
 namespace lp {
 
+int graphicsCores() {
+  const io_service_t s = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AGXAccelerator")); if (!s) return 0; int n = 0; if (CFTypeRef v = IORegistryEntryCreateCFProperty(s, CFSTR("gpu-core-count"), nullptr, 0)) { if (CFGetTypeID(v) == CFNumberGetTypeID()) CFNumberGetValue((CFNumberRef)v, kCFNumberIntType, &n); CFRelease(v); } IOObjectRelease(s); return n;
+}
 bool wholeMetal() { @autoreleasepool { for (id<MTLDevice> d in MTLCopyAllDevices()) if ([d supportsFamily:MTLGPUFamilyMac2]) return true; return false; } }
 void askForSound() { std::thread([] { const AudioComponentDescription d{kAudioUnitType_Output, kAudioUnitSubType_HALOutput, kAudioUnitManufacturer_Apple, 0, 0}; AudioComponentFindNext(nullptr, &d); }).detach(); }
 std::string readText(const std::vector<uint8_t>& b) {

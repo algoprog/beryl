@@ -20,11 +20,11 @@ void Server::patch(uint32_t gen, const Patch& p) {
 }
 
 int Server::run() {
-  std::thread bg([this] { std::function<void()> f; while (background_.pop(f)) f(); }), pics([this] { std::function<void()> f; while (pictures_.pop(f)) f(); });
+  std::thread bg([this] { std::function<void()> f; while (background_.pop(f)) f(); }), pics([this] { std::function<void()> f; while (pictures_.pop(f)) f(); }), stills([this] { std::function<void()> f; while (stills_.pop(f)) f(); });
   std::string text;
   while (readLine(text)) { if (text.empty()) continue; Json j; if (!Json::parse(text, j)) { say(Json::object({{"event", "log"}, {"text", "bad request"}})); continue; } const std::string c = j["cmd"].str(); if (c == "quit") break; if (c == "feed") { feed(j); continue; }
-    std::lock_guard<std::mutex> l(handleM_); static const std::vector<std::string> soon{"probe", "thumb", "subtitles", "subtitlesStop", "attachment", "fonts", "join", "joinStop", "cut", "cutStop"}; if (!loaded_ && std::find(soon.begin(), soon.end(), c) == soon.end()) early_.push_back(std::move(j)); else handle(j); }
-  std::unique_lock<std::mutex> hl(handleM_); gen_ = 0; while (!tasks_.empty()) endTask(tasks_.begin()->first); if (live_) live_->cancel(); for (auto& s : media_) s.second->cancel(); media_.clear(); live_.reset(); { std::lock_guard<std::mutex> l(m_); for (auto& p : jobs_) p.second.ex->cancel(); } for (auto& p : jobs_) if (p.second.th.joinable()) p.second.th.join(); background_.close(); pictures_.close(); bg.join(); pics.join(); return 0;
+    std::lock_guard<std::mutex> l(handleM_); static const std::vector<std::string> soon{"probe", "thumb", "subtitles", "subtitlesStop", "attachment", "fonts", "join", "joinStop", "cut", "cutStop"}; if (!loaded_ && (std::find(soon.begin(), soon.end(), c) == soon.end() || j["restore"].boolean())) early_.push_back(std::move(j)); else handle(j); }
+  std::unique_lock<std::mutex> hl(handleM_); gen_ = 0; while (!tasks_.empty()) endTask(tasks_.begin()->first); if (live_) live_->cancel(); for (auto& s : media_) s.second->cancel(); media_.clear(); live_.reset(); { std::lock_guard<std::mutex> l(m_); for (auto& p : jobs_) p.second.ex->cancel(); } for (auto& p : jobs_) if (p.second.th.joinable()) p.second.th.join(); background_.close(); pictures_.close(); hold_.set(hold_.cancel); stills_.abort(); bg.join(); pics.join(); stills.join(); return 0;
 }
 
 void Server::loaded() { std::lock_guard<std::mutex> l(handleM_); loaded_ = true; for (auto& j : early_) handle(j); early_.clear(); }
@@ -67,11 +67,13 @@ void Server::handle(const Json& j) {
   else if (cmd == "cutStop") { if (auto it = tasks_.find("cut"); it != tasks_.end()) it->second->stop = true; reply(Json::object({{"ok", true}})); }
   else if (cmd == "joinStop") { endTask("join " + j["job"].str()); reply(Json::object({{"ok", true}})); }
   else if (cmd == "streamStop") { endStream(j["place"].str()); reply(Json::object({{"ok", true}})); }
+  else if (cmd == "thumb" && j["restore"].boolean()) still(j);
   else if (cmd == "thumb") {
     const std::string path = j["path"].str(); const double t = j["time"].num(); const int w = clampv(j["width"].integer(240), 32, 1920); const uint32_t n = (uint32_t)id.integer(); const bool stamp = j["stamp"].boolean(); /* its true time comes first */ const double near = j["near"].num(1e9);
     pictures_.push([=, this] { auto& th = thumbs_; std::string err; std::vector<uint8_t> jpg; if (thumbPath_ != path) { th = std::make_unique<Thumbnailer>(); thumbPath_ = path; if (!th->open(path, err)) { th.reset(); thumbPath_.clear(); } } if (double at = t; th && th->jpeg(t, w, jpg, at, near)) { if (stamp) { uint8_t b[8]; memcpy(b, &at, 8); jpg.insert(jpg.begin(), b, b + 8); } send('T', &n, 4, jpg.data(), jpg.size()); } else reply(Json::object({{"ok", false}, {"error", err}})); });
   }
   else if (cmd == "convert") convert(j);
+  else if (cmd == "rest") { std::lock_guard<std::mutex> l(m_); resting_ = j["on"].boolean(); for (auto& p : jobs_) p.second.ex->rest(resting_); reply(Json::object({{"ok", true}})); } // for what can wait
   else if (cmd == "cancel" || cmd == "pause" || cmd == "resume") { std::lock_guard<std::mutex> l(m_); auto it = jobs_.find(j["job"].str()); if (it != jobs_.end()) { if (cmd == "cancel") it->second.ex->cancel(); else it->second.ex->pause(cmd == "pause"); } reply(Json::object({{"ok", true}})); }
   else if (cmd == "settings") { const std::string d = j["detector"].str(); if (!d.empty() && d != detector_) { std::string err; if (!be_.setDetector(d, err)) { reply(Json::object({{"ok", false}, {"error", err}})); return; } detector_ = d; } reply(Json::object({{"ok", true}})); }
   else reply(Json::object({{"ok", false}, {"error", "unknown command: " + cmd}}));
@@ -102,6 +104,15 @@ void Server::subtitles(const Json& j) {
   });
 }
 
+/// A small picture for an overview, with what is pixelated in it restored. As in "thumb", its true time can come first.
+void Server::still(const Json& j) {
+  const std::string path = j["path"].str(); const double t = j["time"].num(), near = j["near"].num(1e9); const int w = clampv(j["width"].integer(240), 32, 1920); const uint32_t n = (uint32_t)j["id"].integer(); const bool stamp = j["stamp"].boolean(); const Fields fields = fieldsOf(j["fields"].str("auto"));
+  stills_.push([=, this] {
+    Thumbnailer th; std::string err; std::vector<uint8_t> jpg; double at = t; if (!th.open(path, err) || !th.jpeg(t, w, jpg, at, near)) { say(Json::object({{"id", (int)n}, {"ok", false}, {"error", err}})); return; }
+    if (be_.without().empty()) { std::vector<uint8_t> better; if (restoredJpeg(be_, pool_, path, at, w, fields, hold_, better)) jpg = std::move(better); } if (stamp) { uint8_t b[8]; memcpy(b, &at, 8); jpg.insert(jpg.begin(), b, b + 8); } send('T', &n, 4, jpg.data(), jpg.size());
+  });
+}
+
 /// Video from the browser, as it comes in. See feed.h.
 void Server::feed(const Json& j) {
   std::vector<uint8_t> b((size_t)clampv(j["bytes"].num(), 0., 256e6)); if (!b.empty() && fread(b.data(), 1, b.size(), stdin) != b.size()) return; const std::string id = j["source"].str(), op = j["op"].str(); if (op == "drop") { Feed::drop(id); return; }
@@ -111,9 +122,10 @@ void Server::feed(const Json& j) {
 
 void Server::convert(const Json& j) {
   const std::string id = j["job"].str(); ExportOptions o; o.input = j["input"].str(); o.output = j["output"].str(); o.codec = j["codec"].str("hevc"); o.quality = j["quality"].num(0.65); o.size = clampv(j["size"].integer(480), 16, 1280); o.start = j["start"].num(); o.end = j["end"].num(); o.stride = stride_; o.restore = j["restore"].boolean(true); o.fields = fieldsOf(j["fields"].str("auto")); o.look = Look::of(j["look"]); o.sound = SoundLook::of(j["sound"]); o.extras = extrasOf(j); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; o.extras.fit = false;
-  std::lock_guard<std::mutex> l(m_); if (auto it = jobs_.find(id); it != jobs_.end()) { if (it->second.th.joinable()) it->second.th.join(); jobs_.erase(it); } auto ex = std::make_shared<Exporter>(be_, pool_); Job& job = jobs_[id]; job.id = id; job.ex = ex;
+  if (auto& r = j["redraw"]; r.type() == Json::Obj) { o.redraw.model = r["model"].str(); o.redraw.folder = r["folder"].str(); o.redraw.longer = clampv(r["longer"].integer(), 0, 8192); o.redraw.shorter = clampv(r["shorter"].integer(), 0, 8192); o.redraw.pace = r["pace"].num(); o.redraw.compare = r["compare"].boolean(); } // FlashVSR+
+  std::lock_guard<std::mutex> l(m_); if (auto it = jobs_.find(id); it != jobs_.end()) { if (it->second.th.joinable()) it->second.th.join(); jobs_.erase(it); } auto ex = std::make_shared<Exporter>(be_, pool_); Job& job = jobs_[id]; job.id = id; job.ex = ex; ex->rest(resting_);
   job.th = std::thread([this, id, o, ex] {
-    std::string err; const bool ok = ex->run(o, [&](const ExportProgress& p) { say(Json::object({{"event", "progress"}, {"job", id}, {"done", p.done}, {"time", p.time}, {"fps", p.fps}, {"frames", p.frames}, {"scenes", p.scenes}})); }, err);
+    std::string err; const bool ok = ex->run(o, [&](const ExportProgress& p) { say(Json::object({{"event", "progress"}, {"job", id}, {"done", p.done}, {"time", p.time}, {"fps", p.fps}, {"frames", p.frames}, {"scenes", p.scenes}, {"left", p.left}, {"pace", p.pace}})); }, err);
     say(Json::object({{"event", "converted"}, {"job", id}, {"ok", ok}, {"cancelled", ex->cancelled()}, {"error", err}}));
   });
   say(Json::object({{"id", j["id"]}, {"ok", true}}));

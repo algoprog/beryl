@@ -119,7 +119,7 @@ constexpr double kLook = 0.7; // how much of the work for a GIF is getting its p
 constexpr const char* kNoName = "The finished file can't get its name. Is the old one open somewhere?";
 
 bool Exporter::run(const ExportOptions& given, const Progress& progress, std::string& err) {
-  if (!given.redraw.model.empty()) return given.redraw.compare ? sample(given, progress, err) : redraw(given, progress, err);
+  if (!given.redraw.model.empty()) return extension(given.output) == "png" ? picture(given, progress, err) : given.redraw.compare ? sample(given, progress, err) : redraw(given, progress, err);
   auto awake = stayAwake("Converting a video"); ExportOptions o = given; const std::string ext = extension(o.output); const bool gif = o.upright = ext == "gif"; const double early = std::max(0., o.sound.delay); // sound that comes later begins further back in the file
   const std::string part = o.output + ".part." + ext; bool ok = false; ExportProgress pr; const double t0 = now(); double lastSay = 0;
   {
@@ -239,6 +239,34 @@ bool Exporter::sample(const ExportOptions& o, const Progress& progress, std::str
     std::string why; if (!hold_.cancel && in.err.empty() && drawn && given) { if (drawer.finish(why)) all = made > 0; else if (all) why.clear(); } else if (!drawn) why = drawer.why(); drawer.stop(); use(nullptr); ok = all && !hold_.cancel && mux.finish(); if (!ok && !hold_.cancel) err = !wrong.empty() ? wrong : !in.err.empty() ? in.err : !why.empty() ? why : !mux.err.empty() ? mux.err : "No pictures could be read from this file.";
   }
   if (ok && !replaceFile(part, o.output)) { ok = false; err = kNoName; } if (!ok) removeFile(part); return ok;
+}
+
+/// The pixels of a picture for FFmpeg, as long as both are there.
+static AVFrame* framed(const Pixels& p) { AVFrame* a = av_frame_alloc(); a->format = p.bits > 8 ? AV_PIX_FMT_P010 : AV_PIX_FMT_NV12; a->width = p.width; a->height = p.height; for (int i : {0, 1}) { a->data[i] = p.data[i]; a->linesize[i] = (int)p.stride[i]; } return a; }
+
+static bool writePng(const Pixels& p, const ColorInfo& c, const std::string& path) {
+  AVFrame *in = framed(p), *o = av_frame_alloc(); o->format = AV_PIX_FMT_RGB24; o->width = p.width; o->height = p.height; SwsContext* s = sws_getContext(p.width, p.height, (AVPixelFormat)in->format, p.width, p.height, AV_PIX_FMT_RGB24, SWS_BICUBIC | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT, nullptr, nullptr, nullptr); const AVCodec* k = avcodec_find_encoder(AV_CODEC_ID_PNG); AVCodecContext* e = avcodec_alloc_context3(k); AVPacket* q = av_packet_alloc(); bool ok = false;
+  e->width = p.width; e->height = p.height; e->pix_fmt = AV_PIX_FMT_RGB24; e->time_base = {1, 1}; e->compression_level = 2;
+  if (s && k && av_frame_get_buffer(o, 0) >= 0 && avcodec_open2(e, k, nullptr) >= 0) { sws_setColorspaceDetails(s, coefficients(c.matrix), c.full, coefficients(c.matrix), 1, 0, 1 << 16, 1 << 16); sws_scale(s, in->data, in->linesize, 0, p.height, o->data, o->linesize); if (avcodec_send_frame(e, o) >= 0 && avcodec_send_frame(e, nullptr) >= 0 && avcodec_receive_packet(e, q) >= 0) if (FILE* f = fopen(path.c_str(), "wb")) { ok = fwrite(q->data, 1, (size_t)q->size, f) == (size_t)q->size; ok = !fclose(f) && ok; } }
+  av_packet_free(&q); avcodec_free_context(&e); sws_freeContext(s); av_frame_free(&in); av_frame_free(&o); return ok;
+}
+
+/// One picture. Eight before it and as many after it are drawn with it: what can't be seen in the one may be there in the others.
+bool Exporter::picture(const ExportOptions& given, const Progress& progress, std::string& err) {
+  if (!(err = Redrawer::without()).empty()) return false; ExportOptions o = given; double fps; { Reader r; if (!r.open(o.input, be_, err, false, 0, {}, o.fields)) return false; fps = r.fps(); } const double before = std::min(o.start, 8.1 / fps); o.start -= before; o.end = 0; o.upright = true; o.ahead = 3; const std::string part = o.output + ".part.png"; std::string wrong; bool ok = false;
+  {
+    Pictures in(be_, pool_, o, hold_); if (!in.open()) { err = in.err; return false; } const double at = in.base + given.start - 0.3 / fps; int W, H; o.redraw.size(in.look->width, in.look->height, W, H); std::atomic<bool> there{false}; int64_t n = 0, wanted = INT64_MAX; // so many are needed until it comes out
+    Clock clock(16, 0, 0, o.redraw.pace, progress, [this] { std::lock_guard<std::mutex> l(m_); return resting_; }); FramePtr last; Redrawer drawer(be_, {o.redraw.model, W, H}, [&](const FramePtr& f) { last = f; clock.picture(f->time); if (f->time < at) return true; there = true; return false; }); use(&drawer); bool drawn = true;
+    for (FramePtr f; !hold_.cancel && !there && n < wanted && (f = in.next()); n++) { if (wanted == INT64_MAX && f->time >= at) wanted = 16 * ((f->index + 3) / 16 + 1) + 1; const FramePtr c = in.finish(f, 8); if (!c) break; if (!drawer.push(c)) { drawn = there; break; } }
+    std::string why; if (!hold_.cancel && in.err.empty() && drawn) drawer.finish(why); drawer.stop(); use(nullptr); if (last && !hold_.cancel) { ok = writePng(be_.pixels(*last, false), last->color, part); if (!ok) wrong = "The picture can’t be written. Is the disk full?"; } if (!ok && !hold_.cancel) err = !wrong.empty() ? wrong : !in.err.empty() ? in.err : !why.empty() ? why : drawer.why();
+  }
+  if (ok && !replaceFile(part, o.output)) { ok = false; err = kNoName; } if (!ok) removeFile(part); return ok;
+}
+
+bool restoredJpeg(Backend& be, RestorePool& pool, const std::string& path, double at, int width, Fields fields, Hold& hold, std::vector<uint8_t>& out) {
+  double base; std::string err; { Reader r; if (!r.open(path, be, err, true, 0, [&] { return hold.cancel.load(); }, fields)) return false; const auto* f = r.format(); base = f->start_time != AV_NOPTS_VALUE ? f->start_time / (double)AV_TIME_BASE : 0; r.seek(at); const FramePtr p = r.next(); if (!p || be.analyse(*p, 0.06f).found.empty()) return false; } // most pictures are done with that
+  PictureOptions o; o.input = path; o.start = std::max(0., at - base); o.end = o.start + 0.6; o.fields = fields; Pictures in(be, pool, o, hold); if (!in.open()) return false; const FramePtr f = in.next(), c = f ? in.finish(f, 8) : nullptr; if (!c || c == f) return false;
+  const Pixels p = be.pixels(*c, false); if (!p.data[0]) return false; AVFrame* a = framed(p); SwsContext* s = nullptr; int w, h; smallSize(in.rd.format(), in.rd.video(), a, width, w, h); const bool ok = smallJpeg(a, c->color, w, h, s, out); sws_freeContext(s); av_frame_free(&a); return ok;
 }
 
 }  // namespace lp
