@@ -29,7 +29,7 @@ struct PipelineOptions {
 };
 struct PipelineEvents {
   std::function<void(const PatchPtr&)> patch;                                       // any thread
-  std::function<void(int64_t index, double time, bool done, bool rested)> ready;    // all patches of frames before `index` are out; rested: until a moment ago enough was ready
+  std::function<void(int64_t index, double time, bool done, bool rested)> ready;    // always the same thread: all patches of frames before `index` are out; rested: until a moment ago enough was ready
   std::function<void(const std::string&)> error;
 };
 
@@ -46,11 +46,11 @@ class Pipeline {
  private:
   struct Item { int64_t seq; FramePtr f; };
   Backend& be_; RestorePool& pool_; PipelineOptions o_; PipelineEvents ev_; Reader reader_; std::unique_ptr<Tracker> tracker_;
-  std::atomic<bool> cancel_{false}; std::atomic<int64_t> hold_{INT64_MAX}; /* looking for mosaics further on only slows down the first picture */ std::mutex m_, trackM_; std::condition_variable cv_; double playhead_ = 0; Queue<Item> detectQ_{8}; std::vector<std::thread> threads_;
+  std::atomic<bool> cancel_{false}; std::atomic<int64_t> hold_{INT64_MAX}; /* looking for mosaics further on only slows down the first picture */ std::mutex m_, trackM_; std::condition_variable cv_, told_; double playhead_ = 0; Queue<Item> detectQ_{8}; std::vector<std::thread> threads_;
   std::map<int64_t, std::pair<FramePtr, Analysis>> waiting_; int64_t nextSeq_ = 0; int detecting_ = 0; // guarded by trackM_
-  struct Flight { std::shared_ptr<Window> w; int done = 0; }; std::map<int64_t, Flight> flights_; int64_t flightId_ = 0, settled_ = 0, reported_ = -1; std::vector<double> times_; int pending_ = 0, jobs_ = 0; bool doneSent_ = false; double lastReport_ = 0, rested_ = -1e9; std::map<int64_t, int> made_; /* patches finished, by second */ // guarded by m_
+  struct Flight { std::shared_ptr<Window> w; int done = 0; }; std::map<int64_t, Flight> flights_; int64_t flightId_ = 0, settled_ = 0, reported_ = -1; std::vector<double> times_; int pending_ = 0, jobs_ = 0; bool news_ = false; double rested_ = -1e9; std::map<int64_t, int> made_; /* patches finished, by second */ // guarded by m_
   int inFront() const { int n = pending_; for (auto it = made_.lower_bound((int64_t)playhead_); it != made_.end(); ++it) n += it->second; return n; } // patches from the playhead on, finished or under way
-  void decodeLoop(); void detectLoop(); void emit(std::shared_ptr<Window> w); void run(int64_t id, const std::shared_ptr<Window>& w); void report();
+  void decodeLoop(); void detectLoop(); void emit(std::shared_ptr<Window> w); void run(int64_t id, const std::shared_ptr<Window>& w); void report(); void reportLoop();
 };
 
 }  // namespace lp

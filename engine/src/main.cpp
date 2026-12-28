@@ -57,18 +57,19 @@ int main(int argc, char** argv) {
   if (cmd == "bench" && pos.size() > 1 && opt.count("jumps")) { // jumps around like a person looking for a scene
     std::vector<double> first, smooth; Json info = probe(pos[1], err); const double length = info["duration"].num(), base = info["startTime"].num();
     for (int k = 0; k < atoi(opt["jumps"].c_str()); k++) {
-      PipelineOptions o; o.live = true; o.ahead = 15; o.start = base + std::fmod(3.1 + k * 7.37, std::max(1.0, length - 4)); std::mutex m; std::condition_variable cv; double f = 0, e = 0, upTo = o.start; bool done = false; const double t = now(); PipelineEvents ev;
+      PipelineOptions o; o.live = true; o.ahead = atof(get("ahead", "15").c_str()); o.start = base + std::fmod(3.1 + k * 7.37, std::max(1.0, length - 4)); const double start = o.start, t = now(); PipelineEvents ev;
+      struct Jump { std::mutex m; std::condition_variable cv; double f = 0, e = 0, upTo = 0; bool done = false; std::string err; }; auto j = std::make_shared<Jump>(); j->upTo = start; // shared: a straggler may still say something while the next jump is under way
 #ifdef LADA_TEST
       traceZero = t; trace("jump to %.2f", o.start);
 #endif
       // `e`: how long playback would have had to wait, if it goes on as soon as the parts allow
-      ev.patch = [&](const PatchPtr&) { std::lock_guard<std::mutex> l(m); if (!f) f = now() - t; }; ev.ready = [&](int64_t, double at, bool d, bool) { std::lock_guard<std::mutex> l(m); e = std::max(e, now() - t - (upTo - o.start)); upTo = at; if (d || at >= o.start + 2.5) { done = true; cv.notify_all(); } };
-      ev.error = [&](const std::string& s) { std::lock_guard<std::mutex> l(m); err = s; done = true; cv.notify_all(); };
-      auto p = std::make_shared<Pipeline>(*be, pool, o, ev); if (!p->start(pos[1], err)) break; if (!k) keepSpare(pos[1]); { std::unique_lock<std::mutex> l(m); cv.wait(l, [&] { return done; }); } first.push_back(f * 1000); smooth.push_back(e * 1000);
+      ev.patch = [j, t](const PatchPtr&) { std::lock_guard<std::mutex> l(j->m); if (!j->f) j->f = now() - t; }; ev.ready = [j, t, start](int64_t, double at, bool d, bool) { std::lock_guard<std::mutex> l(j->m); if (!j->done) j->e = std::max(j->e, now() - t - (j->upTo - start)); j->upTo = at; if (d || at >= start + 2.5) { j->done = true; j->cv.notify_all(); } };
+      ev.error = [j](const std::string& s) { std::lock_guard<std::mutex> l(j->m); j->err = s; j->done = true; j->cv.notify_all(); };
+      auto p = std::make_shared<Pipeline>(*be, pool, o, ev); if (!p->start(pos[1], err)) break; if (!k) keepSpare(pos[1]); { std::unique_lock<std::mutex> l(j->m); if (!j->cv.wait_for(l, std::chrono::seconds(20), [&] { return j->done; })) { char s[200]; snprintf(s, sizeof s, "The jump to %.2f s does not come to an end: %lld pictures read, %lld looked at, %lld windows, %lld restored, ready up to %.2f s", start, (long long)p->stats.decoded, (long long)p->stats.detected, (long long)p->stats.windows, (long long)p->stats.restored, j->upTo); j->err = s; } err = j->err; if (j->f) first.push_back(j->f * 1000); smooth.push_back(j->e * 1000); } if (!err.empty()) break;
       p->cancel(); std::thread([p]() mutable { p->join(); }).detach(); p.reset(); // it winds down while the next one starts
     }
-    if (!err.empty()) { fprintf(stderr, "%s\n", err.c_str()); return 1; } auto mid = [](std::vector<double> v, double q) { std::sort(v.begin(), v.end()); return v[(size_t)(q * (double)(v.size() - 1))]; };
-    printf("%zu jumps: first restored picture after %.0f ms (slowest %.0f); could play on without a pause after %.0f ms (slowest %.0f)\n", first.size(), mid(first, 0.5), mid(first, 1), mid(smooth, 0.5), mid(smooth, 1)); std::this_thread::sleep_for(std::chrono::milliseconds(400)); fflush(stdout); _exit(0);
+    if (!err.empty()) { fprintf(stderr, "%s\n", err.c_str()); return 1; } auto mid = [](std::vector<double> v, double q) { if (v.empty()) return 0.; std::sort(v.begin(), v.end()); return v[(size_t)(q * (double)(v.size() - 1))]; };
+    printf("%zu jumps, %zu of them to a mosaic: first restored picture after %.0f ms (slowest %.0f); could play on without a pause after %.0f ms (slowest %.0f)\n", smooth.size(), first.size(), mid(first, 0.5), mid(first, 1), mid(smooth, 0.5), mid(smooth, 1)); std::this_thread::sleep_for(std::chrono::milliseconds(400)); fflush(stdout); _exit(0);
   }
   if (cmd == "bench" && pos.size() > 1 && opt.count("finish")) { // the stream the player gets when super-resolution or 60 fps are on, as fast as it can be made
     const std::string what = opt["finish"], out = get("out", ""); StreamOptions o; o.finished = true; o.ahead = 1e9; auto has = [&](const char* k) { return what.find(k) != std::string::npos; }; o.restore = has("restore"); o.extras.upscale = has("upscale"); o.extras.smooth = has("smooth"); sscanf(get("screen", "3024x1964").c_str(), "%dx%d", &o.extras.maxWidth, &o.extras.maxHeight);

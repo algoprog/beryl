@@ -197,12 +197,12 @@ void seekToKey(AVFormatContext* f, int vs, double t) {
   if ((f->iformat->flags & AVFMT_NO_BYTE_SEEK) || av_seek_frame(f, -1, 0, AVSEEK_FLAG_BYTE) < 0) avformat_seek_file(f, vs, INT64_MIN, (int64_t)(first / tb), INT64_MAX, 0);
 }
 
-void Reader::seek(double t) {
+void Reader::seek(double t, double early) {
   const bool parts = feed_ && !feed_->file(); const double first = fmt_->start_time != AV_NOPTS_VALUE ? fmt_->start_time / (double)AV_TIME_BASE : 0; if (!parts) t -= (double)shift_ * av_q2d(video()->time_base);
   if (!parts && t <= first + 1e-6 && fresh_) { from_ = -1e18; return; } // nothing to skip
   if (parts) { std::string err; if (!fresh_ && !openFeed(t, err)) { logf("%s", err.c_str()); if (!fmt_) return; } } else { seekToKey(fmt_, vs_, t); t += (double)shift_ * av_q2d(video()->time_base); } // fragments are read from the right one on
   fresh_ = false; skip_ = 1000; if (native_) native_->flush(); else avcodec_flush_buffers(dec_);
-  flight_.clear(); ready_.clear(); safe_ = INT64_MIN; draining_ = false; lastPts_ = AV_NOPTS_VALUE; index_ = 0; from_ = t - 0.25 / fps(); if (halves_) halves_->clear(); made_.clear(); over_ = false;
+  flight_.clear(); ready_.clear(); safe_ = INT64_MIN; draining_ = false; lastPts_ = AV_NOPTS_VALUE; index_ = 0; from_ = t - early - 0.25 / fps(); if (halves_) halves_->clear(); made_.clear(); over_ = false;
 }
 
 /// Reads up to the next packet of the video into pkt_. False at the end.

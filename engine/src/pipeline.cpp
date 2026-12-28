@@ -16,25 +16,29 @@ RestorePool::RestorePool(Backend&, int lanes) {
 RestorePool::~RestorePool() { { std::lock_guard<std::mutex> l(m_); stop_ = true; } cv_.notify_all(); for (auto& t : threads_) t.join(); }
 void RestorePool::add(int priority, std::function<void()> job) { { std::lock_guard<std::mutex> l(m_); jobs_.push_back({priority, order_++, std::move(job)}); } cv_.notify_one(); }
 
+/// After a jump so many seconds before the place are looked at as well, though nothing in them is restored. There the tracker sees what it would
+/// know if the video had been watched up to here: what a mosaic covers, and that one is there which is hard to find in the pictures that follow.
+constexpr double kEarly = 0.5;
+
 bool Pipeline::start(const std::string& path, std::string& err) {
-  if (o_.enabled && !(err = be_.without()).empty()) return false; if (!reader_.open(path, be_, err, o_.live, std::max(0., o_.start), [this] { return cancel_ || (o_.stopped && o_.stopped()); }, o_.fields)) return false; if (o_.start >= 0) reader_.seek(o_.start); trace("opened"); playhead_ = std::max(0.0, o_.start);
+  if (o_.enabled && !(err = be_.without()).empty()) return false; if (!reader_.open(path, be_, err, o_.live, std::max(0., o_.start), [this] { return cancel_ || (o_.stopped && o_.stopped()); }, o_.fields)) return false; if (o_.start >= 0) reader_.seek(o_.start, kEarly); trace("opened"); playhead_ = std::max(0.0, o_.start);
   TrackerOptions t; t.fps = reader_.fps(); t.live = o_.live; t.window = o_.live ? 40 : 60; tracker_ = std::make_unique<Tracker>(be_, t, [this](std::shared_ptr<Window> w) { emit(std::move(w)); });
-  detecting_ = o_.detectors; threads_.emplace_back([this] { decodeLoop(); }); for (int i = 0; i < o_.detectors; i++) threads_.emplace_back([this] { detectLoop(); }); return true;
+  detecting_ = o_.detectors; threads_.emplace_back([this] { decodeLoop(); }); threads_.emplace_back([this] { reportLoop(); }); for (int i = 0; i < o_.detectors; i++) threads_.emplace_back([this] { detectLoop(); }); return true;
 }
 
 void Pipeline::cancel() {
-  { std::lock_guard<std::mutex> l(m_); cancel_ = true; for (auto& f : flights_) { if (f.second.w->prev) f.second.w->prev->abort(); if (f.second.w->next) f.second.w->next->abort(); } } cv_.notify_all(); detectQ_.abort();
+  { std::lock_guard<std::mutex> l(m_); cancel_ = true; for (auto& f : flights_) { if (f.second.w->prev) f.second.w->prev->abort(); if (f.second.w->next) f.second.w->next->abort(); } } cv_.notify_all(); told_.notify_all(); detectQ_.abort();
 }
 void Pipeline::join() { for (auto& t : threads_) if (t.joinable()) t.join(); threads_.clear(); std::unique_lock<std::mutex> l(m_); cv_.wait(l, [&] { return jobs_ == 0; }); }
 
 void Pipeline::decodeLoop() {
-  int64_t seq = 0; double t = playhead_; auto room = [&](double part) { return t <= playhead_ + o_.ahead || (t <= playhead_ + o_.reach * part && inFront() < o_.reserve * part && !(o_.busy && o_.busy())); };
+  int64_t seq = 0, index = 0; double t = playhead_; auto room = [&](double part) { return t <= playhead_ + o_.ahead || (t <= playhead_ + o_.reach * part && inFront() < o_.reserve * part && !(o_.busy && o_.busy())); };
   while (!cancel_) {
     { std::unique_lock<std::mutex> l(m_);
       if (!room(1)) { cv_.wait(l, [&] { return cancel_ || room(0.9); }); rested_ = now(); } // enough is ready: rest until a tenth of it is used, instead of following picture by picture
-      cv_.wait(l, [&] { return cancel_ || (pending_ < 360 && (seq < hold_ || stats.restored > 0)); }); if (cancel_) break; } // do not pile up work faster than it is restored
+      cv_.wait(l, [&] { return cancel_ || (pending_ < 360 && (index < hold_ || stats.restored > 0)); }); if (cancel_) break; } // do not pile up work faster than it is restored
     FramePtr f = reader_.next(); if (!f || (o_.end > 0 && f->time >= o_.end)) break;
-    f->index = seq; t = f->time; { std::lock_guard<std::mutex> l(m_); times_.push_back(f->time); } stats.decoded++; if (seq < 2 || seq % 10 == 0) trace("decoded %lld", (long long)seq); if (!detectQ_.push({seq++, std::move(f)})) break;
+    const bool early = o_.start >= 0 && f->time < o_.start - 0.25 / reader_.fps(); f->index = early ? seq - 1000000000 : index++; /* the first one that is wanted is number 0 */ t = f->time; if (!early) { std::lock_guard<std::mutex> l(m_); times_.push_back(f->time); } stats.decoded++; if (seq < 2 || seq % 10 == 0) trace("decoded %lld", (long long)seq); if (!detectQ_.push({seq++, std::move(f)})) break;
   }
   detectQ_.close();
 }
@@ -79,12 +83,20 @@ void Pipeline::run(int64_t id, const std::shared_ptr<Window>& w) {
   { std::lock_guard<std::mutex> l(m_); jobs_--; cv_.notify_all(); }
 }
 
-void Pipeline::report() {
-  int64_t idx; double t; bool done, rested;
-  { std::lock_guard<std::mutex> l(m_); if (cancel_ || doneSent_) return; idx = settled_; for (auto& f : flights_) if (f.second.done < f.second.w->count) idx = std::min(idx, f.second.w->frames[(size_t)f.second.done].index);
-    done = idx == INT64_MAX; if (idx == reported_ || idx <= 0) return; const double n = now(); if (!done && n - lastReport_ < 0.03 && reported_ >= 0) return;
-    lastReport_ = n; rested = n - rested_ < 1; reported_ = idx; doneSent_ = done; t = done ? (times_.empty() ? 0 : times_.back() + 1 / reader_.fps()) : idx < (int64_t)times_.size() ? times_[(size_t)idx] : times_.back(); if (done) idx = (int64_t)times_.size(); }
-  if (ev_.ready) ev_.ready(idx, t, done, rested);
+void Pipeline::report() { { std::lock_guard<std::mutex> l(m_); news_ = true; } told_.notify_one(); }
+
+/// Says how far everything is, at most every 30 ms. A thread of its own does it, so that they come in order and the last one is never left out:
+/// when nothing else is under way, nobody would make up for it, and a player that waits for it would wait forever.
+void Pipeline::reportLoop() {
+  std::unique_lock<std::mutex> l(m_);
+  while (true) {
+    told_.wait(l, [&] { return cancel_ || news_; }); if (cancel_) return; news_ = false;
+    int64_t idx = settled_; for (auto& f : flights_) if (f.second.done < f.second.w->count) idx = std::min(idx, f.second.w->frames[(size_t)f.second.done].index);
+    if (idx == reported_ || idx <= 0) continue; reported_ = idx; const bool done = idx == INT64_MAX, rested = now() - rested_ < 1;
+    const double t = done ? (times_.empty() ? 0 : times_.back() + 1 / reader_.fps()) : idx < (int64_t)times_.size() ? times_[(size_t)idx] : times_.back(); if (done) idx = (int64_t)times_.size();
+    l.unlock(); if (ev_.ready) ev_.ready(idx, t, done, rested); if (done) return; l.lock();
+    told_.wait_for(l, std::chrono::milliseconds(30), [&] { return cancel_ || (settled_ == INT64_MAX && flights_.empty()); });
+  }
 }
 
 }  // namespace lp

@@ -60,8 +60,9 @@ class Reader {
   /// video from a browser: `from` is where it will be read from first, `stopped` ends waiting for more of it.
   bool open(const std::string& path, Backend& be, std::string& err, bool keep = false, double from = 0, std::function<bool()> stopped = {}, Fields fields = Fields::Keep);
   void close();
-  /// Following next() calls return frames shown at or after `t` seconds (container time).
-  void seek(double t);
+  /// Following next() calls return frames shown at or after `t` seconds (container time). `early`: and those of so many seconds before it that
+  /// have to be decoded anyway.
+  void seek(double t, double early = 0);
   /// Next picture in display order, or null at the end.
   FramePtr next();
   /// No more pictures are wanted: goes on up to `t` (seconds) for the other streams only.

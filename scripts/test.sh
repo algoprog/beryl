@@ -12,7 +12,8 @@ B=engine/dist-test/built; if [ ! -f $B ] || [ -n "$(find engine/src engine/build
 W=$(mktemp -d); trap "rm -rf $W" EXIT; C=${CLIPS:-$W/clips}; [ -f $C/many.mp4 ] || $PY tests/clips.py $C "$@"; [ -f $C/web.mp4 ] || $PY tests/clips.py $C "$@" --only web.mp4; F=$C/formats; E=$PWD/engine/dist-test
 export LADA_ENGINE=$E ELECTRON=$(scripts/electron.sh); N() { ELECTRON_RUN_AS_NODE=1 $ELECTRON tests/$1.mjs "${@:2}" || print "BAD  tests/$1.mjs ${2:t} ended with $?"; }; want() { [[ -z $P || ,$P, == *,$1,* ]]; }; clips=($F/*~*.(json|yuv))
 {
-  if want engine; then $E/reader $clips || true; $E/feed $F/(f5994|hevc10|av1).mp4 $F/vp9.webm || true; for c in long fast60 many; do $E/lada-engine bench $C/$c.mp4 --seconds 8 2>/dev/null; done; fi
+  if want engine; then $E/reader $clips || true; $E/feed $F/(f5994|hevc10|av1).mp4 $F/vp9.webm || true; for c in long fast60 many; do $E/lada-engine bench $C/$c.mp4 --seconds 8 2>/dev/null; done
+    $E/lada-engine bench $C/main.mp4 --jumps 12 --ahead 4.6 2>/dev/null && print "ok   what is ready is said to the last picture" || print "BAD  what is ready is not said to the last picture"; fi # it reads 4.6 s, rests, and has to say that 2.5 s are ready
   if want convert; then $PY tests/check.py $E/lada-engine $C $W/out || true; $E/lada-engine convert $C/main.mp4 $W/main.mp4 2>/dev/null; $PY tests/check.py --quality $C/main.mp4 $W/main.mp4 $C/main_true.mp4; fi
   if want cut; then $PY tests/cut.py $E/lada-engine $C $W/cut || true; fi
   if want formats; then N drawing; N formats $clips; N player colour $F/(f5994|sd601|full|av1|h444|hevc10|hevc422|hdr10|hlg).mp4 $F/(vp9.webm|prores.mov|mjpeg.mov|hi10.mkv|h264.ts|wmv.wmv|mpeg4.avi); fi

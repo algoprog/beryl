@@ -32,7 +32,7 @@ bool Tracker::isCut(const std::vector<float>& a, const std::vector<float>& b) {
 void Tracker::add(Scene& s, const Frame& f, const Box& b, bool seen, std::vector<std::shared_ptr<MaskMap>> m, bool front) {
   float cw, ch; cropSize(b.w(), b.h(), cw, ch); const float grow = seen ? 1.3f : 1.5f; cw = cw * grow + 16; ch = ch * grow + 16; const float cx = (b.l + b.r) / 2, cy = (b.t + b.b) / 2;
   int x0 = clampv((int)std::floor(cx - cw / 2), 0, f.width - 2) & ~1, y0 = clampv((int)std::floor(cy - ch / 2), 0, f.height - 2) & ~1, x1 = clampv((int)std::ceil(cx + cw / 2), x0 + 2, f.width), y1 = clampv((int)std::ceil(cy + ch / 2), y0 + 2, f.height);
-  Obs o{f.index, f.pts, f.time, b, seen, be_.capture(f, {x0, y0, (x1 - x0 + 1) & ~1, (y1 - y0 + 1) & ~1}), std::move(m)};
+  Obs o{f.index, f.pts, f.time, b, seen, f.index < 0 ? nullptr : be_.capture(f, {x0, y0, (x1 - x0 + 1) & ~1, (y1 - y0 + 1) & ~1}), std::move(m)};
   if (front) s.obs.push_front(std::move(o)); else s.obs.push_back(std::move(o));
 }
 
@@ -105,6 +105,7 @@ std::vector<std::shared_ptr<MaskMap>> Tracker::masksFor(Scene& s, int64_t i) {
 }
 
 void Tracker::release(Scene& s, bool closing) {
+  while (s.next < s.total() && s.at(s.next).index < 0) s.next++; // these were only looked at
   while (true) {
     const int64_t known = s.total() - s.missed, left = known - s.next; if (left <= 0) return;
     int want = o_.window, fade = o_.fade, look = o_.look, reach = kReach;
