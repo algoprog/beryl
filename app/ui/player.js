@@ -41,7 +41,7 @@ export class Player extends EventTarget {
     try {
       const file = await lada.open(path, true, screenSize(), how); if (ticket !== this.ticket) return; this.file = file; if (file.web) this.again = () => this.open(path, this.time, { ...file.web, name: file.name }); const i = file.info, plain = !file.web && i.chroma === '420' && (i.bits === 8 || i.videoCodec !== 'h264') && /mp4|matroska|webm/.test(i.container);
       this.chapters = i.chapters.map((c) => ({ time: Math.max(0, c.time - (i.startTime || 0)), title: c.title })).filter((c) => c.time < i.duration).sort((a, b) => a.time - b.time).map((c, n) => ({ ...c, title: c.title || `Chapter ${n + 1}` })); if (this.chapters.length < 2) this.chapters = []; // (one alone is the whole video)
-      this.#dress(); this.view.size(i.width, i.height, i.rotation / 90); this.view.full = i.full; this.playable = plain && VIDEO.has(i.videoCodec) && (i.videoCodec !== 'hevc' || hevc()) && i.audio.every((a, n) => n > 0 || AUDIO.has(a.codec)); this.#load(clamp(time, 0, Math.max(0, i.duration - 1))); this.dispatchEvent(new Event('opened'));
+      this.#dress(); this.view.size(i.width, i.height, i.rotation / 90); this.view.full = i.full; this.view.peak = i.peak; this.playable = plain && VIDEO.has(i.videoCodec) && (i.videoCodec !== 'hevc' || hevc()) && i.audio.every((a, n) => n > 0 || AUDIO.has(a.codec)); this.#load(clamp(time, 0, Math.max(0, i.duration - 1))); this.dispatchEvent(new Event('opened'));
     } catch (e) { if (ticket === this.ticket) this.#fail(errorText(e)); }
   }
   /** What is switched on and changes something about this video. */

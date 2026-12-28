@@ -29,11 +29,13 @@ export async function launch({ what = process.env.APP, args = [], visible = fals
 
 /** For the page: `seen` lists every picture drawn, with the number painted into it (12 squares along its top edge, whichever way it is turned) and the times of the patches used. */
 export function watchPictures(bars = true) {
-  const p = test.player, v = p.view, gl = v.gl, draw = v.draw.bind(v), add = v.add.bind(v); let used = []; window.seen = []; window.bars = bars; v.add = (q) => { used.push(q.time); add(q); };
+  const p = test.player, v = p.view, gl = v.gl, draw = v.draw.bind(v), add = v.add.bind(v); let used = []; gl.getExtension('EXT_color_buffer_float');
+  window.pixelsOf = (x, y, w, h) => { const n = w * h * 4, o = new Uint8Array(n); if (gl.drawingBufferFormat !== gl.RGBA16F) { gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, o); return o; } const f = new Float32Array(n); gl.readPixels(x, y, w, h, gl.RGBA, gl.FLOAT, f); return f.map((c) => c * 255); /* HDR */ };
+  window.seen = []; window.bars = bars; v.add = (q) => { used.push(q.time); add(q); };
   v.draw = () => {
     draw(); if (!v.filled) return; /* there is no picture yet */ let n = 0; if (window.bars) {
-      const { width: W, height: H } = v.canvas, s = v.width / 1280, y = 50 * s / v.height, side = v.turn % 2, line = new Uint8Array((side ? H : W) * 4), shown = (x) => [[x, y], [1 - y, x], [1 - x, 1 - y], [y, 1 - x]][v.turn], [lx, ly] = shown(0);
-      gl.readPixels(side ? Math.round(lx * W) : 0, side ? 0 : H - 1 - Math.round(ly * H), side ? 1 : W, side ? H : 1, gl.RGBA, gl.UNSIGNED_BYTE, line);
+      const { width: W, height: H } = v.canvas, s = v.width / 1280, y = 50 * s / v.height, side = v.turn % 2, shown = (x) => [[x, y], [1 - y, x], [1 - x, 1 - y], [y, 1 - x]][v.turn], [lx, ly] = shown(0);
+      const line = pixelsOf(side ? Math.round(lx * W) : 0, side ? 0 : H - 1 - Math.round(ly * H), side ? 1 : W, side ? H : 1);
       for (let b = 0; b < 12; b++) { const at = shown((50 + 20 * b) * s / v.width); if (line[(side ? H - 1 - Math.round(at[1] * H) : Math.round(at[0] * W)) * 4 + 1] > 128) n |= 1 << b; }
     }
     seen.push({ bar: n, at: p.shown, used, now: performance.now(), list: v.list.length }); used = [];

@@ -4,7 +4,7 @@
 // that is drawn on top, for comparing.
 import { filterFor } from './tone.js';
 
-export const viewOn = (canvas) => { const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }); return gl ? new Renderer(canvas, gl) : new Plain(canvas); };
+export const viewOn = (canvas) => { const gl = canvas.getContext('webgl2', { alpha: true /* only so it can have more than 8 bits, for HDR; it is 1 everywhere */, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }); return gl ? new Renderer(canvas, gl) : new Plain(canvas); };
 
 const VERTEX = `#version 300 es
 uniform vec4 area; uniform int turn; uniform bool mirror; out vec2 uv;
@@ -17,9 +17,20 @@ void main() {
 // The person's own colours (tone.js). Left of `split` is the original.
 const TONE = `uniform float split; uniform bool toned; uniform vec3 curve; uniform mat3 mixer;
 vec3 tone(vec3 c) { return toned ? clamp(mixer * clamp(curve.x * pow(c, vec3(curve.y)) + curve.z, 0.0, 1.0), 0.0, 1.0) : c; }`;
+// The browser hands pictures over with 8 bits for each colour, and in HDR those are so far apart that a sky shows steps. `finer` finds
+// what lies in between, where the colours change evenly around a pixel. It stays within half a step of what is there, so nothing is lost.
 const PICTURE = `#version 300 es
-precision highp float; uniform sampler2D tex; in vec2 uv; out vec4 color; ${TONE}
-void main() { vec3 c = texture(tex, uv).rgb; color = vec4(gl_FragCoord.x < split ? c : tone(c), 1); }`;
+precision highp float; uniform sampler2D tex; uniform bool high; uniform float moment; in vec2 uv; out vec4 color; ${TONE}
+uvec2 chance(uvec2 v) { for (int i = 0; i < 2; i++) { v = v * 1664525u + 1013904223u; v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u; } return v; } // PCG 2D
+vec3 finer(vec3 c) {
+  vec2 size = vec2(textureSize(tex, 0)); uvec2 r = uvec2(gl_FragCoord.xy) + uint(moment) * uvec2(7919u, 104729u); vec3 sum = vec3(0), even = vec3(1);
+  for (int i = 3; i >= 0 && any(greaterThan(even, vec3(0))); i--) { // the nearest first: that is all where there is much to see
+    r = chance(r); float turn = float(r.x) * 1.4629180792671596e-9, far = size.x / 30.0 * exp2(-float(i) - float(r.y) * 2.3283064365386963e-10); vec2 by = far * vec2(cos(turn), sin(turn)) / size;
+    vec3 off = (texture(tex, uv + by).rgb + texture(tex, uv - by).rgb) * 0.5 - c; sum += off; even *= step(abs(off), vec3(1.05 / 255.0));
+  }
+  return c + even * clamp(sum / 4.0, -0.5 / 255.0, 0.5 / 255.0);
+}
+void main() { vec3 c = texture(tex, uv).rgb; if (high) c = finer(c); color = vec4(gl_FragCoord.x < split ? c : tone(c), 1); }`;
 // The same Catmull-Rom enlargement as the exporter (gpu.metal, patch_f).
 const PATCH = `#version 300 es
 precision highp float; uniform sampler2D tex, mask; in vec2 uv; out vec4 color; ${TONE}
@@ -34,10 +45,12 @@ void main() {
   color = vec4(tone(clamp(o, 0.0, 1.0)), texture(mask, uv).r);
 }`;
 const SIDE = 256, MASK = 128;
+/** HDR goes to the canvas as it is stored. From there the browser and the screen show it as bright as they can. */
+const HIGH = { pq: 'rec2100-pq', hlg: 'rec2100-hlg' }, WIDE = { redPrimaryX: 0.708, redPrimaryY: 0.292, greenPrimaryX: 0.17, greenPrimaryY: 0.797, bluePrimaryX: 0.131, bluePrimaryY: 0.046, whitePointX: 0.3127, whitePointY: 0.329 }, USUAL = 1000 /* nits */;
 
 /** What both ways of drawing have in common. */
 class View {
-  constructor(canvas) { Object.assign(this, { canvas, split: 0, original: false, finished: false, full: false, turn: 0, own: { turn: 0, mirror: false }, tone: null, upright: [1, 1], list: [], color: null, filled: false, compared: false }); }
+  constructor(canvas) { Object.assign(this, { canvas, split: 0, original: false, finished: false, full: false, peak: 0 /* the brightest there is in HDR, in nits, where the file says it */, turn: 0, own: { turn: 0, mirror: false }, tone: null, upright: [1, 1], list: [], color: null, filled: false, compared: false }); }
 
   /** Size of the stored picture and its clockwise quarter turns when shown. */
   size(width, height, turn) { this.width = width; this.height = height; this.turn = turn; this.fit(...(turn % 2 ? [height, width] : [width, height])); this.blank(); }
@@ -65,14 +78,19 @@ class Renderer extends View {
   #setup() {
     const gl = this.gl; this.pool = []; this.list = []; const program = (fs) => {
       const p = gl.createProgram(); for (const [type, src] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); }
-      gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p)); const at = (n) => gl.getUniformLocation(p, n); return { p, ...Object.fromEntries(['area', 'turn', 'mirror', 'tex', 'mask', 'split', 'toned', 'curve', 'mixer'].map((n) => [n, at(n)])) };
+      gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p)); const at = (n) => gl.getUniformLocation(p, n); return { p, ...Object.fromEntries(['area', 'turn', 'mirror', 'tex', 'mask', 'split', 'toned', 'curve', 'mixer', 'high', 'moment'].map((n) => [n, at(n)])) };
     };
-    this.picture = program(PICTURE); this.patch = program(PATCH); gl.bindVertexArray(gl.createVertexArray()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE); this.video = this.#texture(); this.other = this.#texture(); this.filled = this.compared = false; this.ready = !gl.isContextLost(); // lost again already: it comes back once more
+    this.light = ''; gl.getExtension('EXT_color_buffer_half_float'); this.picture = program(PICTURE); this.patch = program(PATCH); gl.bindVertexArray(gl.createVertexArray()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); this.video = this.#texture(); this.other = this.#texture(); this.filled = this.compared = false; this.ready = !gl.isContextLost(); // lost again already: it comes back once more
   }
   #texture() { const gl = this.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; }
 
   /** Takes the next picture (a VideoFrame). The patches of the previous one are dropped. */
-  frame(f) { if (!this.ready) return; this.#take(this.video, f); this.colours(f); this.filled = true; this.clear(); }
+  frame(f) { if (!this.ready) return; this.#take(this.video, f); this.colours(f); this.#lit(f.colorSpace.transfer); this.moment = f.timestamp / 1000 % 1e6; this.filled = true; this.clear(); }
+  /** What the numbers on the canvas stand for: the light of HDR, or ordinary colours. HDR has steps finer than 8 bits there. */
+  #lit(transfer) {
+    const { gl, canvas, peak } = this, light = HIGH[transfer] || 'srgb', now = `${light} ${peak}`; if (now === this.light) return; this.light = now; this.high = light !== 'srgb';
+    try { gl.drawingBufferColorSpace = light; canvas.configureHighDynamicRange?.({ mode: 'default', ...(this.high && { smpteSt2086Metadata: { ...WIDE, minimumLuminance: 0.0001, maximumLuminance: peak || USUAL } }) }); } catch { /* it is something still being tried in the browser part: without it HDR looks pale */ } gl.drawingBufferStorage?.(this.high ? gl.RGBA16F : gl.RGBA8, canvas.width, canvas.height);
+  }
   #take(texture, f) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, f); }
   /** The original of the current picture, for finished video. */
   beside(f) { if (this.ready) { this.#take(this.other, f); this.compared = true; } }
@@ -84,7 +102,7 @@ class Renderer extends View {
   }
   draw() {
     if (!this.ready || !this.filled) return; const { gl, own, tone, finished } = this, { width, height } = this.canvas, left = Math.round((this.original ? 1 : this.split) * width); gl.viewport(0, 0, width, height); gl.disable(gl.BLEND); gl.activeTexture(gl.TEXTURE0);
-    const use = (u, turn, from, t) => { gl.useProgram(u.p); gl.uniform1i(u.turn, turn % 4); gl.uniform1i(u.mirror, own.mirror); gl.uniform1f(u.split, from); gl.uniform1i(u.toned, !!t); if (t) { gl.uniform3f(u.curve, t.gain, t.power, t.lift); gl.uniformMatrix3fv(u.mixer, true, t.mix); } return u; };
+    const use = (u, turn, from, t) => { gl.useProgram(u.p); gl.uniform1i(u.turn, turn % 4); gl.uniform1i(u.mirror, own.mirror); gl.uniform1f(u.split, from); gl.uniform1i(u.toned, !!t); gl.uniform1i(u.high, this.high); gl.uniform1f(u.moment, this.moment); if (t) { gl.uniform3f(u.curve, t.gain, t.power, t.lift); gl.uniformMatrix3fv(u.mixer, true, t.mix); } return u; };
     const whole = (texture, from, t) => { const u = use(this.picture, own.turn /* by the file's own turn the browser has done it already */, from, t); gl.uniform4f(u.area, 0, 0, 1, 1); gl.bindTexture(gl.TEXTURE_2D, texture); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }; whole(this.video, finished ? 0 : left, tone);
     if (finished) { if (left && this.compared) { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, left, height); whole(this.other, 0, null); gl.disable(gl.SCISSOR_TEST); } return; }
     if (left >= width || !this.list.length) return; const u = use(this.patch, this.turn + own.turn, left, tone); gl.enable(gl.BLEND); gl.uniform1i(u.tex, 0); gl.uniform1i(u.mask, 1);

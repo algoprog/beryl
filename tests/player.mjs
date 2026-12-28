@@ -10,9 +10,9 @@ for (const file of files) {
   if (what === 'colour') { // a patch made of the picture's true numbers must not show
     await a.run(() => test.player.pause()); await a.run((t) => test.player.seek(t - test.player.offset + 0.002), times[36]); await sleep(900);
     const r = await a.run((b64) => {
-      const p = test.player, v = p.view, gl = v.gl, f = new VideoFrame(p.video), cs = f.colorSpace.toJSON(), x = Math.min(400, v.width - 256) & ~1, y = 120, yuv = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), bar = seen.at(-1).bar; f.close();
-      const read = () => { const o = new Uint8Array(240 * 240 * 4); gl.readPixels(x + 8, v.canvas.height - y - 248, 240, 240, gl.RGBA, gl.UNSIGNED_BYTE, o); return o; }; v.clear(); v.draw(); const A = read(); v.add({ rect: [x, y, 256, 256], yuv, mask: new Uint8Array(16384).fill(255) }); v.draw(); const B = read(); v.clear();
-      const mean = [0, 0, 0]; let max = 0, abs = 0; for (let i = 0; i < A.length; i++) if (i % 4 < 3) { const d = B[i] - A[i]; mean[i % 4] += d; abs += Math.abs(d); max = Math.max(max, Math.abs(d)); } return { bits: p.file.info.bits, colours: [cs.primaries, cs.transfer, cs.matrix].join(' '), bar, mean: mean.map((m) => +(m / 57600).toFixed(2)), abs: +(abs / 57600 / 3).toFixed(2), max };
+      const p = test.player, v = p.view, f = new VideoFrame(p.video), cs = f.colorSpace.toJSON(), x = Math.min(400, v.width - 256) & ~1, y = 120, yuv = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), bar = seen.at(-1).bar; f.close();
+      const read = () => pixelsOf(x + 8, v.canvas.height - y - 248, 240, 240); v.clear(); v.draw(); const A = read(); v.add({ rect: [x, y, 256, 256], yuv, mask: new Uint8Array(16384).fill(255) }); v.draw(); const B = read(); v.clear();
+      const mean = [0, 0, 0]; let max = 0, abs = 0; for (let i = 0; i < A.length; i++) if (i % 4 < 3) { const d = B[i] - A[i]; mean[i % 4] += d; abs += Math.abs(d); max = Math.max(max, Math.abs(d)); } return { bits: p.file.info.bits, colours: [cs.primaries, cs.transfer, cs.matrix].join(' '), bar, mean: mean.map((m) => +(m / 57600).toFixed(2)), abs: +(abs / 57600 / 3).toFixed(2), max: +max.toFixed(1) };
     }, readFileSync(file + '.yuv').toString('base64')); say(r.bar === 36 && r.mean.every((m) => Math.abs(m) < (r.bits > 8 ? 2 : 0.5)), name, JSON.stringify(r)); // of 255; the browser itself shows 10-bit video up to 1.8 off
   }
 

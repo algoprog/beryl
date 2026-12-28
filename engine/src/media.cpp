@@ -3,6 +3,9 @@
 #include "subtitles.h"
 #include "system.h"
 #include <algorithm>
+extern "C" {
+#include <libavutil/mastering_display_metadata.h>
+}
 
 namespace lp {
 
@@ -125,6 +128,13 @@ int videoStream(AVFormatContext* f) {
   return -1;
 }
 
+/// The brightest there is in an HDR video, in nits, where the file says it. Otherwise 0.
+static int peakOf(const AVCodecParameters* p) {
+  auto of = [&](AVPacketSideDataType t) { const AVPacketSideData* d = av_packet_side_data_get(p->coded_side_data, p->nb_coded_side_data, t); return d ? d->data : nullptr; };
+  if (auto* l = (const AVContentLightMetadata*)of(AV_PKT_DATA_CONTENT_LIGHT_LEVEL); l && l->MaxCLL) return (int)l->MaxCLL;
+  auto* m = (const AVMasteringDisplayMetadata*)of(AV_PKT_DATA_MASTERING_DISPLAY_METADATA); return m && m->has_luminance ? (int)std::lround(av_q2d(m->max_luminance)) : 0;
+}
+
 static std::string tag(const AVDictionary* d, const char* k) { auto* e = av_dict_get(d, k, nullptr, 0); return e ? e->value : ""; }
 
 Json probe(const std::string& path, std::string& err, bool keep) {
@@ -148,7 +158,7 @@ Json probe(const std::string& path, std::string& err, bool keep) {
     {"videoStart", s->start_time != AV_NOPTS_VALUE ? s->start_time * av_q2d(s->time_base) : 0.0}, {"size", f->pb ? avio_size(f->pb) : (int64_t)0}, {"bitrate", (int64_t)f->bit_rate}, {"videoBitrate", (int64_t)p->bit_rate},
     {"width", p->width}, {"height", p->height}, {"sar", ar}, {"rotation", rot}, {"fps", fps}, {"frames", s->nb_frames > 0 ? (int64_t)s->nb_frames : (int64_t)std::llround(dur * fps)},
     {"videoCodec", avcodec_get_name(p->codec_id)}, {"profile", avcodec_profile_name(p->codec_id, p->profile) ? avcodec_profile_name(p->codec_id, p->profile) : ""}, {"pixelFormat", d ? d->name : ""}, {"bits", d ? d->comp[0].depth : 8},
-    {"chroma", d && (d->log2_chroma_w == 1 && d->log2_chroma_h == 1) ? "420" : d && d->log2_chroma_w == 1 ? "422" : "444"}, {"hdr", hdr}, {"full", fullRange((AVPixelFormat)p->format, p->color_range)}, {"matrix", matrixOf(p->color_space, p->width, p->height)}, {"interlaced", inHalves(s)},
+    {"chroma", d && (d->log2_chroma_w == 1 && d->log2_chroma_h == 1) ? "420" : d && d->log2_chroma_w == 1 ? "422" : "444"}, {"hdr", hdr}, {"peak", hdr ? peakOf(p) : 0}, {"full", fullRange((AVPixelFormat)p->format, p->color_range)}, {"matrix", matrixOf(p->color_space, p->width, p->height)}, {"interlaced", inHalves(s)},
     {"title", tag(f->metadata, "title")}, {"chapters", chapters}, {"audio", audio}, {"subtitles", subs}, {"fonts", fonts}});
   if (keep) keepOpen(path, f, true); else avformat_close_input(&f); return j;
 }
