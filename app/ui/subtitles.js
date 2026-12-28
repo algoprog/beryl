@@ -39,12 +39,20 @@ const madeHere = (m) => ({ key: `made:${m.source}:${m.into}`, made: true, kind: 
 const apart = (t) => !!t.path || (t.made && t.source !== 'speech' && !t.source.startsWith('#'));
 const over = (m) => !m || ['done', 'stopped', 'failed'].includes(m.phase);
 
+const SIGNS = { '&': '&amp;', '<': '‹', '>': '›' }; // (a Chromecast reads it twice: then what is between &lt; and &gt; would be a style)
+/** What a line says, as a TV reads it (WebVTT): slanted, bold and underlined are left of its style. Empty lines would end it. */
+const plainly = (parts) => parts.map((p) => ['i', 'b', 'u'].reduce((s, k) => (p[k] && s.trim() ? `<${k}>${s}</${k}>` : s), p.text.replace(/[&<>]/g, (c) => SIGNS[c]))).join('').replace(/\s*\n\s*/g, '\n').trim();
+/** Two languages at once as one: [[from, to, text]], the second one below the first. */
+function together(a, b) {
+  const times = [...new Set([...a, ...b].flatMap((l) => l.slice(0, 2)))].sort((x, y) => x - y), at = (list, t) => list.filter((l) => l[0] <= t && l[1] > t).map((l) => l[2]), out = []; for (const [i, t] of times.slice(0, -1).entries()) { const text = [...at(a, t), ...at(b, t)].join('\n'), last = out.at(-1); if (last && last[1] === t && last[2] === text) last[1] = times[i + 1]; else if (text) out.push([t, times[i + 1], text]); } return out;
+}
+
 export class Subtitles extends EventTarget {
   /** `root`: where they appear, over the picture. `save(settings)`; `say(text, action, run)`: a short message; `chosen()`: the person changed something for this video; `offer()`: asks whether to make some. */
   constructor(player, root, { save, say, chosen, offer }) {
-    super(); Object.assign(this, { player, root, save, say, chosen, offer }); this.languages = ['en']; this.wants = { show: 'auto', language: '', second: '', into: 'en', ...LOOK }; this.making = null; this.known = null; this.reading = new Map(); this.styled = this.drawn = null;
+    super(); this.settled = null; /* a promise: once a video is open, that those are chosen which it begins with */ Object.assign(this, { player, root, save, say, chosen, offer }); this.languages = ['en']; this.wants = { show: 'auto', language: '', second: '', into: 'en', ...LOOK }; this.making = null; this.known = null; this.reading = new Map(); this.styled = this.drawn = null;
     this.pictures = h('div', { class: 'pictures' }); this.places = { high: h('div', { class: 'lines high' }), middle: h('div', { class: 'lines middle' }), low: h('div', { class: 'lines low' }) }; root.append(this.pictures, ...Object.values(this.places)); this.#reset();
-    player.addEventListener('opened', () => this.#open()); player.addEventListener('closed', () => { lada.leaveMade(); this.#reset(); this.#styled(); this.#show([], []); this.changed(); }); // the engine stops reading by itself then
+    player.addEventListener('opened', () => { this.settled = this.#open(); }); player.addEventListener('closed', () => { lada.leaveMade(); this.#reset(); this.#styled(); this.#show([], []); this.changed(); }); // the engine stops reading by itself then
   }
   /** `subtitles`: the settings. `languages`: what the person reads, the first one best. It stays English for a system that names none (Linux with "C"). */
   set({ subtitles, languages }) { Object.assign(this.wants, subtitles); const read = [...new Set((languages || []).map(tagOf).filter(Boolean))]; if (read.length) this.languages = read; this.#dress(); }
@@ -141,9 +149,9 @@ export class Subtitles extends EventTarget {
 
   // ---- reading ----
   #read(t) {
-    if (t.data) return; const { file, player } = this, d = t.data = { id: ++numbers, lines: [], longest: 0, sorted: true, header: '', done: false }; t.error = ''; this.reading.set(d.id, t);
+    if (t.data) return; const { file, player } = this, d = t.data = { id: ++numbers, lines: [], longest: 0, sorted: true, header: '', done: false, begun: t.path ? 0 : player.time + player.offset - (player.tv ? 11 : 0) /* a TV fetches them in parts of ten seconds */, last: -Infinity, round: 1 }; t.error = ''; this.reading.set(d.id, t);
     if (t.made) { if (!t.whole && !t.halted && over(this.making)) this.#start(t); lada.readMade({ path: file.path, source: t.source, into: t.into, track: d.id }).catch(() => {}); return; } // what was not finished when the video was closed goes on
-    lada.engine('subtitles', { track: d.id, path: t.path || file.path, own: !!t.path, index: t.index, from: t.path ? 0 : player.time + player.offset, fps: file.info.fps }).catch(() => {}); // if the engine stopped, see engineState
+    lada.engine('subtitles', { track: d.id, path: t.path || file.path, own: !!t.path, index: t.index, from: d.begun, fps: file.info.fps }).catch(() => {}); // if the engine stopped, see engineState
   }
   #drop(t) { this.reading.delete(t.data.id); t.data = null; }
   /** Lets go of what is not shown any more, if it was not read to its end or is large. */
@@ -154,10 +162,10 @@ export class Subtitles extends EventTarget {
     if (b) { const n = (i) => b.getInt32(24 + 4 * i, true); this.#line(d, { from: b.getFloat64(8, true), to: b.getFloat64(16, true), picture: { canvas: [n(0), n(1)], x: n(2), y: n(3), w: n(4), h: n(5), png: new Uint8Array(m, 48) } }); }
     else if (m.event === 'subtitleHead') { t.kind = m.kind; d.header = m.header || ''; if (t === this.second && t.kind === 'picture') this.second = null; this.#styled(); this.changed(); }
     else if (m.event === 'subtitleLines') { for (const [from, to, text] of m.lines) this.#line(d, { from, to, text }); if (t === this.drawn) this.styled.add(m.lines); }
-    else if (m.event === 'subtitleAgain') { d.lines = []; d.longest = 0; d.sorted = true; this.key = ''; } else if (m.event === 'subtitleEnd') this.#ended(t, d, m);
+    else if (m.event === 'subtitleAgain') { d.lines = []; d.longest = 0; d.sorted = true; d.last = -Infinity; this.key = ''; } else if (m.event === 'subtitleEnd') this.#ended(t, d, m);
     this.stale = true;
   }
-  #line(d, l) { const last = d.lines.at(-1); l.n = d.lines.length; if (last && last.from > l.from) d.sorted = false; d.lines.push(l); d.longest = Math.max(d.longest, l.to - l.from); }
+  #line(d, l) { const last = d.lines.at(-1); l.n = d.lines.length; if (last && last.from > l.from) d.sorted = false; if (l.from < d.begun - 30) d.round = 2; /* what comes before the place where it was begun is read last */ d.last = l.from; d.lines.push(l); d.longest = Math.max(d.longest, l.to - l.from); }
   #ended(t, d, { error, language }) {
     d.done = true; if (!t.language && language) { t.language = tagOf(language); if (t === this.main && this.acted) this.#keep({ language: t.language }); }
     if (!d.lines.length) { t.error = error || (t.made ? '' : 'There is nothing in these subtitles'); this.#drop(t); if (this.acted && t.error) this.say(t.error); if (t.added || t.made) this.tracks = this.tracks.filter((x) => x !== t); for (const k of ['main', 'second', 'last']) if (this[k] === t) this[k] = null; this.#styled(); } this.changed();
@@ -166,6 +174,22 @@ export class Subtitles extends EventTarget {
   engineState({ phase }) {
     if (phase !== 'ready') { this.lost ||= this.phase === 'ready'; this.phase = phase; return; } this.phase = phase; if (!this.lost) return; this.lost = false;
     for (const t of this.tracks) if (t.data && !t.data.done && !t.made) { this.#drop(t); if (t === this.main || t === this.second) this.#read(t); } if (this.drawn && !this.drawn.data?.header) { this.#styled(); this.stale = true; }
+  }
+
+  // ---- on a TV (tv.js) ----
+  /** All that a TV can show: [{ id, name, language }]. Their names are seen there, so they say nothing but the language. Those that are pictures are not among them. */
+  get texts() { const { main: a, second: b, text } = this, called = (t) => (t.language ? nameOf(t.language) : 'Subtitles'), all = this.tracks.filter((t) => t.kind !== 'picture' && !t.error).map((t) => ({ id: t.key, name: called(t) + (t.part ? ', only parts' : ''), language: t.language || '' })); return text?.includes('\n') ? [...all, { id: text, name: `${called(a)} + ${called(b)}`, language: a.language || '' }] : all; }
+  /** Which of them is on, or null. Two languages at once are one of their own. */
+  get text() { const { main: a, second: b } = this, l = a ? [a, b].filter((t) => t && t.kind !== 'picture').map((t) => t.key) : []; return l.length ? l.join('\n') : null; }
+  /** The lines of one of them between two moments of the video, whose first picture is at 0: { lines: [[from, to, text, place]], whole: whether that is all of them }. A line that goes on beyond one of these moments is the same in the next part. */
+  part(id, from, to) {
+    const all = id.split('\n').map((key) => this.tracks.find((t) => t.key === key)).map((t) => (t ? this.#told(t, from, to) : { lines: [], whole: true })), lines = all.length > 1 ? together(...all.map((x) => x.lines)) : all[0].lines; return { lines: lines.filter((l) => l[0] < to && l[1] > from), whole: all.every((x) => x.whole) };
+  }
+  /** `lines` has some more on both sides, so that lines which are put together are the same in every part. */
+  #told(t, from, to) {
+    if (!t.data) { if (t.error) return { lines: [], whole: true }; t.wanted = true; this.#read(t); } const d = t.data, l = this.#sorted(d), by = this.delay - (apart(t) ? 0 : this.file.info.startTime || 0), spoken = t.made && t.source === 'speech', out = [], start = from - by, end = to - by; let i = 0;
+    for (const x of l) { const next = l[++i], a = x.from + by, b = (spoken && next ? Math.min(x.to, next.from) : x.to) + by; if (a >= to + 20) break; if (b <= from - 20 || b <= a || !x.text) continue; const w = x.written ??= written(x.text, t.kind === 'ass'), text = w && plainly(w.parts); if (!text) continue; const place = w.at > 6 ? 'line:5%' : w.at > 3 ? 'line:45%' : '', same = out.findLast((o) => o[2] === text && a - o[1] < 0.05); if (same) same[1] = Math.max(same[1], b); /* drawn twice, for its shadow or letter by letter */ else out.push(place ? [a, b, text, place] : [a, b, text]); }
+    return { lines: out, whole: d.done || (t.made ? l.some((x) => x.from >= end && x.from < end + 60) /* so this part has been listened to */ : start < d.begun - 0.5 ? d.round > 1 && d.last >= Math.min(end, d.begun - 1) : d.round > 1 || d.last >= end) };
   }
 
   // ---- showing ----
@@ -178,9 +202,10 @@ export class Subtitles extends EventTarget {
   }
   /** Second `shown` of the video in the times of a track. */
   #time(t, shown) { return shown + this.player.offset - (apart(t) ? this.file.info.startTime || 0 : 0) - this.delay + 2e-3; }
+  #sorted(d) { if (!d.sorted) { d.lines.sort((x, y) => x.from - y.from || x.n - y.n); d.sorted = true; } return d.lines; }
   /** The lines of a track that belong to second `shown`. */
   #lines(t, shown) {
-    const d = t?.data; if (!d?.lines.length || shown < 0) return []; const l = d.lines, at = this.#time(t, shown); if (!d.sorted) { l.sort((x, y) => x.from - y.from || x.n - y.n); d.sorted = true; }
+    const d = t?.data; if (!d?.lines.length || shown < 0) return []; const l = this.#sorted(d), at = this.#time(t, shown);
     let a = 0, b = l.length; while (a < b) { const m = (a + b) >> 1; if (l[m].from <= at) a = m + 1; else b = m; } const out = []; for (let i = a - 1; i >= 0 && l[i].from > at - d.longest - 1e-3; i--) if (l[i].to > at) out.unshift(l[i]); return t.made && t.source === 'speech' ? out.slice(-1) : out; // what is said next takes the place of what was said
   }
   /** Shows what belongs to the picture on screen. Called all the time. */

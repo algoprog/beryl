@@ -40,7 +40,7 @@ export function playlistTab(list, player, { button, add, play, known }) {
   function note() {
     if (!here()) return; for (const x of list.items) {
       const r = rows.get(keyOf(x)), on = !!player.file && keyOf(x) === list.at, was = known(x), d = (on && player.duration) || x.duration || was?.duration || 0, t = on ? player.time : was?.time || 0; if (!r) continue; r.far.style.width = d && t > (on ? 0 : 20) ? `${Math.min(100, t / d * 100)}%` : 0;
-      const word = on ? player.error ? 'Can’t be played' : player.loading ? 'Opening…' : player.video.ended && !player.playing ? 'At its end' : player.playing ? 'Playing' : 'Paused' : '', left = on && !player.error && !player.loading && d > t + 1 ? `${clock(d - t)} left` : !on && d ? clock(d) : '', site = /^https?:/i.test(x.path) ? new URL(x.path).hostname.replace(/^www\./, '') : ''; r.text.textContent = [word, left, !on && site].filter(Boolean).join(' · ') || (x.gone ? 'Can’t be opened' : ' ');
+      const word = on ? player.error ? 'Can’t be played' : player.loading ? 'Opening…' : player.ended && !player.playing ? 'At its end' : player.playing ? 'Playing' : 'Paused' : '', left = on && !player.error && !player.loading && d > t + 1 ? `${clock(d - t)} left` : !on && d ? clock(d) : '', site = /^https?:/i.test(x.path) ? new URL(x.path).hostname.replace(/^www\./, '') : ''; r.text.textContent = [word, left, !on && site].filter(Boolean).join(' · ') || (x.gone ? 'Can’t be opened' : ' ');
     }
     const n = list.items.length, all = n && list.items.every((x) => x.duration) ? list.items.reduce((s, x) => s + x.duration, 0) : 0; count.textContent = !n ? '' : `${n} video${n > 1 ? 's' : ''}${all ? `, ${rough(all)}` : ''}`;
   }

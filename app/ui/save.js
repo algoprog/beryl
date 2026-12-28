@@ -25,7 +25,7 @@ export class Saver {
   }
   /** Whether the picture of this moment is on the screen. After a jump it can take a while until it is. */
   async #ready() {
-    const p = this.player, { file } = p; if (!file?.info || p.error || this.busy) return false; const there = () => p.shown >= 0 && !p.loading && !p.video.seeking && p.video.readyState >= 2, whole = () => there() && (p.original || p.engine.phase !== 'ready' || p.lead > 0) /* also what is restored in it */, rest = () => new Promise((r) => setTimeout(r, 30));
+    const p = this.player, { file } = p; if (!file?.info || p.error || this.busy) return false; if (p.tv) { this.say('Not while the video is on a TV'); return false; } const there = () => p.shown >= 0 && !p.loading && !p.video.seeking && p.video.readyState >= 2, whole = () => there() && (p.original || p.engine.phase !== 'ready' || p.lead > 0) /* also what is restored in it */, rest = () => new Promise((r) => setTimeout(r, 30));
     if (!whole()) { /* after a jump, or when super-resolution begins, the old picture stays for a while */ this.busy = true; for (const t = Date.now(); !whole() && Date.now() - t < (there() ? 3000 : 6000) && p.file === file && !p.error;) await rest(); await rest(); this.busy = false; if (p.file !== file || p.error) return false; if (!there()) { this.say('There is no picture yet'); return false; } } return true;
   }
   /** The picture of this moment. */

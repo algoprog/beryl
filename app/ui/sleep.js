@@ -10,9 +10,9 @@ export const timeOf = (at) => new Date(at).toLocaleTimeString([], { hour: 'numer
 /** Tells of every change with "change". */
 export class Sleep extends EventTarget {
   #timer = 0; #full = null /* the volume before it began to fade */; #last = 0; #left = false /* somebody has changed it since */;
-  /** `say(text, action, run, seconds)`: a message. `stamp()`: notes where the video is. */
-  constructor(player, { say, stamp }) {
-    super(); Object.assign(this, { player, say, stamp, at: 0 /* when it is up */, end: false /* it is, or was, the end of the video that is waited for */, then: 'pause', resting: false, words: h('span') });
+  /** `say(text, action, run, seconds)`: a message. `stamp()`: notes where the video is. `stop()`: if a TV shows it, that is over. */
+  constructor(player, { say, stamp, stop }) {
+    super(); Object.assign(this, { player, say, stamp, stop, at: 0 /* when it is up */, end: false /* it is, or was, the end of the video that is waited for */, then: 'pause', resting: false, words: h('span') });
     player.addEventListener('change', () => { if (this.resting && player.playing) { this.resting = false; lada.rest(''); } }); // somebody goes on watching
   }
   get on() { return this.end || this.at > 0; }
@@ -33,8 +33,8 @@ export class Sleep extends EventTarget {
     const left = (this.at - Date.now()) / 1000, { player, then } = this; if (this.end && player.playing) { this.set(''); return; } if (left <= 0) { this.#up(left > -LATE); return; }
     if (left <= NOTICE && (then !== 'pause' || player.playing)) { this.words.textContent = `${this.does} in ${Math.ceil(left)} s`; if (!this.told) { this.told = true; this.say(this.words, this.end ? 'Not Now' : `${MORE} More Minutes`, () => { if (this.end) this.set(''); else this.more(); }, left); if (then !== 'pause') lada.rest('soon', `${this.does} in ${Math.ceil(left)} seconds`); } } if (left <= FADE && player.playing) this.#fade(left / FADE);
   }
-  #up(now) { const { player, then } = this, sure = this.end || player.playing; player.pause(); this.stamp(); this.set(''); if (then !== 'pause' && now) { this.resting = true; lada.rest(then, sure); } }
+  #up(now) { const { player, then } = this, sure = this.end || player.playing; player.pause(); this.stamp(); this.stop(); /* a TV does not go dark while it shows a picture that stands still */ this.set(''); if (then !== 'pause' && now) { this.resting = true; lada.rest(then, sure); } }
 
-  #fade(k) { const v = this.player.video; if (this.#left || v.muted) return; if (this.#full === null) this.#full = this.#last = v.volume; else if (Math.abs(v.volume - this.#last) > 0.004) { this.#full = null; this.#left = true; return; } v.volume = this.#last = this.#full * k ** 1.5; }
+  #fade(k) { const v = this.player.video; if (this.#left || v.muted || this.player.tv) return; if (this.#full === null) this.#full = this.#last = v.volume; else if (Math.abs(v.volume - this.#last) > 0.004) { this.#full = null; this.#left = true; return; } v.volume = this.#last = this.#full * k ** 1.5; }
   #loud() { this.#left = false; if (this.#full !== null) { this.player.video.volume = this.#full; this.#full = null; } }
 }

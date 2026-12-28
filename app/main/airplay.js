@@ -13,7 +13,7 @@ export function library(file) { if (process.platform !== 'darwin' || !existsSync
 
 /** Tells the same as Cast; and "closed" when the list of TVs has closed without one. */
 export class Air extends EventEmitter {
-  #lib; #timer = null; #over = false; #from = 0; #length = 0; #paused = false; #at = null /* where a jump goes */; #owed = false /* and the player has not been told yet */; #last = null; #seen = 0; #loaded = 0; #rate = 1; #texts = [];
+  #lib; #timer = null; #over = false; #from = 0; #length = 0; #paused = false; #at = null /* where a jump goes */; #owed = false /* and the player has not been told yet */; #last = null; #seen = 0; #loaded = 0; #rate = 1; #text = ''; #off = 0 /* the subtitles, for a moment: see renew */;
   constructor(lib) { super(); this.#lib = lib; this.volume = { level: 1, muted: false, fixed: true }; }
 
   /**
@@ -26,7 +26,7 @@ export class Air extends EventEmitter {
       const begun = Date.now(); let open = false, closed = 0; const done = (f, v) => { clearInterval(this.#timer); this.#timer = null; this.off('stop', quit); f(v); }, quit = () => done(no, trouble('over', 'over')); this.on('stop', quit);
       this.#timer = setInterval(() => {
         const s = lib.state(), now = Date.now(); if (s.away) { done(ok); this.#watch(); return; } if (s.open) { open = true; closed = 0; } else if (!closed && (open || now - begun > 4000)) { closed = now; this.emit('closed'); }
-        if (s.error || (closed && now - closed > WAITS)) { done(no, trouble('none', s.error || 'no TV was chosen')); return; } if (s.time > from + ROUND || s.ended) { lib.seek(from); lib.rate(1); }
+        if (s.error || (closed && now - closed > WAITS)) { done(no, s.error ? new Error(s.error) : trouble('none', 'no TV was chosen')); return; } if (s.time > from + ROUND || s.ended) { lib.seek(from); lib.rate(1); }
       }, LOOK);
     });
   }
@@ -41,19 +41,21 @@ export class Air extends EventEmitter {
   #tell(s) { const o = this.status; if (o && o.phase === s.phase && o.rate === s.rate && !!o.error === !!s.error && Math.abs(this.time - s.time) < 0.3 && Date.now() - o.at < 3000) return; this.status = { ...s, at: Date.now() }; this.emit('status', this.status); }
   get time() { const s = this.status; return s ? s.time + (s.rate * (Date.now() - s.at)) / 1000 : this.#from; }
   #end(why) { if (this.#over) return; this.#quiet(); this.emit('over', why); }
-  #quiet() { this.#over = true; clearInterval(this.#timer); this.#timer = null; this.#lib.end(); }
+  #quiet() { this.#over = true; clearTimeout(this.#off); clearInterval(this.#timer); this.#timer = null; this.#lib.end(); }
 
   /** `again`: the last one was refused; the TV needs a moment without any then. */
   async load({ url, from = 0, length, rate = 1, paused = false, text = '', again = false }) {
     if (this.#over) throw trouble('over', 'over'); this.#from = from; this.#length = length; this.#paused = paused; this.#rate = rate; this.#at = null; this.#owed = false; this.#last = null; this.#loaded = Date.now(); this.status = null; this.#tell({ phase: 'loading', time: from, rate: 0 });
-    if (again) { this.#lib.unload(); await new Promise((ok) => { setTimeout(ok, 1500); }); if (this.#over) throw trouble('over', 'over'); } this.#lib.text(text); this.#lib.load(url, paused ? 0 : rate);
+    if (again) { this.#lib.unload(); await new Promise((ok) => { setTimeout(ok, 1500); }); if (this.#over) throw trouble('over', 'over'); } this.show(text); this.#lib.load(url, paused ? 0 : rate);
   }
   async play() { this.#paused = false; this.#lib.rate(this.#rate); }
   async pause() { this.#paused = true; this.#lib.rate(0); }
   async speed(r) { this.#rate = r; if (!this.#paused) this.#lib.rate(r); }
   async seek(t) { this.#at = t; this.#owed = true; if (this.#lib.state().ready) this.#go(); this.#tell({ phase: 'waiting', time: t, rate: 0 }); }
   #go() { this.#owed = false; this.#lib.seek(this.#at); if (!this.#paused) this.#lib.rate(this.#rate); }
-  async show(name) { this.#lib.text(name || ''); }
+  async show(name) { clearTimeout(this.#off); this.#off = 0; this.#lib.text(this.#text = name || ''); }
+  /** Fetches the subtitles again: more of them are there now. Its player does that when they were off for a moment. */
+  async renew() { if (!this.#text || this.#off) return; this.#lib.text(''); this.#off = setTimeout(() => this.show(this.#text), 600); }
   loud() { /* only the TV's own remote does that */ }
   async stop() { this.emit('stop'); if (!this.#over) this.#quiet(); this.removeAllListeners(); }
 }

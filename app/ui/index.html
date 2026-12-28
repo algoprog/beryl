@@ -53,6 +53,7 @@
     <div id="subs"></div>
     <div id="split" role="slider" tabindex="0" aria-label="Divider between original and restored" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
     <span class="side" id="sideA" hidden>Original</span><span class="side" id="sideB" hidden>Restored</span>
+    <div id="away" hidden></div>
   </div>
   <div id="busy" role="status" hidden><i></i><span></span></div>
   <div id="problem" role="alert" hidden></div>
@@ -74,6 +75,7 @@
       <button id="subsButton" class="tool" aria-label="Subtitles" title="Subtitles (V: on or off)" aria-expanded="false" aria-controls="panel"></button>
       <button id="tuneButton" class="tool" aria-label="Sound, picture, playback and saving" title="Sound, picture, speed, sleep timer, saving" aria-expanded="false" aria-controls="panel"></button>
       <button id="listButton" class="tool" aria-label="Playlist" title="Playlist" aria-expanded="false" aria-controls="panel"></button>
+      <button id="tvButton" class="tool" aria-label="Show on a TV" title="Show on a TV (T)" aria-expanded="false" aria-controls="tvs"></button>
       <button id="convertThis" class="tool" aria-label="Convert this video" title="Convert this video"></button>
       <button id="pictureButton" class="tool" aria-label="Save this picture" title="Save this picture (G)"></button>
       <button id="smallButton" class="tool" aria-label="Small player" title="Small player, in front of everything (I)"></button>
@@ -81,6 +83,7 @@
     </div>
   </div>
   <aside id="panel" hidden></aside>
+  <div id="tvs" role="dialog" aria-label="Show on a TV" hidden></div>
 </section>
 
 <aside id="queue" aria-label="Downloads and conversions" hidden></aside>

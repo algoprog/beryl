@@ -58,6 +58,7 @@ const shapes = {
   settings: '<path d="M4 7.5h9M19 7.5h1M4 16.5h1M11 16.5h9"/><circle cx="16" cy="7.5" r="2.6"/><circle cx="8" cy="16.5" r="2.6"/>',
   full: '<path d="M8.5 4H6a2 2 0 0 0-2 2v2.5M20 8.5V6a2 2 0 0 0-2-2h-2.5M4 15.5V18a2 2 0 0 0 2 2h2.5M15.5 20H18a2 2 0 0 0 2-2v-2.5"/>',
   window: '<path d="M8.5 4v2.5a2 2 0 0 1-2 2H4M20 8.5h-2.5a2 2 0 0 1-2-2V4M4 15.5h2.5a2 2 0 0 1 2 2V20M15.5 20v-2.5a2 2 0 0 1 2-2H20"/>',
+  tv: '<rect x="2.800" y="4.500" width="18.400" height="12.500" rx="2.200"/><path d="M8.500 20.200h7"/><path d="M10.300 8.400v4.700l4-2.350Z" fill="currentColor"/>',
   small: '<rect x="3" y="5" width="18" height="14" rx="2.4"/><rect x="11.4" y="11.2" width="7" height="5.2" rx="1.1" fill="currentColor" stroke="none"/>',
   large: '<path d="M14 4.500h5.500V10M19.500 4.500 13 11M10 19.500H4.500V14M4.500 19.500 11 13"/>',
   camera: '<path d="M4.500 8h3l1.500-2.500h6L16.500 8h3A1.500 1.500 0 0 1 21 9.500v8a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500v-8A1.500 1.500 0 0 1 4.500 8Z"/><circle cx="12" cy="13.200" r="3.200"/>',
