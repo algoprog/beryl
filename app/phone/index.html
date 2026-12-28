@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Beryl</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark"><meta name="theme-color" content="#0d0e11"><meta name="format-detection" content="telephone=no">
+  <!-- on the home screen: without a manifest, because that would bring an address of its own, and the key is in this one -->
+  <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Beryl"><meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="stylesheet" href="remote.css"><script type="module" src="remote.js"></script>
+</head>
+<body>
+  <div id="note" role="status"><img src="icon.png" alt="" width="72" height="72"><strong>Looking for Beryl…</strong><span></span><button class="primary" hidden></button></div>
+  <main hidden>
+    <section id="remote" role="tabpanel" aria-label="Remote">
+      <div id="what"><h1></h1><p role="status"></p></div>
+      <div id="line"><input type="range" id="seek" min="0" step="0.1" aria-label="Where in the video"><div><span id="at"></span><span id="left"></span></div></div>
+      <div id="keys"><button id="before" aria-label="The video before"></button><button id="back" aria-label="10 seconds back"></button><button id="play" aria-label="Play"></button><button id="on" aria-label="10 seconds on"></button><button id="next" aria-label="Next video"></button></div>
+      <div id="sound"><button id="mute" aria-label="Mute"></button><input type="range" id="loud" min="0" max="1" step="0.01" aria-label="Volume"></div>
+      <p id="keep" hidden><span></span><button class="quiet">OK</button></p>
+    </section>
+    <section id="playlist" role="tabpanel" aria-label="Playlist" hidden><h2>Playlist</h2><ul></ul><p class="none">The videos before and after the open one appear here.</p></section>
+    <section id="recent" role="tabpanel" aria-label="Recent" hidden><h2>Recent</h2><ul></ul><p class="none">No videos so far.</p></section>
+    <section id="link" role="tabpanel" aria-label="Link" hidden>
+      <h2>Send a link</h2><p>The address of a page with a video. It plays or downloads on the computer.</p>
+      <form novalidate><input type="url" inputmode="url" enterkeyhint="go" placeholder="https://…" aria-label="Address of the video" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"><button class="primary">Look Up</button></form>
+      <p id="looking" role="status" hidden></p><div id="found" hidden></div>
+    </section>
+    <nav role="tablist"></nav>
+  </main>
+  <p id="toast" role="status" hidden></p>
+</body>
+</html>

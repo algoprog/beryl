@@ -57,6 +57,9 @@ await part('the small player', async () => {
   await a.run(() => test.small.back()); await sleep(300); const back = await seen([0.02, 0.97], [0.5, 0.05]); check('and comes back', await a.run(() => !test.small.on && test.player.view.canvas.ownerDocument === document && !test.player.error) && sky(back[0]) && hills(back[1]), back.join(' and '));
 });
 await a.run(() => test.leave());
+await part('the page for a phone', async () => { // it lies beside the window's own
+  const at = await a.run(() => lada.phone('invite').catch((e) => e.message)); if (!/^http/.test(at)) { console.log('--   no page for a phone here:', at); return; } const got = await Promise.all(['', 'remote.js', 'lock.js', 'remote.css', 'icon.png'].map(async (f) => { const r = await fetch(new URL(f, at.split('#')[0])); return r.status === 200 && (await r.arrayBuffer()).byteLength; })); await a.run(() => lada.phone('enough')); check('a phone gets its page, only while the code is there', got.every((n) => n > 1000) && await fetch(at.split('#')[0]).then(() => false, () => true), got.join(', '));
+});
 await part('what a TV gets', async () => { // the video in pieces of two seconds, each of which begins with a whole picture
   const e = new Engine(engine); try {
     e.start(); await e.ready(); const { info } = await e.request('probe', { path: film }), s = new Station(e); await s.open('127.0.0.1'); const began = Date.now(), show = s.show({ path: film, zero: info.startTime || 0, length: info.duration, width: 1920, height: 1080, most: 60, restore: !without, upscale: false, smooth: !without, reach: 0, reserve: 0, fields: 'auto' }, { texts: [{ id: 'a', name: 'English', language: 'en' }], lines: async () => [[1, 2, 'A line']] });

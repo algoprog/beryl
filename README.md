@@ -50,6 +50,8 @@ To improve pictures while you watch, it needs a fast graphics chip, like those i
 
 **On your TV:** the button with the screen shows the video there, and the window becomes the remote. See [below](#on-your-tv).
 
+**From your phone:** it can be the remote, without anything to install on it. See [below](#your-phone-as-the-remote).
+
 **Keep something:** the picture you see, a part of the video, a GIF, or an overview of all of it. See [below](#keeping-a-picture-a-part-or-a-gif).
 
 **Subtitles:** the button with "cc" opens the panel for them. A video that has none can get some: "Make Subtitles…" writes down what is said and translates it. See [below](#subtitles).
@@ -154,6 +156,19 @@ The button with the screen, or `T`, shows the video on a TV, with everything you
 - **Not possible:** comparing with the original, single pictures forward and back, and saving a picture while the TV shows the video; TVs that know neither AirPlay nor Chromecast (DLNA).
 
 This is new. It was tried with Google's own player for the TV and with Apple's, but not yet with a real TV. If yours does not play along, [tell us](https://github.com/algoprog/beryl/issues).
+
+## Your phone as the remote
+
+"Phone as Remote…", in the settings and in the Playback menu, shows a code. Scan it once with your phone's camera. A page opens in the phone's browser, and that is the remote: there is nothing to install.
+
+- **Play and pause, jump, change the volume,** go to the next video or the one before. While a TV shows the video, the phone is the remote of the TV.
+- **Choose a video** from the playlist or from the recent ones. Their names are on the phone then, and nothing else about them.
+- **Send a link:** paste the address of a page with a video, and it plays or downloads on the computer, in the quality you choose.
+- **Keep it at hand:** put the page on the home screen of the phone. On an iPhone that is "Add to Home Screen" behind the Share button, on Android in the menu of the browser.
+- **It works while** Beryl is open on the computer and the phone is in the same network, not in a Wi-Fi for guests. Windows asks the first time whether Beryl may be reached from your network. While Beryl is [hidden](#hiding-beryl), the phone shows nothing of it and can do nothing.
+- **Who gets to know what:** nobody else. The phone talks straight to your computer, and nothing goes through the internet. What they say is encrypted with a key that only the code tells. So whoever scans the code while it is on your screen gets in. "Remove", in the same place, shuts a phone out again.
+
+This is new. It was tried with the browser parts of Google and Apple, but not yet with a real phone. If yours does not play along, [tell us](https://github.com/algoprog/beryl/issues).
 
 ## Keeping a picture, a part or a GIF
 

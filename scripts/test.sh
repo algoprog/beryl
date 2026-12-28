@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0
 # Runs the tests with neutral clips made on the spot.   scripts/test.sh VIDEO [VIDEO2 VIDEO3]
 #   VIDEO is any ordinary video of 10 s or more. Needs python3 with: pip install av opencv-python-headless numpy (PYTHON=... to choose one)
-#   CLIPS=folder keeps the clips for the next time.  ONLY=engine,convert,cut,formats,seek,watch,queue,saving,folders,own,playlist,subtitles,making,redraw,stays,links,tv,remote,browser runs a part (each takes up to 2 minutes).
-#   making needs the models that make subtitles, redraw and stays that of FlashVSR, links needs yt-dlp (docs/building.md); without them these are left out. tv and remote need the internet, for the page that a Chromecast shows.
-#   browser needs Google Chrome (it starts a hidden one of its own), and Beryl must not be open.
+#   CLIPS=folder keeps the clips for the next time.  ONLY=engine,convert,cut,formats,seek,watch,queue,saving,folders,own,playlist,subtitles,making,redraw,stays,links,tv,remote,phone,browser runs a part (each takes up to 2 minutes).
+#   making needs the models that make subtitles, redraw and stays that of FlashVSR, links needs yt-dlp (docs/building.md); without them these are left out. tv, remote and phone need the internet, for the page that a Chromecast shows.
+#   browser and phone need Google Chrome (they start a hidden one of their own); for browser, Beryl must not be open.
 #   APP=/Applications/Beryl.app/Contents/MacOS/Beryl tests a packaged app. Its engine leaves many of the neutral clips
 #   alone (it takes them for faces), so put engine/dist-test/lada-engine into a copy of the app and sign that again for a full test.
 set -e; setopt extendedglob; P=$ONLY; unset ONLY; R=${0:A:h}/..; cd $R; PY=${PYTHON:-python3}; [ -n "$1" ] || { sed -n 3,10p $0; exit 2; }; $PY -c "import av, cv2, numpy" 2>/dev/null || { print "python3 needs: pip install av opencv-python-headless numpy"; exit 2; }
@@ -31,5 +31,6 @@ export LADA_ENGINE=$E ELECTRON=$(scripts/electron.sh); N() { ELECTRON_RUN_AS_NOD
   if want links; then [ -f $C/stream/list.m3u8 ] || $PY tests/clips.py $C "$@" --only stream; N links $C/long.mp4 $C/stream; fi
   if want tv; then N tv $C/long.mp4; N tv $C/main.mp4 best $F/hdr10.mp4; fi
   if want remote; then for p in play set over best air; do N remote $C/long.mp4 $F/start.mp4 $p; done; [ -f $C/stream/list.m3u8 ] || $PY tests/clips.py $C "$@" --only stream; N remote $C/stream/list.m3u8 '' web; [ -f $C/talk.mkv ] || $PY tests/clips.py $C "$@" --only talk.mkv; N remote $C/talk.mkv '' made; fi
+  if want phone; then for p in lock,server remote away back links tv; do N phone $C/long.mp4 $p; done; fi
   if want browser; then N browser $C/main.mp4 $C/web.mp4; N picture $C/long.mp4; N offer $C/long.mp4; fi
 } 2>&1 | grep -v "^objc" | tee $W/log; print; if grep -E "^(BAD|error)|page errors" $W/log; then print "Not all is well."; exit 1; else print "All is well: $(grep -c '^ok' $W/log) checks."; fi

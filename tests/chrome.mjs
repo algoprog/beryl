@@ -5,10 +5,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-/** `port`: of the website on this computer that is to look like one on the internet, which may not reach this computer by itself. */
+/** `port`: of the website on this computer that is to look like one on the internet, which may not reach this computer by itself. Without it there is none. */
 export async function startChrome(port) {
   const profile = mkdtempSync(path.join(tmpdir(), 'lada-chrome-')), chrome = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required',
-    `--ip-address-space-overrides=127.0.0.1:${port}=public`, '--window-size=1512,900', '--screen-info={0,0 3024x1964 devicePixelRatio=2.0}', '--mute-audio', '--use-mock-keychain', '--disable-sync', '--disable-component-update', '--disable-background-networking', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+    ...(port ? [`--ip-address-space-overrides=127.0.0.1:${port}=public`] : []), '--window-size=1512,900', '--screen-info={0,0 3024x1964 devicePixelRatio=2.0}', '--mute-audio', '--use-mock-keychain', '--disable-sync', '--disable-component-update', '--disable-background-networking', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   for (const q of ['SIGTERM', 'SIGINT']) process.once(q, () => process.exit(2)); process.once('exit', () => { chrome.kill('SIGKILL'); try { rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }); } catch { /* a helper of its is still writing */ } }); chrome.on('error', (e) => { console.log('BAD  Chrome did not start:', e.message); process.exit(1); });
   const calls = new Map(), targets = new Map() /* session -> what it is */, errors = []; let n = 0, rest = Buffer.alloc(0);
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => { const id = ++n; calls.set(id, { resolve, reject }); chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0'); });

@@ -15,6 +15,7 @@ import { Jobs } from './jobs.js';
 import { Link } from './link.js';
 import { Models } from './models.js';
 import { isWeb, Online } from './online.js';
+import { Phones } from './phone.js';
 import { Network, Trial } from './redraw.js';
 import { endings, Save } from './save.js';
 import { episodes, videosIn } from './series.js';
@@ -71,7 +72,7 @@ function reach() { const want = !!win && !gone && !app.quitting && (!process.env
 function away() { if (!win) { if (mac) app.hide(); return; } tell('menu', 'vanish'); clearTimeout(hurry); if (!gone) hurry = setTimeout(vanish, 500); }
 /** Beryl was hidden with its key (ui/app.js: vanish). A Mac hides programs. Elsewhere it goes into the bar with the others. */
 function vanish() {
-  clearTimeout(hurry); gone = true; reach(); tv.stop(); if (process.env.LADA_HIDDEN || !win) return; if (!mac) { win.minimize(); return; } if (win.isFullScreen() && covered) return; /* somebody is on another desktop, and leaving full screen would show them this one: it stays there, blank */ const go = () => { clearTimeout(late); if (gone) app.hide(); }; let late = 0; if (!win.isFullScreen()) { go(); return; } late = setTimeout(go, 2500); win.once('leave-full-screen', go); win.setFullScreen(false); // (macOS does not hide what is in full screen)
+  clearTimeout(hurry); gone = true; reach(); tv.stop(); phones.blank(nothing()); if (process.env.LADA_HIDDEN || !win) return; if (!mac) { win.minimize(); return; } if (win.isFullScreen() && covered) return; /* somebody is on another desktop, and leaving full screen would show them this one: it stays there, blank */ const go = () => { clearTimeout(late); if (gone) app.hide(); }; let late = 0; if (!win.isFullScreen()) { go(); return; } late = setTimeout(go, 2500); win.once('leave-full-screen', go); win.setFullScreen(false); // (macOS does not hide what is in full screen)
 }
 /** Somebody has come back to it. */
 function seen() { if (gone) { gone = false; reach(); tell('seen'); } }
@@ -93,6 +94,28 @@ const online = new Online({ engine, own, temp: path.join(app.getPath('temp'), pr
 // ---- videos on a TV ----
 const given = (name) => (app.isPackaged ? '' : process.env[name]) || '', [tvHost, tvPort] = given('BERYL_TV').split(':') /* for checks: a stand-in, and nothing in the network is asked */; let serving = -1;
 const tv = new Tv({ engine, tell: (m) => tell('tv', m), library: () => library(given('BERYL_AIRPLAY') || path.join(engineDir, 'airplay', 'beryl-airplay.node')), view: () => win?.getNativeWindowHandle(), awake: (on) => { if (serving >= 0) powerSaveBlocker.stop(serving); serving = on ? powerSaveBlocker.start('prevent-app-suspension') : -1; } /* the screen may go dark */, ...(tvPort && { target: { host: tvHost, port: +tvPort, from: tvHost } }) });
+
+// ---- a phone as the remote ----
+const phones = new Phones({ kept: { get: () => store.data.phones, set: (v) => { store.data.phones = v; store.save(); } }, only: given('BERYL_PHONE') === 'local' ? '127.0.0.1' : '' /* for checks: nothing in the network */ }), STEPS = [2160, 1440, 1080, 720, 480, 360], SOUND = ['sound', 'Only the sound'];
+/** What a phone is told while the window tells nothing. */
+const nothing = () => ({ view: gone ? 'hidden' : win ? 'wait' : 'closed' }), visitors = (came = '') => tell('phones', { list: phones.list, here: phones.here, came });
+phones.on('change', (came) => { if (!phones.here) phones.blank(nothing()); visitors(came); });
+phones.on('do', (m, answer, visit) => { if (gone) return; if (m.do === 'appear') { front(); return; } if (!win) return; const job = { find: lookUp, entry: lookUp, get: fetchIt, all: fetchIt }[m.do]; if (job) { job(m, answer, visit).catch((e) => answer({ said: e.message, bad: true })); return; } if (m.do === 'open') ahead(); tell('phone', m); });
+/** A video was chosen there: it is to be seen, unless a TV shows it or the small player is in front anyway. */
+function ahead() { if (!small.on && !tv.busy) front(); }
+/** Looks up what was sent from there, and tells it what there is: only what it shows. */
+async function lookUp(m, answer, visit) {
+  visit.look?.abort(); const c = visit.look = new AbortController(), a = await online.ask(m.do === 'find' ? { address: String(m.address || '') } : { id: String(m.id), n: +m.n }, c.signal); if (c.signal.aborted) return; const { settings } = store.data, best = settings.linkQuality, say = (found) => answer({ ask: m.ask, found });
+  if (a.kind === 'failed') { say({ error: a.code === 'signIn' && settings.browser ? `${a.error} Open its page in Chrome on the computer and use Beryl’s download button there.` : a.error }); return; } visit.found = a; const { id, title } = a;
+  if (a.kind === 'list') { say({ id, title, count: a.entries.length, entries: a.entries.slice(0, 500).map((e) => [e.title, Math.round(e.length)]), qualities: [...STEPS.map((s) => [String(s), `Up to ${s}p`]), SOUND], quality: String(STEPS.find((s) => s <= best) || STEPS.at(-1)) }); return; }
+  const l = a.qualities; say({ id, title, site: a.site, length: Math.round(a.length), qualities: [...l.map((q) => [q.id, q.label || 'As it is', q.bytes]), ...(a.sound ? [[...SOUND, a.sound.bytes]] : [])], quality: (l.find((q) => q.step && q.step <= best) || l.at(-1) || a.sound).id });
+}
+/** Plays or downloads it, or all of a list. */
+async function fetchIt({ do: what, how, id, quality }, answer, { found: a }) {
+  if (!a || a.id !== id) throw new Error('Look the address up again.'); const all = what === 'all', step = all ? +quality || 0 : a.qualities.find((q) => q.id === quality)?.step; if (step) tell('settings', await set({ linkQuality: step })); // as when it is chosen in the window
+  if (how === 'play') { ahead(); tell('phone', all ? { do: 'watchAll', list: a, step } : { do: 'watch', video: a, quality }); return; }
+  if (all) online.downloads.addAll(id, { step, sound: quality === SOUND[0] }); else online.downloads.add(id, quality); answer({ said: all ? `Downloading ${a.entries.length} videos on the computer` : 'Downloading on the computer' });
+}
 
 // ---- subtitles that are made here ----
 const speech = new Speech({ dir: engineDir, models, folder: (always) => always || (store.data.settings.history && !online.now?.unkept) ? own('made') : '', input: (file) => online.sound(file) });
@@ -133,8 +156,10 @@ function up() {
 let wentOn = false;
 /** What FlashVSR had not finished when Beryl was closed goes on, once somebody has it open again. */
 function goOn() { if (wentOn || trying || !win) return; wentOn = true; jobs.again(); }
+/** It is not only to be seen whether it comes up: somebody uses it. */
+function real() { trying = false; if (store) phones.begin(); }
 /** Somebody wants to see it. */
-function appear() { if (trying) { trying = false; if (mac) app.dock.show(); goOn(); } if (small.on) { tell('small', 'back'); return; } if (!win) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); } }
+function appear() { if (trying) { real(); if (mac) app.dock.show(); goOn(); } if (small.on) { tell('small', 'back'); return; } if (!win) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); } }
 /** The same while another program is in use: somebody has asked for it there. */
 function front() {
   if (process.env.LADA_HIDDEN) { if (!win) createWindow(); return; } appear(); const w = win; if (w.isVisible()) up(); else w.once('show', up);
@@ -161,10 +186,10 @@ function createWindow(quiet = false) {
   if (engine.state.phase === 'off') engine.start(store.data.settings.detector); const w = store.data.window; win = new BrowserWindow({ width: w.width, height: w.height, x: w.x, y: w.y, minWidth: 720, minHeight: 480, backgroundColor: '#0d0e11', show: false, title: app.name, titleBarStyle: mac ? 'hiddenInset' : 'default', trafficLightPosition: { x: 18, y: 18 }, autoHideMenuBar: true, ...(process.platform === 'linux' && { icon: app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(root, 'assets', 'icons', '256x256.png') }),
     webPreferences: { preload: path.join(here, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', enableBlinkFeatures: 'CanvasHDR' /* for HDR: ui/render.js */ } });
   win.once('ready-to-show', () => { if (process.env.LADA_HIDDEN || trying) return; if (quiet) win.minimize(); else win.show(); }); if (!mac) win.on('close', (e) => { if (busy() && !stays() && !app.quitting) { e.preventDefault(); app.quit(); } }); /* without a window the app ends there, so it asks first */ win.webContents.setWindowOpenHandler(({ url }) => small.takes(url) ? { action: 'allow', overrideBrowserWindowOptions: small.options } : { action: 'deny' }); win.webContents.on('did-create-window', (w) => small.made(w)); win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.webContents.on('did-finish-load', () => { watching = false; spare(); trial.stop(); small.end(); tv.look(false); tv.stop(); const { port1, port2 } = new MessageChannelMain(); engine.send('stop'); speech.close(); online.leave(); up.page = false; port?.close(); port = port1; port1.start(); win.webContents.postMessage('port', null, [port2]); if (pending.length) tell('openFiles', pending.splice(0)); if (wanted) tell('watch', wanted); });
+  win.webContents.on('did-finish-load', () => { watching = false; spare(); trial.stop(); small.end(); tv.look(false); tv.stop(); phones.enough(); phones.blank(nothing()); visitors(); const { port1, port2 } = new MessageChannelMain(); engine.send('stop'); speech.close(); online.leave(); up.page = false; port?.close(); port = port1; port1.start(); win.webContents.postMessage('port', null, [port2]); if (pending.length) tell('openFiles', pending.splice(0)); if (wanted) tell('watch', wanted); });
   win.webContents.on('render-process-gone', () => { small.end(); tv.stop(); engine.send('stop'); win?.reload(); });
   const bounds = () => { if (win && !win.isFullScreen() && !win.isMinimized()) { store.data.window = win.getBounds(); store.save(); } }; win.on('resized', bounds); win.on('moved', bounds);
-  win.on('enter-full-screen', () => tell('fullscreen', true)); win.on('leave-full-screen', () => tell('fullscreen', false)); win.on('session-end', () => { leaving = true; }); if (!mac) for (const n of ['restore', 'show', 'focus']) win.on(n, seen); else { covered = false; win.on('hide', () => { covered = true; }); win.on('show', () => { covered = false; }); } win.on('closed', () => { win = null; reach(); port = null; watching = false; spare(); trial.stop(); tv.look(false); tv.stop(); speech.close(); if (busy()) engine.send('stop'); else engine.stop(); online.leave(); corner(); if (icon && !app.quitting && !store.data.settings.cornerTold) { store.set({ cornerTold: true }); icon.displayBalloon({ title: 'Beryl is still there', content: 'Videos in Chrome go on being improved. Click this icon to open Beryl, or right-click it to quit.', iconType: 'info' }); } }); win.loadURL('app://lada/index.html' + (process.env.LADA_PROFILE ? '#test' : '')); corner(); reach(); goOn();
+  win.on('enter-full-screen', () => tell('fullscreen', true)); win.on('leave-full-screen', () => tell('fullscreen', false)); win.on('session-end', () => { leaving = true; }); if (!mac) for (const n of ['restore', 'show', 'focus']) win.on(n, seen); else { covered = false; win.on('hide', () => { covered = true; }); win.on('show', () => { covered = false; }); } win.on('closed', () => { win = null; phones.enough(); phones.blank(nothing()); reach(); port = null; watching = false; spare(); trial.stop(); tv.look(false); tv.stop(); speech.close(); if (busy()) engine.send('stop'); else engine.stop(); online.leave(); corner(); if (icon && !app.quitting && !store.data.settings.cornerTold) { store.set({ cornerTold: true }); icon.displayBalloon({ title: 'Beryl is still there', content: 'Videos in Chrome go on being improved. Click this icon to open Beryl, or right-click it to quit.', iconType: 'info' }); } }); win.loadURL('app://lada/index.html' + (process.env.LADA_PROFILE ? '#test' : '')); corner(); reach(); goOn();
 }
 
 function menu() {
@@ -174,7 +199,7 @@ function menu() {
     { label: 'File', submenu: [m('Open Video…', 'CmdOrCtrl+O', 'open'), m('Open Link…', 'CmdOrCtrl+U', 'openLink'), { type: 'separator' }, m('Add Subtitle File…', '', 'addSubtitles'), m('Make Subtitles…', '', 'makeSubtitles'), { type: 'separator' }, m('Convert Videos…', 'CmdOrCtrl+Shift+O', 'convertFiles'), m('Convert Folder…', '', 'convertFolder'), m('Downloads and Conversions', 'CmdOrCtrl+J', 'queue'), { type: 'separator' }, m('Save Picture…', 'CmdOrCtrl+S', 'savePicture'), m('Save Part…', 'CmdOrCtrl+Shift+S', 'savePart'), m('Save Overview…', '', 'saveOverview'), { type: 'separator' }, ...(mac ? [{ role: 'close' }] : [m('Settings…', 'Ctrl+,', 'settings'), { type: 'separator' }, { role: 'quit' }])] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'View', submenu: [part('Restore Pixelated Areas', 'restore'), part('Super-Resolution', 'upscale'), part('60 Pictures a Second', 'smooth'), { type: 'separator' }, m('Compare With Original', 'CmdOrCtrl+B', 'compare'), m('Show Original', 'CmdOrCtrl+D', 'original'), { type: 'separator' }, m('Zoom In', 'CmdOrCtrl+Plus', 'zoomIn'), { ...m('Zoom In', 'CmdOrCtrl+=', 'zoomIn'), visible: false, acceleratorWorksWhenHidden: true } /* the same key without Shift */, m('Zoom Out', 'CmdOrCtrl+-', 'zoomOut'), m('Whole Picture', 'CmdOrCtrl+0', 'zoomOff'), { type: 'separator' }, m('Turn Right', 'CmdOrCtrl+Shift+R', 'turnRight'), m('Turn Left', 'CmdOrCtrl+Shift+L', 'turnLeft'), m('Mirror', '', 'mirror'), { type: 'separator' }, m('Sound', 'CmdOrCtrl+E', 'sound'), m('Picture', 'CmdOrCtrl+I', 'picture'), m('Subtitles', 'CmdOrCtrl+T', 'subtitles'), { type: 'separator' }, m('Small Player', '', 'small'), m('Show on a TV…', '', 'tv'), { role: 'togglefullscreen' }, ...(mac ? [] : [hide]), ...(app.isPackaged ? [] : [{ role: 'reload' }, { role: 'toggleDevTools' }])] },
-    { label: 'Playback', submenu: [m('Next Video', '', 'next'), m('Previous Video', '', 'previous'), { type: 'separator' }, m('Next Chapter', '', 'nextChapter'), m('Previous Chapter', '', 'previousChapter'), { type: 'separator' }, m('Faster', '', 'faster'), m('Slower', '', 'slower'), { type: 'separator' }, m('Repeat From Here', '', 'partFrom'), m('Repeat To Here', '', 'partTo'), m('Repeat No Part', '', 'partNone'), { type: 'separator' }, m('Sleep Timer…', '', 'sleepTimer'), m('Speed, Repeating and Chapters', 'CmdOrCtrl+P', 'playback'), m('Playlist', 'CmdOrCtrl+L', 'playlist'), m('Add Videos to Playlist…', '', 'addToList')] },
+    { label: 'Playback', submenu: [m('Next Video', '', 'next'), m('Previous Video', '', 'previous'), { type: 'separator' }, m('Next Chapter', '', 'nextChapter'), m('Previous Chapter', '', 'previousChapter'), { type: 'separator' }, m('Faster', '', 'faster'), m('Slower', '', 'slower'), { type: 'separator' }, m('Repeat From Here', '', 'partFrom'), m('Repeat To Here', '', 'partTo'), m('Repeat No Part', '', 'partNone'), { type: 'separator' }, m('Sleep Timer…', '', 'sleepTimer'), m('Phone as Remote…', '', 'phone'), m('Speed, Repeating and Chapters', 'CmdOrCtrl+P', 'playback'), m('Playlist', 'CmdOrCtrl+L', 'playlist'), m('Add Videos to Playlist…', '', 'addToList')] },
     { role: 'windowMenu' }, { role: 'help', submenu: [m('Take the Tour', '', 'tour'), m('Keyboard Shortcuts', 'CmdOrCtrl+/', 'shortcuts'), { label: 'About the Lada Project', click: () => shell.openExternal('https://github.com/ladaapp/lada') }, ...(mac ? [] : [{ type: 'separator' }, m('Check for Updates…', '', 'updates'), { role: 'about' }])] },
   ]));
 }
@@ -238,17 +263,19 @@ handle('update', async (what, v) => {
 handle('close', () => win?.close()); handle('small', (what, v) => { if (what === 'prepare') return small.prepare(win, v); if (what === 'show') small.show(); else if (what === 'fit') small.fit(v); else if (what === 'end') small.end(v); else small.drag(what); }); handle('rest', rest); handle('vanish', vanish);
 /** The TV: what the window may ask for, see Tv. */
 handle('tv', (what, v = {}) => { if (!['look', 'start', 'load', 'hold', 'play', 'pause', 'seek', 'rate', 'volume', 'text', 'lines', 'renew', 'stop'].includes(what)) throw new Error('not allowed'); const video = what === 'start' ? v.video : what === 'load' ? v : null; if (video) video.path = online.path(video.path); return tv[what](v); });
+/** A phone: what the window tells it, and which ones may come. */
+handle('phone', (what, v) => { if (what === 'invite') return phones.invite(); if (what === 'enough') phones.enough(); else if (what === 'remove') phones.remove(v); else if (gone) return; else if (what === 'anew') phones.blank(v); else if (what === 'show') phones.show(v); });
 handle('external', (u) => { if (/^https:\/\/github\.com\/ladaapp\//.test(u)) shell.openExternal(u); }); handle('fullscreen', (on) => win?.setFullScreen(on ?? !win.isFullScreen()));
 handle('chrome', (on) => { if (mac && win && !win.isFullScreen()) win.setWindowButtonVisibility(on); });
 handle('playing', (on) => { if (on && awake < 0) awake = powerSaveBlocker.start('prevent-display-sleep'); else if (!on && awake >= 0) { powerSaveBlocker.stop(awake); awake = -1; } });
 
-app.on('open-url', (e) => { e.preventDefault(); if (!app.isReady()) quietly = true; trying = false; }); // beryl://browser, from the extension: only the link is wanted, no window
-app.on('open-file', (e, f) => { e.preventDefault(); openFiles([f]); }); app.on('second-instance', (_e, argv) => { if (called(argv)) { trying = false; return; } appear(); openFiles(argv.slice(1).filter(isVideo)); });
+app.on('open-url', (e) => { e.preventDefault(); if (!app.isReady()) quietly = true; real(); }); // beryl://browser, from the extension: only the link is wanted, no window
+app.on('open-file', (e, f) => { e.preventDefault(); openFiles([f]); }); app.on('second-instance', (_e, argv) => { if (called(argv)) { real(); return; } appear(); openFiles(argv.slice(1).filter(isVideo)); });
 app.on('window-all-closed', () => { if (!stays()) app.quit(); }); app.on('activate', () => { if (!win || trying || small.on) appear(); }); app.on('did-become-active', seen);
 app.on('before-quit', (e) => {
   const open = jobs.list.filter((j) => /^(waiting|working|paused)$/.test(j.state)), kept = open.some((j) => j.redraw || j.folder) /* FlashVSR and whole folders go on where they were */, lost = online.downloads.busy() || open.some((j) => !j.redraw && !j.folder);
   if (busy() && !app.quitting && !process.env.LADA_PROFILE && (lost || !leaving)) { const c = jobs.busy(), d = online.downloads.busy(), r = dialog.showMessageBoxSync({ type: 'question', buttons: [c ? 'Go On' : 'Keep Downloading', 'Quit'], defaultId: 0, cancelId: 0, message: c && d ? 'Videos are still being downloaded and converted.' : c && !open.some((j) => !j.kind) ? 'A part of a video is still being saved.' : `A video is still being ${c ? 'converted' : 'downloaded'}.`, detail: !lost ? 'If you quit now, it goes on where it was the next time you open Beryl.' : `If you quit now, what is not finished is lost.${kept ? ` Only ${open.some((j) => j.folder) ? open.some((j) => j.redraw) ? 'the folder and what FlashVSR is working on go' : 'the folder goes' : 'what FlashVSR is working on goes'} on the next time.` : ''}` }); if (r === 0) { e.preventDefault(); handing = null; return; } }
-  app.quitting = true; const said = tv.busy && tv.stop(); reach(); icon?.destroy(); icon = null; engine.stop(); link.stop(); speech.close(); online.stop(); trial.clear(); store?.flush();
+  app.quitting = true; const said = tv.busy && tv.stop(); reach(); icon?.destroy(); icon = null; engine.stop(); link.stop(); phones.stop(); speech.close(); online.stop(); trial.clear(); store?.flush();
   if (said && !leaving) { e.preventDefault(); Promise.race([said, new Promise((ok) => { setTimeout(ok, 900); })]).then(() => app.quit()); } // the TV is told first: it would go on without us for a while, or keep the last picture
 });
 app.on('will-quit', () => { // a new version that is ready goes in now, if it may. Nobody waits for it then, so it is only opened to see whether it comes up
@@ -257,6 +284,6 @@ app.on('will-quit', () => { // a new version that is ready goes in now, if it ma
 app.whenReady().then(() => {
   if (trying && mac) app.dock.hide(); powerMonitor.on('shutdown', () => { leaving = true; }); powerMonitor.on('suspend', () => tv.stop()); // (nobody would be there to give it more)
   store = new Store(settled()); session.defaultSession.setPermissionRequestHandler((_w, p, done) => done(p === 'fullscreen')); protocol.handle('app', handler(path.join(root, 'ui')));
-  menu(); const s = store.data.settings; extension(false); if (s.browser || s.browserSet) link.start(); if (!quietly || pending.length || !s.browser) createWindow(); else if (mac) app.hide(); else if (!windows) createWindow(true); corner(); openFiles([...process.argv.slice(1), ...(renewed?.words || [])].filter(isVideo)); up();
+  menu(); const s = store.data.settings; extension(false); if (s.browser || s.browserSet) link.start(); if (!trying) phones.begin(); if (!quietly || pending.length || !s.browser) createWindow(); else if (mac) app.hide(); else if (!windows) createWindow(true); corner(); openFiles([...process.argv.slice(1), ...(renewed?.words || [])].filter(isVideo)); up();
   if (app.isPackaged ? !process.env.LADA_PROFILE || elsewhere : elsewhere) { updates.begin(); setInterval(async () => { if (updates.alone && await still()) renew('quiet'); }, 60000); }
 });

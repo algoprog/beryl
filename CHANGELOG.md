@@ -2,6 +2,16 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.14.0 · 28 December 2026
+
+Your phone as the remote. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
+
+- **Scan a code once,** and your phone plays, pauses, jumps and changes the volume. There is nothing to install: the remote is a page in the phone's browser. The code is in the settings, behind "Phone as Remote…".
+- **Choose what plays** from the playlist or the recent videos.
+- **Send a link:** paste the address of a page with a video on the phone, and it plays or downloads on the computer.
+- **For the TV, too:** while a TV shows the video, the phone is its remote.
+- **Only in your home network, and encrypted.** Nobody gets in without the code, and you can shut a phone out again.
+
 ## 1.13.0 · 28 December 2026
 
 Several parts as one video, and whole folders. [Which file is the right one](https://github.com/algoprog/beryl#get-it)

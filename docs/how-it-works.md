@@ -8,7 +8,8 @@ This page describes the Mac with an Apple chip, for which it was written and on 
 
 | Folder | What it is |
 |---|---|
-| `app/main` | The program's outer shell (Electron): window, menus, files, conversion queue, starting the engine and starting it again after a crash; the link to the extension (`link.js`); making subtitles (`speech.js`); whole folders (`folders.js`); videos from websites (`online.js`); videos on a TV (`tv.js`) |
+| `app/main` | The program's outer shell (Electron): window, menus, files, conversion queue, starting the engine and starting it again after a crash; the link to the extension (`link.js`); making subtitles (`speech.js`); whole folders (`folders.js`); videos from websites (`online.js`); videos on a TV (`tv.js`); a phone as the remote (`phone.js`) |
+| `app/phone` | The page that a phone shows as the remote |
 | `app/ui` | The page in the window: player, controls, subtitles, the panel on the right, dialogs, drawing (WebGL) |
 | `extension` | The extension for Chrome: finds the video in a page, shows the improved picture over it, and has the button for downloading |
 | `engine/src` | The engine (C++20): reading, tracking, windows, blending masks, finished video, writing files, the protocol |
@@ -187,6 +188,20 @@ A TV gets a video of its own, which is made while it plays, with stereo sound, i
 **Who knows where it is.** The TV does, and the window shows what the TV says. Only for two and a half seconds after a click the click counts more, or the knob would jump back until the TV has heard of it. Every video has a number, which comes back with all that is said about it. So nothing is taken for the next video that was meant for the last one.
 
 **What the checks use.** There is no TV in them. `tests/tv/receiver.mjs` is a Chromecast made of Electron: it speaks the same language as a real one and shows Google's own page, the one a Chromecast loads. For AirPlay, `tests/tv/airplay.cjs` stands in for the library and fetches what a TV would.
+
+## A phone as the remote
+
+`main/phone.js` gives out a small page (`app/phone`) in the home network. So the phone needs nothing but its browser. `ui/phone.js` tells the page what there is to see, and does what is tapped there.
+
+**The code** (`ui/qr.js`) is an address: where the page is, and after a `#` a number and a key for this phone. Browsers never send what comes after the `#`, so the key only gets onto the phone. A code is good for one phone, and only while it is on the screen. The page keeps the key, and so does the address on the home screen. That is why the page has no manifest: with one, the phone would put another address there.
+
+**It is locked** (`phone/lock.js`). A page from the home network comes without https, because no certificate is valid for such an address, and without https browsers don't let a page use their own encryption. So there are 40 lines of ours, for ChaCha20-Poly1305 as in RFC 8439; the checks compare them with OpenSSL's. Both sides add something new to the key for each visit, and every message has a number that is used once. So nothing that somebody has recorded can be played back. What remains: somebody who can change what is sent within your own network could give the phone another page.
+
+**What is said.** Beryl sends events (`/hear`), the phone sends one small request after the other (`/say`), and of what changes while a finger drags only the newest. The page is told what has changed, and of the time only when it doesn't go on as expected. A video is a number there and never a path.
+
+**When it listens.** Only while a phone is known or a code is on the screen, at port 47110 (or the next that is free, which it keeps then), and it answers only devices in the home network. The first address is the computer's number in the network, which may be another one tomorrow. So the page looks whether the phone also finds the computer by its name (`….local`), and moves there if it does.
+
+**When the phone was asleep,** its browser has ended the visit. The page notices when somebody looks at it again, and begins a new one at once. What was tapped meanwhile is said then, unless it is older than six seconds.
 
 ## Making subtitles
 

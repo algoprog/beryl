@@ -46,7 +46,10 @@ export class Online {
   /** For the window's dialog. The one before is given up. Resolves to what look.js says, or to { kind: "failed", error, code }. */
   find(address) { return this.#once((signal) => this.look.at(address, { signal })); }
   entry(id, n) { return this.#once((signal) => this.look.entry(id, n, { signal })); }
-  async #once(fn) { this.#looking?.abort(); const c = this.#looking = new AbortController(); try { return await fn(c.signal); } catch (e) { return { kind: 'failed', error: c.signal.aborted ? '' : e.message, code: e.code || '' }; } }
+  /** The same for a phone: `address`, or number `n` of the list `id`. What the window looks up goes on beside it. */
+  ask({ address, id, n }, signal) { return this.#try((s) => id ? this.look.entry(id, n, { signal: s }) : this.look.at(address, { signal: s }), signal); }
+  #once(fn) { this.#looking?.abort(); this.#looking = new AbortController(); return this.#try(fn, this.#looking.signal); }
+  async #try(fn, signal) { try { return await fn(signal); } catch (e) { return { kind: 'failed', error: signal.aborted ? '' : e.message, code: e.code || '' }; } }
   giveUp() { this.#looking?.abort(); }
   /** What is not known from the website: { picture, label, length }. It takes a moment, because the video itself may have to be read for it. */
   async more(id) {
