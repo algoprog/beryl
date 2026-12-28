@@ -49,6 +49,9 @@ void Tracker::push(const FramePtr& fp, Analysis&& a) {
 #else
   for (auto& d : a.found) (d.cls == 0 ? found : heads).push_back(std::move(d)); // mosaics over heads and faces are never restored
 #endif
+#ifdef LADA_TEST
+  if (getenv("LADA_FINDS")) { std::string s; for (auto& d : found) { char c[120]; snprintf(c, sizeof c, " [%.2f: %.0f,%.0f %.0fx%.0f]", d.conf, d.box.l, d.box.t, d.box.w(), d.box.h()); s += c; } logf("picture %lld%s:%s", (long long)f.index, cut ? " after a cut" : "", s.c_str()); }
+#endif
   auto headOver = [&](const Box& b) { float c = 0; for (auto& h : heads) if (iou(h.box, b) > 0.4f) c = std::max(c, h.conf); return c; };
 
   // Give every detection to the scene it overlaps most; uncertain ones may only continue a scene.
@@ -123,12 +126,13 @@ void Tracker::release(Scene& s, bool closing) {
   }
 }
 
-void Tracker::close(Scene& s) {
+void Tracker::close(Scene& s, bool shot) {
   while (s.missed > 0 && !s.obs.empty()) { s.obs.pop_back(); s.missed--; } while (!s.obs.empty() && !s.obs.back().seen && s.total() > s.next) s.obs.pop_back();
-  if (s.seq == 0 && s.seenCount < minSeen_) return; // a blink of the detector
+  // What is seen so seldom is a blink of the detector. But where the shot itself is over after a picture or two (a flash, or two shots mixed in one picture) nothing can be seen more often.
+  if (s.seq == 0 && s.seenCount < minSeen_ && !(shot && s.body > 0.4 * s.seenCount)) return;
   release(s, true);
 }
-void Tracker::closeAll() { for (auto& s : scenes_) close(*s); scenes_.clear(); }
+void Tracker::closeAll() { for (auto& s : scenes_) close(*s, true); scenes_.clear(); }
 void Tracker::finish() { closeAll(); past_.clear(); last_ = INT64_MAX - 1; }
 
 int64_t Tracker::settled() const {

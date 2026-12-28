@@ -4,9 +4,10 @@ Each version of Beryl, newest first. A release takes its notes from the first pa
 
 ## 1.9.1 · 27 December 2026
 
-Two things mended. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
+Restoring without gaps. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
 
 - Mended: after a jump to some places a pixelated area stayed as it was for the first moment, up to a third of a second. The same happened at the beginning of a part that was converted or became a GIF.
+- Mended: at a flash of light, or where two shots are mixed in one picture, a pixelated area flickered up for a moment.
 - Mended: on a busy Mac the first video could stand still for some seconds after Beryl was opened. Where a video still has to wait, Beryl says so.
 
 ## 1.9.0 · 27 December 2026

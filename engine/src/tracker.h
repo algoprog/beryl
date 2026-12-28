@@ -31,7 +31,7 @@ class Tracker {
   Backend& be_; TrackerOptions o_; std::function<void(std::shared_ptr<Window>)> emit_; std::vector<std::unique_ptr<Scene>> scenes_; std::deque<Past> past_; std::vector<float> sig_;
   int maxGap_, minSeen_, nextId_ = 1, lastW_ = 0, lastH_ = 0; int64_t first_ = -1, last_ = -1, blockBefore_ = INT64_MIN;
   void add(Scene& s, const Frame& f, const Box& b, bool seen, std::vector<std::shared_ptr<MaskMap>> m, bool front = false);
-  void release(Scene& s, bool closing); void close(Scene& s); void closeAll();
+  void release(Scene& s, bool closing); void close(Scene& s, bool shot = false /* because the shot is over */); void closeAll();
   IRect cropFor(Scene& s, int64_t i); std::vector<std::shared_ptr<MaskMap>> masksFor(Scene& s, int64_t i);
 };
 
