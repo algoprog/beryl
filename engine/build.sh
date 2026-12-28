@@ -15,7 +15,7 @@ case $(uname -s) in
   Darwin) sys=mac; CXX=clang++; export MACOSX_DEPLOYMENT_TARGET=15.0; CF+=(-fobjc-arc -mmacosx-version-min=15.0 -Wno-deprecated-declarations); hdr+=(src/apple/*.h); LF=(-lz -lbz2 -liconv -Wl,-dead_strip); thin() { strip -x "$1"; }
     for k in Foundation CoreML Metal VideoToolbox AudioToolbox CoreVideo CoreMedia CoreFoundation CoreServices CoreText NaturalLanguage Security Accelerate IOKit IOSurface; do LF+=(-framework $k); done
     if [ "$(uname -m)" = arm64 ]; then CF+=(-mcpu=apple-m1); src+=(src/apple/*.mm); else vulkan=1; CF+=(-march=haswell -mtune=generic); src+=(src/apple/{system,lock}.mm); fi;; # any Mac that can have macOS 15
-  Linux) sys=linux; vulkan=1; CXX=g++; CF+=(-fPIE -Wno-misleading-indentation); LF=(-l:libz.a -l:libbz2.a -pie -Wl,--gc-sections -ldl -lpthread -lm); thin() { strip "$1"; };;
+  Linux) sys=linux; vulkan=1; CXX=g++; CF+=(-fPIE -Wno-misleading-indentation -Wno-psabi); LF=(-l:libz.a -l:libbz2.a -pie -Wl,--gc-sections -ldl -lpthread -lm); thin() { strip "$1"; };;
   *) sys=windows; vulkan=1; exe=.exe; CXX=clang++; CF+=(-DWIN32_LEAN_AND_MEAN= -DNOMINMAX -D_WIN32_WINNT=0x0A00); LF=(-lz -lbz2 -static -Wl,--gc-sections -lmfplat -lmfuuid -lstrmiids -lole32 -luuid -lws2_32 -lbcrypt -lsecur32 -luser32 -ladvapi32 -lshell32 -lpsapi -luserenv); thin() { llvm-strip "$1"; };;
 esac
 if [ -n "$vulkan" ]; then

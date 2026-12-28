@@ -85,7 +85,7 @@ void Finer::smaller(const Pixels& p, int which) {
       std::fill(v, v + w * each, 0.f); for (int u = 0; u < sy.n; u++) { const float k = sy.by[(size_t)(y * sy.n + u)]; if (k == 0) continue; const auto* __restrict r = (const uint16_t*)(p.data[which] + clampv(sy.from[(size_t)y] + u, 0, h - 1) * p.stride[which]); float* __restrict o = v; for (int x = 0; x < w * each; x++) o[x] += k * (float)r[x]; }
       for (int k = 1; k <= side; k++) for (int c = 0; c < each; c++) { v[c - k * each] = v[c]; v[(w - 1 + k) * each + c] = v[(w - 1) * each + c]; }
       uint16_t* d = small_[which].data() + (size_t)y * row; const auto put = [&](float x) { return (uint16_t)std::min(65535.f, x + 32); }; // the lowest 6 bits do not count
-      for (int x = 0; x < W; x++) { const float *r = v + sx.from[(size_t)x] * each, *k = &sx.by[(size_t)(x * sx.n)]; F4 a{}, b{}; for (int u = 0; u < sx.n; u += 4) { const F4 f = load<F4>(k + u); if (which) { const F4 p = load<F4>(r + 2 * u), q = load<F4>(r + 2 * u + 4); a += __builtin_shufflevector(p, q, 0, 2, 4, 6) * f; b += __builtin_shufflevector(p, q, 1, 3, 5, 7) * f; } else a += load<F4>(r + u) * f; } d[x * each] = put(sum(a)); if (which) d[2 * x + 1] = put(sum(b)); }
+      for (int x = 0; x < W; x++) { const float *r = v + sx.from[(size_t)x] * each, *k = &sx.by[(size_t)(x * sx.n)]; F4 a{}, b{}; for (int u = 0; u < sx.n; u += 4) { const F4 f = load<F4>(k + u); if (which) { const F4 p = load<F4>(r + 2 * u), q = load<F4>(r + 2 * u + 4); a += PICK(I4, p, q, 0, 2, 4, 6) * f; b += PICK(I4, p, q, 1, 3, 5, 7) * f; } else a += load<F4>(r + u) * f; } d[x * each] = put(sum(a)); if (which) d[2 * x + 1] = put(sum(b)); }
     }
   });
 }

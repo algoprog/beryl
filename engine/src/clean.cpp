@@ -25,7 +25,7 @@ EIGHT void unwave(N8* b) {
   b[0] = s0 + d0; b[7] = s0 - d0; b[1] = s1 + d1; b[6] = s1 - d1; b[2] = s2 + d2; b[5] = s2 - d2; b[3] = s3 + d3; b[4] = s3 - d3;
 }
 /// Rows become columns.
-EIGHT void turned(N8* a) { for (int n = 0; n < 3; n++) { N8 t[8]; for (int i = 0; i < 4; i++) { t[2 * i] = __builtin_shufflevector(a[i], a[i + 4], 0, 8, 1, 9, 2, 10, 3, 11); t[2 * i + 1] = __builtin_shufflevector(a[i], a[i + 4], 4, 12, 5, 13, 6, 14, 7, 15); } for (int i = 0; i < 8; i++) a[i] = t[i]; } }
+EIGHT void turned(N8* a) { for (int n = 0; n < 3; n++) { N8 t[8]; for (int i = 0; i < 4; i++) { t[2 * i] = PICK(Y8, a[i], a[i + 4], 0, 8, 1, 9, 2, 10, 3, 11); t[2 * i + 1] = PICK(Y8, a[i], a[i + 4], 4, 12, 5, 13, 6, 14, 7, 15); } for (int i = 0; i < 8; i++) a[i] = t[i]; } }
 
 }  // namespace
 
