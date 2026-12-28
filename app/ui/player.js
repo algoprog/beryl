@@ -15,6 +15,7 @@ import { tone } from './tone.js';
 
 const AHEAD = 15, REACH = 300, PATCH = 114736, HOLD = 0.07; // seconds always restored in advance; how far on it looks for the next mosaics; bytes of a patch; pause when less than this is left
 const FINISHED = 24, FIRST = [0.4, 1.5, 3, 5]; // seconds of finished video in advance (up to 7 MB each); how much of it has to be there to begin, and after each time it ran out
+const SHORT = 30e3; // for so long after it ran out (milliseconds) more is there before it goes on after a jump, too: the computer has other things to do
 const NEAR = 120, STOCK = [0.3, 2, 4, 6]; // for videos on websites: how far on it looks, because all of that is loaded; how many seconds have to be there to begin, and after each time they ran out
 let rate = +localStorage.rate || 110; // restored patches per second this computer manages: a guess until it is measured
 const VIDEO = new Set(['h264', 'hevc', 'vp8', 'vp9', 'av1']), AUDIO = new Set(['aac', 'mp3', 'opus', 'vorbis', 'flac', 'pcm_s16le', 'pcm_s24le', 'pcm_f32le', 'pcm_u8', 'pcm_s16be', 'pcm_s24be']);
@@ -23,7 +24,7 @@ let gens = Math.floor(performance.timeOrigin / 1000) % 1e8 * 10;
 export class Player extends EventTarget {
   /** `beside`: a second <video> for the original next to finished video. `own`: what is set for this video only (own.js). */
   constructor(video, beside, canvas, own) {
-    super(); this.video = video; this.own = own; own.addEventListener('change', () => this.#adjusted()); this.sound = new Sound(video); this.sound.addEventListener('change', () => this.want({})); this.repeat = false; this.last = false /* whatever repeats, it ends the next time (sleep.js) */; this.view = viewOn(canvas); this.view.onrestored = () => this.#show(true); this.beside = new Beside(beside, () => this.#compared()); this.wants = { restore: true, upscale: false, smooth: false }; this.tv = null; /* the remote (tv.js), while a TV shows the video: then nothing plays here */ this.file = null; this.engine = { phase: 'loading' }; this.memory = 0; this.#reset();
+    super(); this.video = video; this.own = own; own.addEventListener('change', () => this.#adjusted()); this.sound = new Sound(video); this.sound.addEventListener('change', () => this.want({})); this.repeat = false; this.last = false /* whatever repeats, it ends the next time (sleep.js) */; this.short = -Infinity; /* when it last ran out */ this.view = viewOn(canvas); this.view.onrestored = () => this.#show(true); this.beside = new Beside(beside, () => this.#compared()); this.wants = { restore: true, upscale: false, smooth: false }; this.tv = null; /* the remote (tv.js), while a TV shows the video: then nothing plays here */ this.file = null; this.engine = { phase: 'loading' }; this.memory = 0; this.#reset();
     const on = (names, fn) => { for (const n of names.split(' ')) video.addEventListener(n, fn); };
     on('timeupdate seeking waiting ratechange', () => this.#settle()); on('volumechange durationchange play pause', () => this.#changed()); on('loadeddata seeked', () => { this.#show(); this.#arrived(); this.#settle(); });
     on('loadedmetadata', () => { if (this.file && !video.videoWidth) this.#mediaError(); }); on('error', () => this.#mediaError()); on('ended', () => this.finish());
@@ -134,7 +135,7 @@ export class Player extends EventTarget {
     if (settle) this.aim(); this.#settle();
   }
   /** Go on working from here. While the seek bar is dragged this waits until the pointer rests. */
-  aim() { const t = this.time, r = this.range; if (this.tv) return; if (this.finished) { this.stalls = 0; const to = this.stream.seek(t); if (to !== t) this.video.currentTime = to; this.#playhead(); return; } if (!this.restores) return; if (r && t >= r.from - 1e-3 && (r.done || t <= r.to + 0.5)) this.#playhead(); else this.#watch(t); }
+  aim() { const t = this.time, r = this.range; if (this.tv) return; if (this.finished) { this.stalls = this.#careful; const to = this.stream.seek(t); if (to !== t) this.video.currentTime = to; this.#playhead(); return; } if (!this.restores) return; if (r && t >= r.from - 1e-3 && (r.done || t <= r.to + 0.5)) this.#playhead(); else this.#watch(t); }
   /** Restore again from here, with new settings. */
   redo() { if (this.file?.info && !this.error && this.engine.phase === 'ready' && this.restores) { if (this.tv) return this.#load(this.time); if (this.finished) this.stream.start(this.time); else this.#watch(this.time); if (this.wantPlay) this.waiting = true; this.#settle(); } }
   step(n) { if (this.tv) return; this.pause(); const from = this.shown >= 0 ? this.shown : this.time; this.seek(Math.max(0, from + (n + 0.5) * this.frame)); if (n > 0) this.stepFrom = from; }
@@ -154,7 +155,7 @@ export class Player extends EventTarget {
   get #reach() { return this.file.web ? NEAR : REACH; }
   #unwatch() { if (this.gen) lada.engine('unwatch').catch(() => {}); this.gen = 0; this.range = null; this.frames.clear(); this.bytes = 0; this.found = 0; this.unrestored = false; }
   #watch(t) {
-    this.gen = ++gens; this.goal = t; this.frames.clear(); this.bytes = 0; this.unrestored = false; this.range = { from: t, to: t, done: false }; this.marks = []; this.stalls = 0; if (this.view.list.length) { this.view.clear(); this.view.draw(); }
+    this.gen = ++gens; this.goal = t; this.frames.clear(); this.bytes = 0; this.unrestored = false; this.range = { from: t, to: t, done: false }; this.marks = []; this.stalls = this.#careful; if (this.view.list.length) { this.view.clear(); this.view.draw(); }
     lada.engine('watch', { path: this.file.path, time: Math.max(this.offset, t + this.offset - this.frame), ahead: AHEAD + this.frame, reach: this.#reach, reserve: this.#reserve(), fields: this.plan.fields, gen: this.gen }).catch(() => {}); // from the picture that is on screen at `t`
   }
   #playhead() { const time = this.time + this.offset; lada.engine('playhead', { time }).catch(() => {}); if (this.beside.stream) lada.engine('playhead', { time, place: 'beside' }).catch(() => {}); }
@@ -174,6 +175,7 @@ export class Player extends EventTarget {
   #grown() { // the same for finished video
     const now = performance.now() / 1000, m = this.marks, t = this.time, to = this.stream.end(t); if (this.finished) { if (to > t + FINISHED - 1.5 || to < m.at(-1)?.[1]) m.length = 0; else { m.push([now, to]); while (m.length > 2 && now - m[0][0] > 4) m.shift(); const d = now - m[0][0]; if (d > 0.8) this.speed = (to - m[0][1]) / d; } } this.#settle();
   }
+  get #careful() { return performance.now() - this.short < SHORT ? 1 : 0; }
   /** Whether enough is finished to play on without waiting again soon. The more there is to restore in a picture, the longer the next part takes; the longer ago the last one came, the sooner it is due. */
   #enough(lead, left) {
     if (lead >= left - 0.05) return true; const fast = this.rate; if (this.finished) { const m = this.marks, pace = m.length > 1 ? (m.at(-1)[1] - m[0][1]) / (m.at(-1)[0] - m[0][0]) : 0; return lead / fast >= Math.max(FIRST[this.stalls] ?? FIRST.at(-1), pace > 1.2 * fast ? 0 : pace > 0.95 * fast ? 1.2 : 2); } const a = (this.time + this.offset) * 1000 - 1, b = a + lead * 1000; let most = 0; for (const [t, l] of this.frames) if (t >= a && t < b) most = Math.max(most, l.length);
@@ -214,7 +216,7 @@ export class Player extends EventTarget {
       if (!this.#enough(lead, left) || stock < Math.min(left - 0.05, (STOCK[this.dried] ?? STOCK.at(-1)) * Math.max(1, this.rate))) { if (!v.paused) v.pause(); if (lead > 0) this.timer ||= setTimeout(() => { this.timer = 0; this.#settle(); }, 30); }
       else if (v.readyState >= 2 && !v.seeking) { this.waiting = false; v.play().catch(() => {}); } else if (!v.paused) v.pause();
     }
-    else if (Math.min(lead, stock) < hold && left > hold) { this.waiting = true; v.pause(); if (lead < hold) this.stalls++; else this.dried++; }
+    else if (Math.min(lead, stock) < hold && left > hold) { this.waiting = true; v.pause(); if (lead < hold) { this.stalls++; this.short = performance.now(); } else this.dried++; }
     else if (v.paused && !v.ended) v.play().catch(() => {});
     this.#changed();
   }

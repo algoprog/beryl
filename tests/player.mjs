@@ -34,8 +34,8 @@ for (const file of files) {
   if (what === 'jump') { // clips with a mosaic all the time: how soon it is restored, how soon it plays on, and whether it then has to wait again
     const dur = await a.run(() => test.player.duration), first = [], on = []; let stalls = 0; await a.until(() => !test.player.video.paused, 8000); await sleep(500);
     for (let k = 0; k < +(process.env.JUMPS || 10); k++) {
-      const t = (3.1 + k * 7.37) % (dur - 4); const from = await a.run((t) => { seen.length = 0; const n = performance.now(); test.player.seek(t); test.player.stalls = 0; window.resumed = 0; test.player.video.addEventListener('playing', () => { window.resumed ||= performance.now(); }, { once: true }); return n; }, t);
-      const r = await a.until((from) => { const s = seen.find((s) => s.now > from && s.used.length); return s && resumed && { first: s.now - from, on: resumed - from }; }, 8000, from); first.push(r.first); on.push(r.on); await sleep(1300); stalls += await a.run(() => test.player.stalls);
+      const t = (3.1 + k * 7.37) % (dur - 4); const from = await a.run((t) => { seen.length = 0; const n = performance.now(); test.player.seek(t); window.before = test.player.stalls; window.resumed = 0; test.player.video.addEventListener('playing', () => { window.resumed ||= performance.now(); }, { once: true }); return n; }, t);
+      const r = await a.until((from) => { const s = seen.find((s) => s.now > from && s.used.length); return s && resumed && { first: s.now - from, on: resumed - from }; }, 8000, from); first.push(r.first); on.push(r.on); await sleep(1300); stalls += await a.run(() => test.player.stalls - before);
     }
     const mid = (l) => Math.round([...l].sort((x, y) => x - y)[l.length >> 1]), max = (l) => Math.round(Math.max(...l)); say(!stalls, name, `restored picture after ${mid(first)} ms (worst ${max(first)}), plays on after ${mid(on)} ms (worst ${max(on)}), waited again ${stalls} times`);
   }
