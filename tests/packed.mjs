@@ -16,6 +16,7 @@ let bad = 0; const began = Date.now(), check = (what, ok, more = '') => { if (!o
 
 // the small programs beside the engine: each starts, and says how it is used
 for (const [name, says] of [['listen', '--speech MODEL'], ['translate', '--model FILE']]) { const r = spawnSync(path.join(engine, name, `beryl-${name}${exe}`), [], { encoding: 'utf8', timeout: 60000 }); check(`beryl-${name} starts`, r.stderr?.includes(says), r.error?.message || r.stderr?.trim().slice(0, 100)); }
+if (apple) { const r = spawnSync(path.join(engine, 'redraw', 'beryl-redraw'), ['--check'], { encoding: 'utf8', timeout: 120000 }), said = r.error?.message || (r.stdout + r.stderr).trim().slice(0, 200); check('beryl-redraw starts, and has the graphics chip work something out', r.status === 0, said); } // FlashVSR
 await part('beryl-script', () => { // it runs what YouTube wants to be worked out; without the right to make machine code it would be four times slower
   const program = path.join(engine, 'script', `beryl-script${exe}`); if (!existsSync(program)) return console.log('--   there is no beryl-script here'); const file = path.join(dir, 'sum.js'); writeFileSync(file, 'let n = 0; for (let i = 0; i < 2e7; i++) n = (n + i * 7) % 1000003; console.log(n);');
   const t = Date.now(), said = execFileSync(program, ['--script', file], { encoding: 'utf8', timeout: 60000 }).trim(); let n = 0; for (let i = 0; i < 2e7; i++) n = (n + i * 7) % 1000003; check('beryl-script runs a script', said === String(n), `${said}, in ${Date.now() - t} ms`);

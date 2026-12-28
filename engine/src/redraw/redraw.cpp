@@ -9,6 +9,8 @@
 // same way, without a letter. `first`: which 16 pictures of the whole these are, so that a video which was left off goes on as it would have;
 // `warm`: how many times 16 are only there to be seen, to go on from: the first picture that comes out is number 16 * warm - 3. While others need the
 // graphics chip more it rests: from the signal SIGUSR1 to SIGUSR2.
+//
+//   beryl-redraw --check      only sees whether it can work here: it has the graphics chip multiply something, and compares it with the processor
 #include "net.h"
 #include "../system.h"
 #include <csignal>
@@ -75,7 +77,14 @@ class Arrivals {
   }
 };
 
+int check() {
+  constexpr int n = 96; std::vector<float> v(n * n); for (int i = 0; i < n * n; i++) v[(size_t)i] = std::sin(0.1f * (float)i); double own = 0; for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) { double p = 0; for (int k = 0; k < n; k++) p += (double)v[(size_t)(i * n + k)] * v[(size_t)(j * n + k)]; own += p * v[(size_t)(i * n + j)]; }
+  const A a(v.data(), {n, n}, mx::float32); const double chip = mx::sum(mx::matmul(a, mx::transpose(a)) * a).item<float>(); const auto& about = mx::device_info(); const auto name = about.find("device_name"); const std::string* is = name == about.end() ? nullptr : std::get_if<std::string>(&name->second);
+  const bool same = std::fabs(chip - own) < 0.01 * std::fabs(own); printf("%s: %s, %.3f and %.3f\n", is ? is->c_str() : "the graphics chip", same ? "works" : "is wrong", chip, own); fflush(stdout); return !same;
+}
+
 int run(int argc, char** argv) {
+  if (argc == 2 && !strcmp(argv[1], "--check")) return check();
   std::map<std::string, std::string> a{{"bits", "8"}, {"out", "8"}, {"matrix", "709"}, {"full", "0"}, {"shift", "0.25,0"}, {"first", "0"}, {"warm", "0"}, {"memory", "0"}, {"look", "60"}, {"say", "0"}}; for (int i = 1; i + 1 < argc; i += 2) a[argv[i] + (strncmp(argv[i], "--", 2) ? 0 : 2)] = argv[i + 1];
   auto size = [&](const char* k) { Size s; if (sscanf(a[k].c_str(), "%dx%d", &s.w, &s.h) != 2 || s.w < 16 || s.h < 16 || s.w > 8192 || s.h > 8192) throw std::runtime_error(std::string("What is --") + k + "?"); return s; }; double left = 0.25, up = 0; sscanf(a["shift"].c_str(), "%lf,%lf", &left, &up);
   signal(SIGUSR1, [](int) { resting = true; }); signal(SIGUSR2, [](int) { resting = false; }); sigset_t both; sigemptyset(&both); sigaddset(&both, SIGUSR1); sigaddset(&both, SIGUSR2); pthread_sigmask(SIG_UNBLOCK, &both, nullptr);
