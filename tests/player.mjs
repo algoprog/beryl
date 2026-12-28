@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0
-// Colours of patches, seeking, jumps while playing, and smoothness.   player.mjs colour|seek|jump|smooth CLIP...
+// Colours of patches, the light of HDR, seeking, jumps while playing, and smoothness.   player.mjs colour|light|seek|jump|smooth CLIP...
 import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { launch, sleep, watchPictures } from './drive.mjs';
 const [what, ...files] = process.argv.slice(2), a = await launch({ env: { LADA_LOG: '' } }); await a.until(() => test.player.engine.phase === 'ready', 60000); let bad = 0; const say = (ok, ...t) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'BAD ', ...t); };
 await a.run(watchPictures, false);
@@ -14,6 +15,13 @@ for (const file of files) {
       const read = () => pixelsOf(x + 8, v.canvas.height - y - 248, 240, 240); v.clear(); v.draw(); const A = read(); v.add({ rect: [x, y, 256, 256], yuv, mask: new Uint8Array(16384).fill(255) }); v.draw(); const B = read(); v.clear();
       const mean = [0, 0, 0]; let max = 0, abs = 0; for (let i = 0; i < A.length; i++) if (i % 4 < 3) { const d = B[i] - A[i]; mean[i % 4] += d; abs += Math.abs(d); max = Math.max(max, Math.abs(d)); } return { bits: p.file.info.bits, colours: [cs.primaries, cs.transfer, cs.matrix].join(' '), bar, mean: mean.map((m) => +(m / 57600).toFixed(2)), abs: +(abs / 57600 / 3).toFixed(2), max: +max.toFixed(1) };
     }, readFileSync(file + '.yuv').toString('base64')); say(r.bar === 36 && r.mean.every((m) => Math.abs(m) < (r.bits > 8 ? 2 : 0.5)), name, JSON.stringify(r)); // of 255; the browser itself shows 10-bit video up to 1.8 off
+  }
+
+  if (what === 'light') { // HDR has to look as it does where the browser itself shows the file
+    await a.run(() => { test.player.want({ restore: false }); test.player.pause(); test.player.seek(0.5); }); await sleep(900); const box = await a.run(() => { for (const e of document.querySelectorAll('body *')) if (e.id !== 'canvas' && !e.contains(test.player.view.canvas)) e.style.visibility = 'hidden'; const { x, y, width, height } = test.player.view.canvas.getBoundingClientRect(); return { x, y, width, height }; }), at = (n) => path.join(a.profile, `${n}.png`); await sleep(300); await a.shot(at('ours'), box); await sleep(1300);
+    await a.run(async (b) => { const p = test.player, v = window.plain = document.createElement('video'); v.muted = true; v.src = p.file.url; v.style.cssText = `position:fixed;left:${b.x}px;top:${b.y}px;width:${b.width}px;height:${b.height}px;z-index:99999;object-fit:fill`; document.body.append(v); await new Promise((ok, no) => { v.onseeked = ok; v.onerror = () => no(new Error('the browser does not play it')); v.currentTime = p.video.currentTime; }); }, box); await sleep(600); await a.shot(at('theirs'), box);
+    const r = await a.run(async (...l) => { window.plain.remove(); for (const e of document.querySelectorAll('body *')) e.style.visibility = ''; const [x, y] = await Promise.all(l.map(async (s) => { const i = await createImageBitmap(new Blob([Uint8Array.from(atob(s), (c) => c.charCodeAt(0))], { type: 'image/png' })), c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); return c.getImageData(0, 0, i.width, i.height).data; })); let sum = 0, most = 0, light = 0; for (let i = 0; i < x.length; i++) if (i % 4 < 3) { const d = Math.abs(x[i] - y[i]); sum += d; light += y[i]; most = Math.max(most, d); } const n = x.length * 0.75; return { as: test.player.view.light, off: +(sum / n).toFixed(2), most, light: +(light / n).toFixed(1) }; }, ...['ours', 'theirs'].map((n) => readFileSync(at(n)).toString('base64')));
+    say(/^rec2100/.test(r.as) && r.off < 1.5 && r.light > 5, name, JSON.stringify(r)); // (the edges of the numbers painted into the clips are not made larger in quite the same way)
   }
 
   if (what === 'seek') {

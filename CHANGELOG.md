@@ -2,6 +2,16 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.12.0 · 28 December 2026
+
+HDR as it was made. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
+
+- **HDR videos are as bright and colourful as they were made,** on a screen that can show it, such as that of a MacBook Pro. Up to now they looked pale. On any other screen they have the right ordinary colours, and so has a picture you save.
+- **All the rest goes together with it:** restoring, super-resolution, 60 fps, your own colours, the small player.
+- **HDR and 4K on the TV:** a TV that can show them gets them, with up to 3840 × 2160 pixels and 60 pictures a second. The others get what they got before. The window says what is on: "Playing in 4K with HDR".
+- When the network or the computer is too slow for the better picture, the TV gets the simpler one by itself.
+- Mended: when the computer was busy with other things, a video often stopped once more right after a jump. That happens half as often now.
+
 ## 1.11.0 · 28 December 2026
 
 Your videos on a TV. [Which file is the right one](https://github.com/algoprog/beryl#get-it)

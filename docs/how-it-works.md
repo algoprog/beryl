@@ -53,9 +53,10 @@ Changing a switch starts again from the picture on screen, which stays until the
 
 - The browser part of Electron plays the file itself where it can (`<video>`), with its sound. For other files (AVI, WMV, transport streams, ProRes, AC-3 sound…) the engine makes an MP4 stream on the fly: H.264, HEVC, VP9 and AV1 are copied, the rest is encoded with the hardware.
 - Every picture the browser presents carries its time. The page draws it with WebGL, together with the patches of exactly that time. So the two always belong together, whatever the browser's own timing does.
+- **HDR** goes to the canvas as it is stored: the canvas says that its numbers are those of PQ or HLG (`drawingBufferColorSpace`), and how bright the video can get. From there on the browser part and the screen do what they do for a `<video>` with HDR, also on a screen without it. The browser part hands every picture over with 8 bits for each colour, too few for that: a sky would show steps. The canvas has 16, and where the colours change evenly, `finer` in `render.js` works out what lies in between, never by more than half a step.
 - The engine always works at least 15 seconds in front of the playhead. Beyond that the reserve counts patches, not seconds: a part without mosaics costs none, so the engine passes through it at many times real time and restores the next mosaics long before they are due, up to 5 minutes ahead. When the reserve is full, the engine rests until a tenth of it is used.
 - The page keeps the finished patches in memory, 115 KB each. It uses a twentieth of the computer's memory, between 384 MB and 1.5 GB: three quarters for what comes next, the rest for jumping back. With 16 GB that is about 5,600 patches in front, or three minutes of one mosaic at 30 pictures a second.
-- Playback starts when enough is finished, not when everything is. `#enough` in `player.js` compares the work per picture with the measured speed of the computer and counts how long ago the last part came. If playback ever has to wait, the next start asks for more. Played faster, every second of video is due sooner, so all these numbers grow with the speed.
+- Playback starts when enough is finished, not when everything is. `#enough` in `player.js` compares the work per picture with the measured speed of the computer and counts how long ago the last part came. If playback ever has to wait, the next start asks for more, and so do jumps in the next half minute. Played faster, every second of video is due sooner, so all these numbers grow with the speed.
 - The first sound can take long on a busy Mac. macOS ends the program that lists its sound components (`AudioComponentRegistrar`) whenever memory is short, and the next program that wants to be heard waits until the list is made again: up to twelve seconds here. So the engine asks for it as soon as Beryl is opened (`askForSound`), and the page starts the browser's own process for sound (`wakeSound`), both without touching speakers or headphones. When the playhead stands still although it should go on (`held` in `player.js`), the page shows that it is waiting.
 
 ### What comes next
@@ -147,13 +148,23 @@ The engine reads them all with FFmpeg (`subtitles.cpp`), because a browser knows
 
 ## Videos on a TV
 
-A TV gets a video of its own, which is made while it plays: H.264 with stereo sound, at most Full HD, in pieces of two seconds, with a list of them (HLS). An Apple TV plays that as well as a Chromecast, so there is one way for both. `main/tv.js` holds it all together, and `ui/tv.js` is the remote. Meanwhile the player in the window plays nothing: it asks the remote for what it would have asked its `<video>`.
+A TV gets a video of its own, which is made while it plays, with stereo sound, in pieces of two seconds, with a list of them (HLS). An Apple TV plays that as well as a Chromecast, so there is one way for both. `main/tv.js` holds it all together, and `ui/tv.js` is the remote. Meanwhile the player in the window plays nothing: it asks the remote for what it would have asked its `<video>`.
 
 **The pieces** (`tv.cpp`, `main/hls.js`)
 
-- What is switched on is done in the same way as for a copy: restore, enlarge, smooth, then the settings for picture and sound. What stays pixelated in the player stays so on a TV. HDR gets ordinary colours first (`light.cpp`).
+- What is switched on is done in the same way as for a copy: restore, enlarge, smooth, then the settings for picture and sound. What stays pixelated in the player stays so on a TV.
+- There are up to three ways to make them (`waysFor` in `tv.cpp`), and only the one that the TV asks for is made:
+
+  | | | Offered |
+  |---|---|---|
+  | `high` | The light of HDR as it is, up to 4K. HEVC with 10 bits | for HDR |
+  | `large` | Ordinary colours, up to 4K. HEVC | when that is more than Full HD |
+  | `plain` | Ordinary colours (`light.cpp`), up to Full HD. H.264 | always: every TV can play it |
+
+- **The TV chooses,** because only its player knows what it can show. The best way comes first in the list, and all claim to need the same data rate. So the player has no reason to begin with a lesser one, and none to change. A TV that has taken more than it can show gets `plain`, and Beryl remembers that until it is quit.
+- **When something is too slow** for the better picture: after three seconds of waiting in the middle of playing, or the second wait within a minute and a half, the TV gets `plain`. If the engine makes the pieces hardly faster than they are played (`streamPace`), it makes them smaller first.
 - The list of all pieces is there before the first one is made; it follows from the length of the video. So each has to begin exactly at its time, with a whole picture, no matter where the engine has started. If no picture is due at that moment, the one before it is sent once more.
-- They are made as the TV asks for them, and five more. A Chromecast begins to play when it has five or six. After a jump the engine begins anew at that place. What is finished is kept, up to 160 MB.
+- They are made as the TV asks for them, and five more. A Chromecast begins to play when it has five or six. After a jump the engine begins anew at that place. What is finished is kept, up to 240 MB.
 
 **The server** (`main/hls.js`) runs only while a TV shows something, listens only at this computer's address in the network the TV is in (never at that of a VPN), and answers only computers in the same network that know the word in its address: 32 random letters, new each time. It is not encrypted, because no TV would trust a certificate of ours.
 
@@ -460,6 +471,11 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 - **A Chromecast remembers from the video before** at which speed it was played and which language its subtitles had. Both have to be said each time.
 - **It reads subtitles twice:** what is between `&lt;` and `&gt;` it takes for a style and leaves it out. So they are written as `‹` and `›`.
 - **Apple's player stops when a piece is larger than the list has promised** ("Segment exceeds specified bandwidth"). The list promises a lot.
+- **It waits one second for the first bytes of a piece.** Then it takes a lesser picture from the list, and stays with it for long. After a jump the engine needs longer than that in 4K. Sending the head of the answer at once does not help; an empty box (`free`) every quarter of a second does, until the piece is there.
+- **Google's player begins with what it takes for a slow network,** so with the smallest picture. It climbs later, and that costs a wait. With the same rate for all it takes the first one that the TV can show.
+- **Both leave out what doesn't suit the screen only if every line in the list has its `VIDEO-RANGE`,** also those with ordinary colours.
+- **What Apple's HEVC encoder writes before the first picture depends on the quality it is set to.** With H.264 it does not. So the quality can not change in the middle of a stream.
+- **A WebGL canvas gets more than 8 bits only with `alpha: true`,** although it is never transparent.
 - **Referer.** Many servers of video files answer only if the request seems to come from their website. The extension's requests get the page's address, for that tab alone.
 
 ## Tests
@@ -471,7 +487,7 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `engine` | Are the engine's pictures the file's, also after jumps and when FFmpeg takes over? How fast is it? |
 | `convert` | Does a converted file have every picture at its time, the same colours, sound, subtitles and chapters? How close is the restored area to the truth? |
 | `cut` | Does a part that is cut out begin and end with the right picture, with its sound and its subtitles? Are the right pictures in a GIF, at the right times? |
-| `formats` | Does every format play, with each patch on the picture it was made for, in the right colours? Is the same picture drawn without WebGL? |
+| `formats` | Does every format play, with each patch on the picture it was made for, in the right colours? Does HDR look as the browser itself would show it? Is the same picture drawn without WebGL? |
 | `seek` | Does a jump land on the right picture? Do single steps, the end and starting over work? |
 | `watch` | How long does a jump take? Is any picture missed, does playback have to wait? |
 | `queue` | Do the conversion queue, settings, history, broken files and a crash of the engine behave, also when a graphics driver is behind it? |
@@ -483,7 +499,7 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `redraw` | Does FlashVSR draw a picture, a sample and a marked part, make way for what is more urgent, and go on where it was after a pause and when the app was killed? |
 | `stays` | Is what stays pixelated as it was after FlashVSR, also in a picture that was turned? (With the real engine.) |
 | `links` | Are videos on a website found, played, downloaded and opened again, alone, all at once or only their sound, also when their addresses run out or the website stops? |
-| `tv` | Is a Chromecast found, does it get the right video, do jumps, speed, volume and subtitles work, and what happens when something goes wrong? (Without the window; needs the internet for Google's page.) |
+| `tv` | Is a Chromecast found, does it get the right video, in the best way it can show, do jumps, speed, volume and subtitles work, and what happens when something goes wrong? (Without the window; needs the internet for Google's page.) |
 | `remote` | Is the window the remote of a TV: does the video go on there from where it is, do buttons, keys, settings, subtitles and the next video go along, is it here again afterwards? |
 | `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? Is the video shown as it was set in the extension's window, and is it as before afterwards? Does the button on it save the sound, and open the video in the app where it was? |
 
