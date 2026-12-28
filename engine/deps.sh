@@ -54,11 +54,11 @@ fi
 
 # ---- networks on graphics chips with Vulkan ---------------------------------------------------------------------------------------------
 
-done=$D/ncnn/20261020
+done=$D/ncnn/20261020-prelu
 if [ -n "$vulkan" ] && [ ! -f "$done" ]; then
   tools; say ncnn; work; fetch https://github.com/Tencent/ncnn/releases/download/20261020/ncnn-20261020-full-source.zip ncnn-20261020-full-source.zip; off=()
   # Only what Beryl's networks are made of.
-  keep=" Concat Convolution Crop Deconvolution Flatten Input MemoryData Pooling Reshape Sigmoid Slice Softmax Split BinaryOp UnaryOp ConvolutionDepthWise Padding Permute Interp Clip ReLU Packing Cast Noop PixelShuffle DeepCopy Swish Gemm MatMul InnerProduct SDPA Scale Squeeze ExpandDims "
+  keep=" Concat Convolution Crop Deconvolution Flatten Input MemoryData Pooling Reshape Sigmoid Slice Softmax Split BinaryOp UnaryOp ConvolutionDepthWise Padding Permute Interp Clip ReLU PReLU Packing Cast Noop PixelShuffle DeepCopy Swish Gemm MatMul InnerProduct SDPA Scale Squeeze ExpandDims "
   for l in $(sed -n 's/^ *ncnn_add_layer(\([A-Za-z0-9_]*\).*/\1/p' ncnn-*/src/CMakeLists.txt); do case $keep in *" $l "*) ;; *) off+=("-DWITH_LAYER_$(echo "$l" | tr '[:upper:]' '[:lower:]')=OFF");; esac; done
   for x in INT8 BF16 WEIGHT_QUANT C_API PLATFORM_API PIXEL_DRAWING PIXEL_AFFINE PIXEL_ROTATE OPENMP BUILD_TOOLS BUILD_EXAMPLES BUILD_BENCHMARK BUILD_TESTS XOP AVXVNNI AVX512 ARM82DOT ARM82FP16FML ARM84BF16 ARM84I8MM ARM86SVE; do off+=(-DNCNN_$x=OFF); done
   quiet cmake -S ncnn-20261020-full-source -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$D/ncnn" -DCMAKE_INSTALL_LIBDIR=lib -DNCNN_VULKAN=ON -DNCNN_RUNTIME_CPU=ON "${off[@]}"; rm -rf "$D/ncnn"; quiet ninja -C b install; touch "$done"; cd "$E"
