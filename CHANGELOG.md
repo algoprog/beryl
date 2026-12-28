@@ -13,7 +13,7 @@ Your videos on a TV. [Which file is the right one](https://github.com/algoprog/b
 - You can use the computer for other things meanwhile. It only has to stay on.
 - This is new and was not yet tried with a real TV. If yours does not play along, tell us on GitHub.
 - Mended: a copy in H.264 with 60 pictures a second in Full HD or 4K said of itself that it had 30. Older devices could stumble over that.
-- Mended: a video with the full range of colours, made larger with FlashVSR, did not say so in every place, so some players could show it a little too pale or too dark.
+- Mended: when a video had the full range of colours, as some phones and cameras record it, its copy made with FlashVSR did not say so. Players showed it with too much contrast.
 
 ## 1.10.0 · 28 December 2026
 
