@@ -22,6 +22,7 @@ static int usage() {
         "      with FlashVSR, on a Mac with an Apple chip     --redraw MODEL --pieces FOLDER [--box 1920x1080] [--compare 1]   the same command again goes on from FOLDER\n"
         "      [--parts 1-2.5,7-9]                          instead of --start and --end: several parts, which become one video in this order\n"
         "  lada-engine cut IN OUT [--start S] [--end S]       a part as a file of its own, without converting; also with --parts\n"
+        "  lada-engine search IN                              is there anything to restore in it?\n"
         "  lada-engine still IN OUT.jpg [--time S] [--width 960]   a small picture for an overview, when there is something to restore in it\n"
         "  lada-engine probe IN\n  lada-engine bench IN [--time S] [--seconds S]      how fast watching would run\n  lada-engine bench IN --jumps 20                    how soon there is a picture after a jump\n  lada-engine bench IN --finish restore,upscale,smooth [--screen 3024x1964] [--out FILE.mp4]   how fast finished video is made\n  lada-engine serve [--locked 1]                     used by the app; locked: for video from web pages\n\n"
         "  common: --detector fast|accurate  --lanes N  --resources DIR\n", stderr);
@@ -66,6 +67,7 @@ int main(int argc, char** argv) {
     const bool ok = ex.run(o, [&](const ExportProgress& p) { last = p; fprintf(stderr, "\r%5.1f%%  %.*f fps  %d scenes ", p.done * 100, p.fps < 10 ? 1 : 0, p.fps, p.scenes); if (p.left > 0) fprintf(stderr, " %.0f s left (%.1f s for 16) ", p.left, p.pace); }, err); fputc('\n', stderr); if (!ok) { fprintf(stderr, "failed: %s\n", err.c_str()); return 1; }
     printf("%s: %lld frames in %.2f s (%.1f fps)\n", o.output.c_str(), (long long)last.frames, now() - t, (double)last.frames / (now() - t)); return 0;
   }
+  if (cmd == "search" && pos.size() > 1) { PictureOptions o; o.input = pos[1]; o.fields = fieldsOf(get("fields", "auto")); Hold hold; double at; const double t = now(); if (!search(*be, pool, o, hold, [](double d) { fprintf(stderr, "\r%5.1f%% ", d * 100); }, at, err)) { fprintf(stderr, "failed: %s\n", err.c_str()); return 1; } if (at < 0) printf("nothing to restore"); else printf("something to restore at %.2f s", at); printf(", found in %.2f s\n", now() - t); return 0; }
   if (cmd == "still" && pos.size() > 2) { // a small picture as in an overview
     std::vector<uint8_t> b; Hold hold; const double t = now(); const bool ok = restoredJpeg(*be, pool, pos[1], atof(get("time", "0").c_str()), atoi(get("width", "960").c_str()), fieldsOf(get("fields", "auto")), hold, b); printf("%s in %.2f s\n", ok ? "restored" : "nothing to restore", now() - t); if (FILE* f = ok ? fopen(pos[2].c_str(), "wb") : nullptr) { fwrite(b.data(), 1, b.size(), f); fclose(f); } return 0;
   }

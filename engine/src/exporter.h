@@ -5,6 +5,7 @@
 #include "enhance.h"
 #include "pictures.h"
 #include "redrawer.h"
+#include "search.h"
 #include "sound.h"
 
 namespace lp {
@@ -34,6 +35,8 @@ class Exporter {
  public:
   Exporter(Backend& be, RestorePool& pool) : be_(be), pool_(pool) {}
   using Progress = std::function<void(const ExportProgress&)>;
+  /// Whether there is something to restore in it at all: see search.h. Can be paused and cancelled as well.
+  bool search(const ExportOptions& o, const std::function<void(double done)>& progress, double& at, std::string& err) { return lp::search(be_, pool_, o, hold_, progress, at, err); }
   /// Blocks until the file is written. Cancelled or failed runs leave nothing behind but what is in Redraw::folder.
   bool run(const ExportOptions& o, const Progress& progress, std::string& err);
   void cancel() { hold_.set(hold_.cancel); std::lock_guard<std::mutex> l(m_); if (redrawer_) redrawer_->end(); }
