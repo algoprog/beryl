@@ -21,6 +21,12 @@ To sign on your own Mac, give the certificate as `CSC_LINK` (the `.p12`, base64-
 - The names of the files, and `beryl.json` with what is in it: installed apps look for them, also old ones, and the links in the README lead to them.
 - `key` in `extension/manifest.json`: the extension's id comes from it, and the app only answers that one.
 
+## The page on GitHub
+
+`README.md` is short on purpose: what Beryl does, where to get it, and what to know before. Everything else is in `docs/guide`, and `docs/README.md` lists it. When something new comes along, it goes into the guide, and into the README only if it is a reason to get Beryl.
+
+The pictures are in `docs/pictures`. They show the app with a film drawn for them, without people, and are left out of the source inside the app (`app/bundle.mjs`). `share.jpg` is what other websites show for a link to this page. It is set by hand: Settings › General › Social preview.
+
 ## Trying a packed app
 
 ```sh

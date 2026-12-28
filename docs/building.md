@@ -53,6 +53,14 @@ npm start                                         # run the app from this folder
 npm run dist                                      # an installer in dist/
 ```
 
+## The engine by itself
+
+It also works without the app. This makes a restored copy, twice as large and with 60 pictures a second:
+
+```sh
+engine/dist/lada-engine convert in.mp4 out.mp4 --upscale 1 --smooth 1
+```
+
 ## What is fetched
 
 The first build fetches what it needs and checks each part against a fixed SHA-256 sum: FFmpeg 9.1, dav1d 1.5.5, whisper.cpp 1.9.6 and llama.cpp 1.2.0 as source code (compiled into `engine/deps`, about 5 minutes on a Mac), the converted models (into `engine/resources`, 75 MB) and Electron 45.8.2 (into `build/`, about 110 MB). For Apple's chips also MLX 0.33.0, with JSON for Modern C++, {fmt} and Apple's metal-cpp, for FlashVSR. For all but Apple's chips also ncnn, x264 and x265, for Windows and Linux a compiler for programs that run on graphics chips, and for Intel Macs MoltenVK; there it takes about half an hour. Packing adds electron-builder (into `app/node_modules`). Later builds need no internet connection. `engine/deps`, `engine/resources`, `engine/build*`, `engine/dist*`, `app/node_modules`, `build/` and `dist/` can be deleted at any time; they are made again when needed.
