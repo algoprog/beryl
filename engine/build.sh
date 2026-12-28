@@ -40,6 +40,9 @@ for x in "listen whisper" "translate llama"; do
   else cp "$D/$l/run"/* "$(dirname "$p")/"; if [ $sys = linux ]; then more+=("$D/$l/run/lib$l.so"* "$D/$l/run/libggml.so"* "$D/$l/run/libggml-base.so"* "-Wl,-rpath,\$ORIGIN"); else more+=("$B/windows.o" "$D/$l/lib$l.dll.a" "$D/$l/libggml.dll.a" "$D/$l/libggml-base.dll.a"); fi; fi
   { { "$CXX" "${CF[@]}" "${more[@]}" "${LF[@]}" && thin "$p"; } || touch "$B/failed"; } &
 done; all
+if [ $sys = mac ] && [ -z "$vulkan" ]; then # FlashVSR+
+  p=$O/redraw/beryl-redraw; mkdir -p "$O/redraw"; cp "$D/mlx/mlx.metallib" "$O/redraw/"; if old "$p" src/redraw/redraw.cpp || [ src/redraw/net.h -nt "$p" ] || [ src/redraw/windows.h -nt "$p" ]; then "$CXX" "${CF[@]}" -Wno-deprecated-copy -DMLX_STATIC "-I$D/mlx/include" src/redraw/redraw.cpp "$B/system.cpp.o" -o "$p" "$D/mlx/libmlx.a" "${LF[@]}" -framework QuartzCore -framework IOKit -Wl,-w; thin "$p"; fi
+fi
 if [ $sys = mac ]; then # it is four times slower without what that file allows
   p=$O/script/beryl-script; if old "$p" src/script/script.mm; then mkdir -p "$O/script"; "$CXX" "${CF[@]}" src/script/script.mm -o "$p" -framework Foundation -framework JavaScriptCore -Wl,-dead_strip; strip -x "$p" 2>/dev/null; codesign --force --sign - --entitlements src/script/entitlements.plist "$p" 2>/dev/null; fi
   if [ -n "$test" ] && [ -z "$vulkan" ]; then rest=(); for o in "${objs[@]}"; do [ "$o" = "$B/main.cpp.o" ] || rest+=("$o"); done; for t in ../tests/*.mm; do "$CXX" "${CF[@]}" "$t" "${rest[@]}" -o "$O/$(basename "$t" .mm)" "${LF[@]}"; done; fi

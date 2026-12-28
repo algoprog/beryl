@@ -69,6 +69,16 @@ if [ -n "$vulkan" ] && [ $sys = mac ] && [ ! -f "$done" ]; then
   say MoltenVK; work; fetch https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar MoltenVK-macos.tar; rm -rf "$D/vulkan"; mkdir -p "$D/vulkan"; lipo -thin x86_64 MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib -output "$D/vulkan/libMoltenVK.dylib"; touch "$done"; cd "$E"
 fi
 
+# ---- FlashVSR+, on Apple's own chips ------------------------------------------------------------------------------------------------------
+
+done=$D/mlx/0.33.0 # (its kernels are made when they are first used: made beforehand, all that it has would be 150 MB)
+if [ -z "$vulkan" ] && [ ! -f "$done" ]; then
+  tools; say MLX; work; fetch https://github.com/ml-explore/mlx/archive/refs/tags/v0.33.0.tar.gz mlx-0.33.0.tar.gz; fetch https://developer.apple.com/metal/cpp/files/metal-cpp_26.zip metal-cpp_26.zip; fetch https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz json-3.11.3.tar.xz; fetch https://github.com/fmtlib/fmt/archive/refs/tags/12.1.0.tar.gz fmt-12.1.0.tar.gz; off=()
+  for x in CPU GGUF SAFETENSORS TESTS EXAMPLES; do off+=(-DMLX_BUILD_$x=OFF); done
+  quiet cmake -S mlx-0.33.0 -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DMLX_METAL_JIT=ON -DMLX_USE_CCACHE=OFF "${off[@]}" -DFETCHCONTENT_FULLY_DISCONNECTED=ON "-DFETCHCONTENT_SOURCE_DIR_METAL_CPP=$T/metal-cpp_26/metal-cpp" "-DFETCHCONTENT_SOURCE_DIR_JSON=$T/json" "-DFETCHCONTENT_SOURCE_DIR_FMT=$T/fmt-12.1.0"
+  quiet ninja -C b; rm -rf "$D/mlx"; mkdir -p "$D/mlx/include"; (cd mlx-0.33.0; find mlx -name '*.h' ! -path '*/kernels/*' | cpio -pdm "$D/mlx/include" 2>/dev/null); cp b/libmlx.a "$(find b -name mlx.metallib | head -1)" "$D/mlx/"; touch "$done"; cd "$E"
+fi
+
 # ---- subtitles from speech, and their translation ----------------------------------------------------------------------------------------
 
 # Each of these two comes with a version of ggml of its own, so they are kept apart, and used by a program each.

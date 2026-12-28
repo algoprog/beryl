@@ -27,7 +27,7 @@ bool Enhancer::start(std::string& err) {
 bool Enhancer::push(const FramePtr& f) {
   std::unique_lock<std::mutex> l(m_); room_.wait(l, [&] { return stop_ || (line_.size() < kLine && raw_ < kRaw); }); if (stop_) return false;
   auto s = std::make_shared<Source>(); s->n = count_++; s->f = f; raw_++;
-  if (t_.smooth) { if (last_) between(last_, s); else next_ = std::llround(f->time * Target::kClock); last_ = s; }
+  if (t_.smooth) { if (last_) between(last_, s); else if (next_ == INT64_MIN) next_ = std::llround(f->time * Target::kClock); last_ = s; }
   else { auto g = std::make_shared<Gap>(); g->a = s; want(*g, f->pts, 0); gaps_.push_back(g); }
   add(2 * s->n + 1, [this, s] { // what is wanted sooner goes first: pictures before preparations for later ones
     auto e = maker_->prepare(s->f); std::lock_guard<std::mutex> k(m_); raw_--; s->e = e; room_.notify_one(); if (!e) { failed_ = stop_ = true; work_.notify_all(); room_.notify_all(); front_.notify_all(); return; }

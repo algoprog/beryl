@@ -2,33 +2,47 @@
 // Converting: restored video + the original's sound, subtitles, chapters and tags into a new file; or a part of it into a moving picture.
 #pragma once
 #include "enhance.h"
-#include "look.h"
-#include "pipeline.h"
+#include "pictures.h"
+#include "redrawer.h"
 #include "sound.h"
 
 namespace lp {
 
-struct ExportOptions {
-  std::string input, output;            // the container follows the output's extension: mp4, mov or mkv; gif: only its pictures (gif.h)
+/// Drawing the pictures again with FlashVSR+ (redrawer.h), which takes about a second for each. `model` empty: not that.
+struct Redraw {
+  std::string model, folder;            // `folder`: where what is finished is kept until all of it is. The next run with the same options goes on from there
+  int longer = 0, shorter = 0;          // the finished pictures are as large as fits into these sides, whichever way they stand; 0: as large as they were
+  double pace = 0;                      // how many seconds 16 pictures of that size are expected to take
+  bool compare = false;                 // a sample: about two seconds, and above them the same ones as without FlashVSR+
+  /// The size for a video with pictures of this one.
+  void size(int w, int h, int& width, int& height) const;
+};
+
+struct ExportOptions : PictureOptions {
+  std::string output;                   // the container follows its extension: mp4, mov or mkv; gif: only the pictures (gif.h)
   std::string codec = "hevc";           // hevc, h264 or prores
   double quality = 0.65;                // 0..1, constant quality
   int size = 480;                       // of a GIF: how long its longer side may be
-  double start = 0, end = 0;            // seconds from the beginning; end 0: everything
-  int detectors = 2, stride = 1; bool restore = true; Extras extras; Fields fields = Fields::Marked;
-  Look look; SoundLook sound;           // the picture and sound settings of this video, when its copy is to get them
+  Extras extras; Redraw redraw; SoundLook sound; // (with those of the picture, what was set for this video, when its copy is to get it)
 };
-struct ExportProgress { double done = 0, time = 0, fps = 0; int64_t frames = 0; int scenes = 0; };
+struct ExportProgress { double done = 0, time = 0, fps = 0, left = 0, pace = 0; /* for FlashVSR+: the seconds that are left, and those that 16 pictures take */ int64_t frames = 0; int scenes = 0; };
 
+class Pieces;
 class Exporter {
  public:
   Exporter(Backend& be, RestorePool& pool) : be_(be), pool_(pool) {}
-  /// Blocks until the file is written. Cancelled or failed runs leave nothing behind.
-  bool run(const ExportOptions& o, const std::function<void(const ExportProgress&)>& progress, std::string& err);
-  void cancel() { cancel_ = true; cv_.notify_all(); }
-  void pause(bool p) { paused_ = p; cv_.notify_all(); }
-  bool cancelled() const { return cancel_; }
+  using Progress = std::function<void(const ExportProgress&)>;
+  /// Blocks until the file is written. Cancelled or failed runs leave nothing behind but what is in Redraw::folder.
+  bool run(const ExportOptions& o, const Progress& progress, std::string& err);
+  void cancel() { hold_.set(hold_.cancel); std::lock_guard<std::mutex> l(m_); if (redrawer_) redrawer_->end(); }
+  void pause(bool p) { hold_.set(hold_.paused, p); }
+  /// Something else needs the graphics chip more: FlashVSR+ waits for so long.
+  void rest(bool on) { std::lock_guard<std::mutex> l(m_); resting_ = on; if (redrawer_) redrawer_->rest(on); }
+  bool cancelled() const { return hold_.cancel; }
  private:
-  Backend& be_; RestorePool& pool_; std::atomic<bool> cancel_{false}, paused_{false}; std::mutex m_; std::condition_variable cv_; std::map<int64_t, std::vector<PatchPtr>> patches_; int64_t ready_ = 0; std::string error_;
+  Backend& be_; RestorePool& pool_; Hold hold_; std::mutex m_; Redrawer* redrawer_ = nullptr; bool resting_ = false; // the last two guarded by m_
+  void use(Redrawer* r) { std::lock_guard<std::mutex> l(m_); redrawer_ = r; if (r) { r->rest(resting_); if (hold_.cancel) r->end(); } }
+  bool redraw(const ExportOptions& o, const Progress& progress, std::string& err); bool draw(const ExportOptions& o, Pieces& kept, const Progress& progress, bool& other, std::string& err); bool join(const ExportOptions& o, const Pieces& kept, std::string& err); bool sample(const ExportOptions& o, const Progress& progress, std::string& err);
 };
 
 /// Decodes one audio stream and encodes it again (AAC), for containers or players that cannot take the original.

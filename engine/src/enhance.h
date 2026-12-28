@@ -24,6 +24,8 @@ class Enhancer {
   Enhancer(Backend& be, const Target& t, double fps, Out out) : be_(be), t_(t), fps_(fps), out_(std::move(out)) {}
   ~Enhancer() { stop(); }
   bool start(std::string& err);
+  /// Before the first picture, when a smooth video goes on in the middle: when its next picture is shown, so that all of them stay evenly apart.
+  void goOn(int64_t next) { next_ = next; }
   /// Takes restored pictures in the order they are shown; waits while enough is under way. False when it has stopped.
   bool push(const FramePtr& f);
   /// After the last picture: waits until everything went out. False when something failed.

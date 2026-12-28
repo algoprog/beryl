@@ -106,6 +106,7 @@ class Json {
   bool has(const char* k) const { for (auto& p : o_) if (p.first == k) return true; return false; }
   const Json& operator[](const char* k) const { static const Json none; for (auto& p : o_) if (p.first == k) return p.second; return none; }
   const std::vector<Json>& items() const { return a_; }
+  const std::vector<std::pair<std::string, Json>>& fields() const { return o_; }
   double num(double d = 0) const { return t_ == Num || t_ == Bool ? n_ : d; }
   int integer(int d = 0) const { return t_ == Num || t_ == Bool ? (int)n_ : d; }
   bool boolean(bool d = false) const { return t_ == Bool || t_ == Num ? n_ != 0 : d; }
