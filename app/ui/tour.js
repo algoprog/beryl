@@ -24,7 +24,7 @@ const stops = ({ player, controls, panel, subs }) => {
     { film: true, at: '#panel', corner: true, title: 'What one video needs', text: 'Too dark, turned the wrong way, too quiet? **Picture** and **Sound** put it right, for this video only. Try a slider. A double-click puts it back.', enter() { panel.show('picture'); }, leave() { panel.close(); for (const kind of ['picture', 'sound']) player.own.reset(kind); } },
     { film: true, at: '#convertThis', title: 'Keep the better one', text: 'This makes a copy of a video with all you have switched on. The original is never changed. The list at the top right shows how far it is, and your downloads.' },
     { film: true, at: '#pictureButton', title: 'Keep a moment', text: 'The camera saves the picture you see. **Save**, behind the sliders, cuts a part out as a video or a GIF, and puts an overview of the whole video on one picture.' },
-    { film: true, at: '#smallButton', title: 'Beside your work', text: 'The small player stays in front of everything else, and the picture stays as good as here. [I] opens it and leads back. And [Q] pauses, mutes and hides Beryl at once.' },
+    { film: true, at: '#smallButton', title: 'Beside your work', text: 'The small player stays in front of everything else, and the picture stays as good as here. [I] opens it and leads back. And [Q] pauses, mutes and hides Beryl at once, ' + (lada.platform === 'darwin' ? '[⌃⌥Q]' : '[Ctrl+Alt+H]') + ' also from any other program.' },
     { film: true, title: 'That’s it', text: 'Press [?] for all keys. If you want to see this again, the tour is in the settings. Enjoy your videos!' },
   ].filter((s) => s.when !== false);
 };

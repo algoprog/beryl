@@ -85,6 +85,7 @@ Changing a switch starts again from the picture on screen, which stays until the
 
 - `mediakeys.js` gives Chromium's media session a title: otherwise the system shows the page's own, which is the video's name. It gets no length either.
 - `Q` runs `vanish()` in `app.js`: the page goes blank before anything else, because leaving full screen takes a second. macOS then hides the program; elsewhere the window goes into the bar with the others, where its small picture is blank as well.
+- `⌃⌥Q` (elsewhere `Ctrl+Alt+H`) does it from within any program. `main.js` holds that key only while there is a window to hide (`reach`). If the page doesn't answer within half a second, Beryl is hidden without waiting for it. If Beryl fills another desktop, it stays there, blank: leaving full screen would switch to it.
 
 ### Picture and sound of one video
 

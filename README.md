@@ -78,9 +78,10 @@ To improve pictures while you watch, it needs a fast graphics chip, like those i
 | `M` | Mute | `⌘+` `⌘−` `⌘0` | Larger, smaller, the whole picture |
 | `I` | The small player, and back | `⌘⇧R` `⌘⇧L` | Turn right, turn left |
 | `G` or `⌘S` | Save the picture you see | `⌘⇧S` | Save a part, a GIF, an overview |
-| `Q` | Pause, mute and hide Beryl at once | `?` | This list |
+| `Q` | Pause, mute and hide Beryl at once | `⌃⌥Q` | The same, from any other program |
+| `?` | This list | | |
 
-On Windows and Linux it is `Ctrl` instead of `⌘`. On a Mac's keyboard without `Page ↑` and `Page ↓`, they are `fn` with `↑` and `↓`. On a keyboard with other letters, such as Greek or Cyrillic ones, the keys are in the same places.
+On Windows and Linux it is `Ctrl` instead of `⌘`, and `Ctrl+Alt+H` instead of `⌃⌥Q`. On a Mac's keyboard without `Page ↑` and `Page ↓`, they are `fn` with `↑` and `↓`. On a keyboard with other letters, such as Greek or Cyrillic ones, the keys are in the same places.
 
 The **media keys** and the buttons on headphones work too, also while another program is in use: play and pause, and to the next video or the one before; where there is none, 10 seconds forward or back. The system's own controls (on a Mac the Control Center) show only "Beryl", nothing about the video.
 
@@ -143,7 +144,7 @@ An MP4 or MOV that begins in the middle still holds the few seconds before your 
 
 ## Hiding Beryl
 
-`Q` pauses, mutes and hides Beryl at once, wherever you are in it. When you come back, the video is where it was, and a button turns the sound on again.
+`Q` pauses, mutes and hides Beryl at once, wherever you are in it. While you are in another program, `⌃⌥Q` does the same (`Ctrl+Alt+H` on Windows and Linux). When you come back, the video is where it was, and a button turns the sound on again.
 
 ## Videos from links
 

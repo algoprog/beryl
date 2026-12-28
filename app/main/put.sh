@@ -5,7 +5,7 @@
 #   $6 what the new one has to be: a file's SHA-256, or whose signature a Mac app has (empty: it needs none)
 #   $7 the seconds it has to come up  $8 "try" when it is opened only to see whether it does
 #   and then the command that opens the app, and ends when the app ends
-app=$1 new=$2 notes=$3 from=$4 to=$5 is=$6 patience=$7 how=$8; shift 8
+app=$1 new=$2 notes=$3 from=$4 to=$5 is=$6 patience=$7 how=$8 before=$PPID; shift 8
 next="${app%/*}/.${app##*/}.new" old="${app%/*}/.${app##*/}.old"; [ -d "$new" ] && mac=1 || mac=
 trap : HUP INT TERM # (what is caught is as usual in what this opens; what is ignored would be ignored there, too)
 exec > "$notes/log" 2>&1
@@ -33,6 +33,7 @@ ended() { n=0; while [ -n "$(running)" ]; do [ "$n" -lt 50 ] || return 1; sleep 
 end() { if [ -n "$mac" ]; then kill $(running); else kill "$pid"; fi; ended && return; if [ -n "$mac" ]; then kill -KILL $(running); else kill -KILL "-$pid"; fi; ended; }
 
 cat > /dev/null # Beryl holds the other end of this line until it has ended
+n=0; while [ "$n" -lt 600 ] && kill -0 "$before" 2> /dev/null; do sleep 0.1; n=$((n + 1)); done # or almost: on a busy computer the last of it takes a while to go
 ended || { echo "Another time: it is open again already ($(running | tr '\n' ' '))"; exit 0; }
 if ! right; then why='The new version was damaged, so it was not used.'; rm -rf "$notes/$to"
 elif ! { rm -rf "$next" "$old"; mv "$new" "$next"; }; then why='The new version could not be put beside this one.'; rm -rf "$next"
