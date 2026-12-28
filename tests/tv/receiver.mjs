@@ -4,9 +4,9 @@
 // Google's own code, not against what we think it does.
 //   electron tests/tv/receiver.mjs [--show]    prints lines of JSON: { port }, { got | gave: … }; takes { id, js } | { id, shot } | { id, set } | { quit }
 import { app, BrowserWindow, ipcMain } from 'electron';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -17,7 +17,7 @@ const here = path.dirname(fileURLToPath(import.meta.url)), folder = mkdtempSync(
 const AGENT = 'Mozilla/5.0 (Linux; Android 12.0; Build/STTL.240206.002) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.6422.146 Safari/537.36 CrKey/1.56.500000 DeviceType/AndroidTV';
 const NS = 'urn:x-cast:com.google.cast.', SYSTEM = NS + 'system', MEDIA = NS + 'media';
 app.setPath('userData', path.join(folder, 'profile')); app.commandLine.appendSwitch('mute-audio'); app.commandLine.appendSwitch('disable-features', 'LocalNetworkAccessChecks'); if (process.platform === 'darwin') app.dock?.hide(); setTimeout(() => leave(), 600000).unref();
-const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`), leave = () => { rmSync(folder, { recursive: true, force: true }); app.exit(0); };
+const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`), clean = () => { spawn('sh', ['-c', 'sleep 2; rm -rf "$0"', folder], { detached: true, stdio: 'ignore' }).unref(); } /* Electron writes in it until the very end */, leave = () => { clean(); app.exit(0); }; app.on('will-quit', clean); process.stdout.on('error', leave); process.on('uncaughtException', leave); // when a test is cut off: no window that says so
 
 // ---- the messages, written and read by hand (a CastMessage of protocol buffers behind its length) ----
 const varint = (n) => { const o = []; do { o.push((n & 127) | (n > 127 ? 128 : 0)); n >>>= 7; } while (n); return Buffer.from(o); };
