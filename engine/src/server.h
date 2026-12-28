@@ -17,7 +17,7 @@ class Server {
   void loaded();                   // the models are in memory: carry on with what had to wait for them
   void say(const Json& j) { const std::string s = j.dump(); send('J', nullptr, 0, s.data(), s.size()); }
  private:
-  struct Job { std::string id; std::shared_ptr<Exporter> ex; std::thread th; };
+  struct Job { std::string id; std::shared_ptr<Exporter> ex; std::thread th; bool patient = false; /* can wait while a video needs the graphics chip */ };
   struct Task { std::atomic<bool> stop{false}; std::thread th; };
   Backend& be_; RestorePool pool_; int fd_; std::string detector_; std::mutex outM_, m_; std::unique_ptr<Pipeline> live_; std::map<std::string, std::shared_ptr<MediaStream>> media_; /* by place: "" is the player, "beside" the original next to it, others are videos in the browser */ std::atomic<uint32_t> gen_{0}; std::map<std::string, Job> jobs_; int stride_ = 1;
   Queue<std::function<void()>> background_, pictures_, stills_; Hold hold_; /* for stills_ */ bool resting_ = false; /* guarded by m_ */ std::unique_ptr<Thumbnailer> thumbs_; std::string thumbPath_; /* only for the thread of pictures_ */ std::mutex handleM_; std::vector<Json> early_; bool loaded_ = false; // guarded by handleM_

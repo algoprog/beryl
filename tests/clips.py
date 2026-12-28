@@ -12,6 +12,7 @@ SOURCE is any ordinary video of 10 s or more; the tests were made with the open 
   OUT/stream                         long.mp4 as a list of small files, as many websites have it (only when asked for with --only)
   OUT/own                            a bar that moves, recorded in halves; two sound tracks with different tones (only when asked for with --only)
   OUT/talk.mkv                       somebody speaks Spanish (only when asked for with --only, from long.mp4); .json: what and when
+  OUT/small.mp4                      6 s of 256 x 144, little to do for FlashVSR (only when asked for with --only, from main_true.mp4)
 """
 import argparse, json, math, os, re, struct, subprocess, tempfile
 from fractions import Fraction
@@ -172,6 +173,12 @@ def area(f, side=256, y=120):  # as 8-bit 4:2:0, the way the engine hands a rest
     return b"".join(parts)
 
 
+def small(whole, path):
+    o = Out(path, size=(256, 144), fps=24, gop=48)
+    for i, img in enumerate(pictures(whole, 144, (1280, 720))): o.add(img, i)
+    o.close()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("out"); p.add_argument("sources", nargs="+"); p.add_argument("--only", type=lambda v: v.split(",")); a = p.parse_args()
     out, sources, only = a.out, a.sources, a.only; source = lambda k: sources[k % len(sources)]; want = lambda n: not only or n in only; formats = os.path.join(out, "formats"); os.makedirs(formats, exist_ok=True); full = (1920, 1080); sin, cos = math.sin, math.cos
@@ -185,6 +192,7 @@ def main():
     if only and "stream" in only: stream(os.path.join(out, "long.mp4"), os.path.join(out, "stream")); print("stream")
     if only and "own" in only: own(os.path.join(out, "own")); print("own")
     if only and "talk.mkv" in only: talk(os.path.join(out, "long.mp4"), os.path.join(out, "talk.mkv")); print("talk.mkv")
+    if only and "small.mp4" in only: small(os.path.join(out, "main_true.mp4"), os.path.join(out, "small.mp4")); print("small.mp4")
     if want("rich.mkv"): rich(os.path.join(formats, "silent.mp4"), os.path.join(formats, "rich.mkv"))
     for n in sorted(os.listdir(formats)):  # read back with FFmpeg's own decoders, so the tests do not depend on the engine's
         if n.endswith((".json", ".yuv")) or not want(n): continue
