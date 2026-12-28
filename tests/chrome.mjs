@@ -11,12 +11,13 @@ export async function startChrome(port) {
     ...(port ? [`--ip-address-space-overrides=127.0.0.1:${port}=public`] : []), '--window-size=1512,900', '--screen-info={0,0 3024x1964 devicePixelRatio=2.0}', '--mute-audio', '--use-mock-keychain', '--disable-sync', '--disable-component-update', '--disable-background-networking', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   for (const q of ['SIGTERM', 'SIGINT']) process.once(q, () => process.exit(2)); process.once('exit', () => { chrome.kill('SIGKILL'); try { rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }); } catch { /* a helper of its is still writing */ } }); chrome.on('error', (e) => { console.log('BAD  Chrome did not start:', e.message); process.exit(1); });
   const calls = new Map(), targets = new Map() /* session -> what it is */, errors = []; let n = 0, rest = Buffer.alloc(0);
-  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => { const id = ++n; calls.set(id, { resolve, reject }); chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0'); });
+  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => { const id = ++n; calls.set(id, { resolve, reject, sessionId }); chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0'); });
   chrome.stdio[4].on('data', (d) => {
     rest = Buffer.concat([rest, d]); for (let i; (i = rest.indexOf(0)) >= 0; rest = rest.subarray(i + 1)) {
-      const m = JSON.parse(rest.subarray(0, i).toString()), p = m.params, s = p?.sessionId; if (m.id) { const c = calls.get(m.id); calls.delete(m.id); m.error ? c.reject(new Error(m.error.message)) : c.resolve(m.result); }
+      const m = JSON.parse(rest.subarray(0, i).toString()), p = m.params, s = p?.sessionId; if (m.id) { const c = calls.get(m.id); calls.delete(m.id); m.error ? c?.reject(new Error(m.error.message)) : c?.resolve(m.result); }
       else if (m.method === 'Target.attachedToTarget') { targets.set(s, p.targetInfo); send('Runtime.enable', {}, s).catch(() => {}); if (['page', 'iframe'].includes(p.targetInfo.type)) send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, s).catch(() => {}); }
-      else if (m.method === 'Target.detachedFromTarget') targets.delete(s); else if (m.method === 'Target.targetInfoChanged') { for (const [k, t] of targets) if (t.targetId === p.targetInfo.targetId) targets.set(k, p.targetInfo); }
+      else if (m.method === 'Target.detachedFromTarget') { targets.delete(s); for (const [id, c] of calls) if (c.sessionId === s) { calls.delete(id); c.reject(new Error('It is gone.')); } /* Chrome mostly gives no answer then */ }
+      else if (m.method === 'Target.targetInfoChanged') { for (const [k, t] of targets) if (t.targetId === p.targetInfo.targetId) targets.set(k, p.targetInfo); }
       else if (m.method === 'Runtime.exceptionThrown') errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text);
     }
   });
