@@ -1,6 +1,6 @@
 # Beryl
 
-A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links, one or a whole list. It finds the next episode, and knows chapters. A video that is too dark, too quiet or filmed the wrong way up is put right with a few clicks. A small player stays in front of your work, and parts of a video become files or GIFs of their own, or several of them one video. A whole folder of videos is converted in one go. With AirPlay or a Chromecast, your TV shows the better picture, too. On a Mac with an Apple chip, FlashVSR can draw short clips and single pictures again, with far more details. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it, unless you send a video to your TV.
+A video player for Mac, Windows and Linux that restores pixelated (mosaic) areas while you watch. It can also make the picture sharper (super-resolution) and smoother (60 pictures a second), all at the same time: in its own window, in videos on websites in Chrome, and in converted copies. It plays and downloads videos from links, one or a whole list. It finds the next episode, and knows chapters. A video that is too dark, too quiet or filmed the wrong way up is put right with a few clicks, and old videos and small files are cleaned: of noise, of blocks, and of what tapes leave behind. A small player stays in front of your work, and parts of a video become files or GIFs of their own, or several of them one video. A whole folder of videos is converted in one go. With AirPlay or a Chromecast, your TV shows the better picture, too. On a Mac with an Apple chip, FlashVSR can draw short clips and single pictures again, with far more details. It shows all kinds of subtitles, and makes its own from what is said, in the language you want. It runs the open models of the [Lada](https://github.com/ladaapp/lada) project, and a few more, on an engine written for speed. The work is done on your computer: no video, name or setting leaves it, unless you send a video to your TV.
 
 ![Beryl with a drawn film: the pixelated original on the left, restored on the right](docs/beryl.jpg)
 
@@ -45,6 +45,8 @@ To improve pictures while you watch, it needs a fast graphics chip, like those i
 **What comes next:** the button next to Play goes to the next video. For an episode of a series or a part of a course that is the next one in the same folder. When a video ends, the next one is offered; it starts by itself only with "Repeat: Playlist" on. See [below](#playlist-chapters-and-speed).
 
 **Picture and sound:** brighter, turned, zoomed in, up to four times as loud, with clearer voices: for the video you are watching, and only for that one. See [below](#picture-and-sound).
+
+**Old videos and small files:** noise, blocks, the flicker of tapes and faded colours can go, while you watch and in copies. See [below](#old-videos-and-small-files).
 
 **While you do something else:** the small player stays in front of all other windows. See [below](#the-small-player).
 
@@ -124,7 +126,7 @@ In the tab **Picture**, for the video you watch, and in the window for convertin
 | Pale, yellowish or pinkish | The button **Bring Back Faded Colours** |
 
 - **All of it goes together** with restoring, super-resolution, 60 fps, the small player and a TV.
-- **How fast it is:** on a Mac with an M2 Pro, Full HD with 30 pictures a second can be cleaned while it plays, and smaller videos several times as fast. If a video is too large for your computer, the tab says so. A copy can always be cleaned.
+- **How fast it is:** on a Mac with an M2 Pro, Full HD can be cleaned while it plays, also with 60 pictures a second. With restoring, super-resolution and 60 fps on as well, Full HD with 30 pictures a second just keeps up; smaller videos have plenty of time. If a video is too large for your computer, the tab says so. A copy can always be cleaned.
 - **It does not work wonders.** What a small file has lost is gone. "Strong" draws what is likely, so letters that can hardly be read may come out wrong. Start with "Normal".
 - **What is pixelated stays pixelated** here. That is what Restore is for.
 

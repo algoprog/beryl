@@ -120,8 +120,9 @@ Noise, blocks and what tapes do are taken out by the processor, alike on every c
 - **What they agree on is the picture.** Up to three pictures to either side are moved to where they show the same, and mixed. Each counts by how well it fits, in cells of 4 × 4: where something new comes into sight, only the picture itself counts.
 - **Small waves.** The mixed picture is taken apart into waves, in squares of 8 × 8 that lie over each other, and those up to 2.6 times as large as what is left of the noise are taken out.
 - **How much there is to take.** Noise is what neighbours differ in where they agree best, by brightness: dark places have more. What coarse storing adds can't be measured, but it is known: the file says how coarsely each picture was stored. FFmpeg tells it for H.264, VP9 and the MPEG kinds (`AV_CODEC_EXPORT_DATA_VIDEO_ENC_PARAMS`), only from its own decoders, so these videos don't go through VideoToolbox then.
-- **Fine lines.** The network is Real-ESRGAN's small one, which was made for photographs that have been stored coarsely, blurred and saved again. It makes a picture four times as large; here its last step gives the average, so the size stays. Half of what it changes is taken: all of it would wipe out what it does not know. It is too slow for every picture while watching. So it sees every second to twenty-fourth one, as often as the chip can, and what it changed moves along to those in between. That flickers less, too. A large picture is shown to it smaller, because what coarse storing does to such a picture is larger as well.
+- **Fine lines.** The network is Real-ESRGAN's small one, which was made for photographs that have been stored coarsely, blurred and saved again. It makes a picture four times as large; here its last step gives the average, so the size stays. Half of what it changes is taken: all of it would wipe out what it does not know. It is too slow for every picture while watching. So it sees every second to twenty-fourth one, as often as the chip can, and what it changed moves along to those in between. That flickers less, too. When restoring, super-resolution or 60 fps are on, their networks need the same chip, and this one leaves them most of it (`kShared` in `finer.cpp`). A large picture is shown to it smaller, because what coarse storing does to such a picture is larger as well.
 - **Tapes.** `Evener` brings the brightness of a picture to that of its neighbours, by the same number of them before and after, so that a fade stays a fade. It comes first, because all the rest compares pictures. `Tints` moves the colours to where the brightness explains them best, and gives them back the edges that the brightness still has, never beyond the colours that are there.
+- **Two threads.** The flicker and the noise are taken out in one, while the other draws the fine lines and mends the colours of the picture before (`Beside`), each with processor cores of its own (`OwnHands`). When the noise takes too long while watching, fewer neighbours are asked, and the squares lie over each other less.
 - **10 bits.** A clean sky has more steps than 8 bits can hold. So copies with HEVC and ProRes get 10. Elsewhere a fixed pattern is added before rounding (`kGrain`), which is too fine to be seen.
 - **What is pixelated stays so.** Squares are no noise, and the network takes them for a drawing with sharp edges. `tests/clean.py` holds it to that, with everything switched on: what is behind them stays as hidden as before.
 - **When a computer is too slow:** `keepsUp` says beforehand whether a video of that size can be cleaned while it plays (`can.clean` in what `probe` says). If the chip can't draw fine lines fast enough, or gets the network wrong, more of the blocks is taken out instead, and the tab says so (`streamWithout`).
@@ -444,6 +445,19 @@ The split network gives the same pictures as the original one to within 68.6 dB,
 
 Next to what its authors' program gives for the same pictures: 58.8 dB for the first 16, and 46.4 dB for the next, which build on them. Where a mosaic stays, the finished picture is 1 to 2 of 255 away from what it was, which is the encoding (`tests/stays.py`).
 
+**Old videos and small files.** Four short films whose originals are known, made worse on purpose: how near they are to the original before and after, in dB for the brightness and the colours, and by VMAF, a guess of how good it looks to people, from 0 to 100:
+
+| | Switched on | Brightness | Colours | VMAF |
+|---|---|---|---|---|
+| Dark and noisy, 704 × 576 | Noise | 32.2 → 39.3 | 41.4 → 47.7 | 70 → 79 |
+| Like from a tape, 704 × 576 | Noise, Tape | 31.9 → 35.0 | 35.2 → 43.9 | 87 → 89 |
+| A small MPEG-4 file, 704 × 576 | Blocks | 29.3 → 29.6 | 41.4 → 41.5 | 69 → 69 |
+| | Blocks, strong | 29.3 → 29.5 | 41.4 → 41.4 | 69 → 76 |
+| A small H.264 file, 352 × 288 | Blocks | 27.4 → 27.5 | 35.5 → 35.5 | 69 → 68 |
+| | Blocks, strong | 27.4 → 27.3 | 35.5 → 36.1 | 69 → 71 |
+
+So noise and tapes gain a lot. From a small file little can be won back: blocks are evened out, which looks calmer but is hardly closer to the original.
+
 **Which network enlarges.** 16 photographs (Kodak) halved and enlarged again, closeness of the brightness to the original in dB, higher is better. "Web" and "poor" were saved as JPEG in between:
 
 | | Clean | Web | Poor |
@@ -465,6 +479,9 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 - **Letting the earliest pictures go first on the Neural Engine.** One call at a time halves the speed, two cost a tenth, three change nothing. The four windows need their overlap.
 - **Motion estimation on the graphics chip too.** Slower with three mosaics.
 - **Longer windows while watching.** Slower.
+- **Ready-made filters for old videos.** FFmpeg's `nlmeans`, `bm3d`, `atadenoise`, `dctdnoiz` and `deblock`, each with several strengths, on videos made worse on purpose: against noise none came as near to the original as following the movement does, and where they took much away, they blurred. Against blocks they hardly changed anything.
+- **Fine lines from the network alone, in every picture.** Half of its change laid over the cleaned picture is closer to the original than all of it, and seeing every eighth picture is nearly as good as seeing each.
+- **Letting the brightness guide the colours of a tape** (a guided filter). It makes colourful pictures dull. Now only the edges that the brightness has are added.
 - **Patches with 10 bits for 10-bit video.** The browser treats them differently from the video; 8 bits match far better.
 - **Enlarging on the graphics chip as well** when the Neural Engine is busy. No faster: the graphics chip has enough to do with the rest.
 - **Listening once more after the last word that was heard,** in the hope of a sentence the speech model had skipped in the noise. It found one short sentence in two of five tries, and needed an eighth more passes.
