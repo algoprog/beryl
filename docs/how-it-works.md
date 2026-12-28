@@ -105,11 +105,26 @@ Changing a switch starts again from the picture on screen, which stays until the
 
 `own.js` holds what somebody has set for the video that is open, and keeps what differs from the usual with its entry in the history. The tabs are `panel-picture.js` and `panel-sound.js`. A copy can get the same: `lookOf` and `soundOf` say it in the engine's words.
 
-- **Colours.** `tone.js` turns the four sliders into numbers: red, green and blue each become `gain · x^power + lift`, then each is mixed from all three. The same few numbers go to the shader that draws the player's picture (`render.js`), to an SVG filter where there is no WebGL and in Chrome, and to the engine for copies (`look.cpp`). So they look alike everywhere: against the formula, the player is 0.25 of 255 off on average, a copy 0.3 to 1.2 after it was encoded.
+- **Colours.** `tone.js` turns the five sliders into numbers: red, green and blue each become `gain · x^power + lift`, then each is mixed from all three. The same few numbers go to the shader that draws the player's picture (`render.js`), to an SVG filter where there is no WebGL and in Chrome, and to the engine for copies (`look.cpp`). So they look alike everywhere: against the formula, the player is 0.25 of 255 off on average, a copy 0.3 to 1.2 after it was encoded.
 - **Zoom, turning, shape.** `layout()` in `controls.js` works out where the whole picture lies and which part of it is in the window. A copy gets that part (`seen`).
 - **Stripes.** In a recording from television or a camcorder every picture holds two halves, its even lines and its odd ones, taken a moment apart. `fields.cpp` makes a whole picture of each half, with the method of FFmpeg's `bwdif`: from the lines above and below, and from the halves before and after. Then it moves as smoothly as it was filmed. This comes before everything else, so restoring, super-resolution and 60 fps get whole pictures too. It is done for files that say so themselves, or for any if somebody wants it; then what can be seen in the pictures decides which half comes first. The video chips' decoders say nothing about halves, so FFmpeg decodes such files.
 - **Sound.** `sound-worklet.js` has an equaliser, the clearer voices (what is the same on both sides is mostly speech: it is raised around 2800 Hz, the rest is lowered) and the loudness, with a limiter that looks 5 ms ahead: whatever goes in, nothing comes out above 97 %. `sound.cpp` does the same for copies, line by line; the two differ by less than 0.0000001.
 - **Another track, or a delay,** is up to the engine: it makes the stream with that sound (`audio`, `delay`), also for files the browser could play by itself.
+- **Faded colours** (`faded.js`). The button takes twelve small pictures from all over the video and looks for the darkest and the brightest there is, leaving out the two thousandths at either end. Curve and lift come from these, the cast from what dark and bright places have in common, and how pale it is from its most colourful places. Then it sets the five sliders. If there is black and white in the video, nothing has faded: a cast alone can be the evening sun, so it is no sign.
+
+## Old videos and small files
+
+Noise, blocks and what tapes do are taken out by the processor, alike on every computer (`clean.cpp`, `tape.cpp`). A network draws fine lines again (`finer.cpp`). `Refresher` puts it all in a row: the flicker of tapes, noise and blocks, fine lines, the colours of tapes. That comes after the restoring, and before super-resolution and 60 fps.
+
+- **Where things move** (`follow.cpp`). Each block of 8 × 8 pixels is looked for in the pictures before and after, from coarse to fine, to an eighth of a pixel.
+- **What they agree on is the picture.** Up to three pictures to either side are moved to where they show the same, and mixed. Each counts by how well it fits, in cells of 4 × 4: where something new comes into sight, only the picture itself counts.
+- **Small waves.** The mixed picture is taken apart into waves, in squares of 8 × 8 that lie over each other, and those up to 2.6 times as large as what is left of the noise are taken out.
+- **How much there is to take.** Noise is what neighbours differ in where they agree best, by brightness: dark places have more. What coarse storing adds can't be measured, but it is known: the file says how coarsely each picture was stored. FFmpeg tells it for H.264, VP9 and the MPEG kinds (`AV_CODEC_EXPORT_DATA_VIDEO_ENC_PARAMS`), only from its own decoders, so these videos don't go through VideoToolbox then.
+- **Fine lines.** The network is Real-ESRGAN's small one, which was made for photographs that have been stored coarsely, blurred and saved again. It makes a picture four times as large; here its last step gives the average, so the size stays. Half of what it changes is taken: all of it would wipe out what it does not know. It is too slow for every picture while watching. So it sees every second to twenty-fourth one, as often as the chip can, and what it changed moves along to those in between. That flickers less, too. A large picture is shown to it smaller, because what coarse storing does to such a picture is larger as well.
+- **Tapes.** `Evener` brings the brightness of a picture to that of its neighbours, by the same number of them before and after, so that a fade stays a fade. It comes first, because all the rest compares pictures. `Tints` moves the colours to where the brightness explains them best, and gives them back the edges that the brightness still has, never beyond the colours that are there.
+- **10 bits.** A clean sky has more steps than 8 bits can hold. So copies with HEVC and ProRes get 10. Elsewhere a fixed pattern is added before rounding (`kGrain`), which is too fine to be seen.
+- **What is pixelated stays so.** Squares are no noise, and the network takes them for a drawing with sharp edges. `tests/clean.py` holds it to that, with everything switched on: what is behind them stays as hidden as before.
+- **When a computer is too slow:** `keepsUp` says beforehand whether a video of that size can be cleaned while it plays (`can.clean` in what `probe` says). If the chip can't draw fine lines fast enough, or gets the network wrong, more of the blocks is taken out instead, and the tab says so (`streamWithout`).
 
 ## FlashVSR
 
@@ -318,11 +333,12 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 
 | Command | Fields | |
 |---|---|---|
-| `probe` | `path`, `watch`, `width`, `height` | what is in a file, and whether super-resolution and 60 fps would change it on a screen of that size (`can`) |
+| `probe` | `path`, `watch`, `width`, `height` | what is in a file, and whether super-resolution and 60 fps would change it on a screen of that size, and whether it can be cleaned while it plays (`can`) |
 | `watch`, `unwatch` | `path`, `time`, `ahead`, `reach`, `reserve`, `gen`, `fields` | restore from `time` on, always `ahead` seconds in front of the playhead, and up to `reach` seconds until `reserve` patches are ready |
 | `playhead` | `time`, `place` | where the player is |
 | `stream`, `streamStop` | `path`, `time`, `stream`, `place` | the file as an MP4 stream the browser can play. There is one stream for each `place`: the player (empty), the original next to it (`beside`), a page (`web:…`) |
 | | `finished`, `restore`, `upscale`, `smooth`, `width`, `height`, `ahead`, `reach`, `reserve`, `sound`, `exact` | finished video. `exact`: begin with the first picture after `time`, not with the one on screen then |
+| | `clean` | what to do about an old video: `noise` and `blocks` (0 to 2, where 1 takes away as much as there is), `fine` (draw fine lines), `tape`. For `convert` and `tv` it is part of `look` |
 | | `hevc` | whether the player can play HEVC. If not, everything it gets is H.264 |
 | | `fields`, `audio`, `delay` | what to do with pictures that hold two halves: `off`, `auto` (where the file says so) or `on`; which sound; how many seconds later it comes |
 | `tv` | `stream`, `path`, `zero`, `length`, `pieces`, `first`, `width`, `height`, `most`, and what is to be done as for `convert` | video for a TV, in pieces of two seconds, from number `first` on. `zero`: the time of the first picture; `most`: pictures a second at most |
@@ -345,7 +361,7 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 
 | Kind | Payload |
 |---|---|
-| `J` | JSON: answers (with the command's `id`) and events (`loading`, `ready`, `restored`, `streamInfo`, `streamEnd`, `streamFailed`, `want`, `better`, `progress`, `converted`, `subtitleHead`, `subtitleLines`, `subtitleEnd`…) |
+| `J` | JSON: answers (with the command's `id`) and events (`loading`, `ready`, `restored`, `streamInfo`, `streamEnd`, `streamFailed`, `streamWithout`, `want`, `better`, `progress`, `converted`, `subtitleHead`, `subtitleLines`, `subtitleEnd`…) |
 | `P` | a patch: 48-byte head (`gen`, `scene`, `time`, `pts`, `x`, `y`, `w`, `h`, sizes), 8-bit 4:2:0 picture of 256×256, mask of 128×128 |
 | `S` | a subtitle that is a picture: 48-byte head (`track`, 0, `from`, `to`, the canvas's width and height, `x`, `y`, `w`, `h`), PNG |
 | `T` | `u32` id, the bytes asked for (JPEG, font) |

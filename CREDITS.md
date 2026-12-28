@@ -8,6 +8,7 @@ Beryl is free software under the [GNU Affero General Public License 3.0](LICENSE
 | [BasicVSR++](https://ckkelvinchan.github.io/projects/BasicVSR++), through [MMagic](https://github.com/open-mmlab/mmagic) | The design of the restoration network | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) | The design of the detection network | AGPL-3.0 |
 | [QuickSRNet](https://arxiv.org/abs/2303.04336), from Qualcomm's [AIMET Model Zoo](https://github.com/quic/aimet-model-zoo) | Super-resolution: the small and medium networks, converted | [BSD 3-Clause](licenses/QuickSRNet.txt) |
+| [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), its small network for all kinds of pictures (realesr-general-x4v3) | Small files: draws their fine lines again, converted | [BSD 3-Clause](licenses/Real-ESRGAN.txt) |
 | [RIFE](https://github.com/hzwer/Practical-RIFE) 4.25 lite, as published with [vs-rife](https://github.com/HolyWu/vs-rife) | 60 fps: the network that finds the motion between two pictures, converted | [MIT](licenses/RIFE.txt) |
 | [FFmpeg](https://ffmpeg.org) 9.1, built with its GPL parts | Reading and writing files, decoding and encoding | [GPL-3.0](licenses/GPL-3.0.txt) |
 | [dav1d](https://code.videolan.org/videolan/dav1d) 1.5.5 | Decoding AV1 | [BSD 2-Clause](licenses/dav1d.txt) |

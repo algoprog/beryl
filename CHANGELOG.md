@@ -2,6 +2,16 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.15.0 · 28 December 2026
+
+Old videos and small files look better. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
+
+- **Noise,** mostly in dark scenes, goes away: Beryl compares each picture with those before and after it, and keeps what they agree on.
+- **Blocks and smeared areas,** as in small files, are evened out. "Strong" also draws the fine lines again that such a file has lost.
+- **Tapes:** the light no longer flickers, and the colours are back where they belong.
+- **Faded colours:** one button finds what is missing in black, white and the colours of a video, and sets the sliders. There is a new one for tint, from green to pink.
+- **While you watch and in copies,** in the tab "Picture" and in the window for converting, also for a whole folder, and together with restoring, super-resolution and 60 fps.
+
 ## 1.14.0 · 28 December 2026
 
 Your phone as the remote. [Which file is the right one](https://github.com/algoprog/beryl#get-it)

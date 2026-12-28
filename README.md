@@ -97,10 +97,12 @@ The button with the sliders at the bottom right opens the panel for these. What 
 
 **Picture**
 
-- **Brightness, contrast, colour, warmth.** A double-click on a slider puts it back. While you compare (`C`), the original is on the left of the line.
+- **Brightness, contrast, colour, warmth, tint.** A double-click on a slider puts it back. While you compare (`C`), the original is on the left of the line.
+- **Bring Back Faded Colours** looks through the video and sets these five for you: black becomes black again, white white, and the cast of old film and tapes goes away. If nothing has faded, it says so and changes nothing.
 - **Zoom** up to 400%: with the slider, with two fingers, or with `⌘+` and `⌘−`. Drag the picture to move it. "Fill the window" leaves no black bars and cuts off what does not fit.
 - **Turn Left, Turn Right, Mirror,** and **Shape** for a picture that is too wide or too narrow.
-- **Old recordings** from television and camcorders have fine stripes where something moves. Beryl sees that by itself, takes them out, and shows twice as many pictures a second, as a television does. If it is wrong about a video, choose "Remove" or "Leave".
+- **Old videos and small files:** see [below](#old-videos-and-small-files).
+- **Stripes:** recordings from television and camcorders have fine ones where something moves. Beryl sees that by itself, takes them out, and shows twice as many pictures a second, as a television does. If it is wrong about a video, choose "Remove" or "Leave".
 
 **Sound**
 
@@ -109,6 +111,22 @@ The button with the sliders at the bottom right opens the panel for these. What 
 - **Equaliser:** eight ready-made ones, such as Voices, Music, Films and More bass.
 - **Track,** if the video has several, such as other languages.
 - **Timing:** when the sound comes too early or too late, in steps of 0.05 seconds.
+
+## Old videos and small files
+
+In the tab **Picture**, for the video you watch, and in the window for converting, for copies. While the video plays, `C` shows the original beside it.
+
+| What bothers you | What to switch on |
+|---|---|
+| It crawls and shimmers, mostly in dark scenes | **Noise.** Beryl compares each picture with those before and after it: what they agree on is the picture, the rest is noise |
+| Small squares, smeared areas, dirt around edges, as in small files | **Blocks.** "Strong" also draws the fine lines again that such files have lost, as they might have been |
+| It is from a tape: the light flickers, colours run over the edges of things | **Tape.** Good together with "Noise" |
+| Pale, yellowish or pinkish | The button **Bring Back Faded Colours** |
+
+- **All of it goes together** with restoring, super-resolution, 60 fps, the small player and a TV.
+- **How fast it is:** on a Mac with an M2 Pro, Full HD with 30 pictures a second can be cleaned while it plays, and smaller videos several times as fast. If a video is too large for your computer, the tab says so. A copy can always be cleaned.
+- **It does not work wonders.** What a small file has lost is gone. "Strong" draws what is likely, so letters that can hardly be read may come out wrong. Start with "Normal".
+- **What is pixelated stays pixelated** here. That is what Restore is for.
 
 ## Playlist, chapters and speed
 

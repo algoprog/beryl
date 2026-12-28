@@ -138,13 +138,23 @@ Super-resolution and 60 fps use three more:
 v/bin/python engine/models/convert_enhancer.py quicksrnet_small_2x_checkpoint_float32.pth.tar quicksrnet_medium_2x_checkpoint_float32.pth.tar flownet_v4.25.lite.pkl engine/resources/models
 ```
 
-The ones for Windows, Linux and Intel Macs are made from the same six files. They take the place of the Mac's in this folder; both have the name of their kind and a number in its file `version` (`core-ml-1`, `vulkan-1`):
+And one that draws the fine lines of small files again:
+
+| File | SHA-256 |
+|---|---|
+| [`realesr-general-x4v3.pth`](https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth) | `8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292` |
 
 ```sh
-v/bin/python engine/models/convert_vulkan.py FOLDER-WITH-THE-SIX-FILES engine/resources/models
+v/bin/python engine/models/convert_finer.py realesr-general-x4v3.pth engine/resources/models
 ```
 
-`convert_enhancer.py` checks the sums and reads nothing but the numbers from the files, so it needs no torch, and nothing in them can run. Convert on the kind of Mac the app will run on, and compare: the Neural Engine can get a network wrong that is right on the processor (see "Easy to get wrong" in [How it works](how-it-works.md)).
+The ones for Windows, Linux and Intel Macs are made from the same seven files. They take the place of the Mac's in this folder; both have the name of their kind and a number in its file `version` (`core-ml-2`, `vulkan-2`):
+
+```sh
+v/bin/python engine/models/convert_vulkan.py FOLDER-WITH-THE-SEVEN-FILES engine/resources/models
+```
+
+`convert_enhancer.py` and `convert_finer.py` check the sums and read nothing but the numbers from the files, so they need no torch, and nothing in them can run. Convert on the kind of Mac the app will run on, and compare: the Neural Engine can get a network wrong that is right on the processor (see "Easy to get wrong" in [How it works](how-it-works.md)).
 
 ### The models that make subtitles
 
