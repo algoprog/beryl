@@ -11,9 +11,7 @@ constexpr int kWhole = 32;                   // how much the picture itself coun
 constexpr double kAlike = 1.128;             // how far two pictures with noise of 1 are apart, on average
 constexpr double kLeast = 0.35;              // below that it is taken for this much
 constexpr double kWaves = 2.6;               // waves up to so many times the noise are taken out
-
-/// More of them than hands(), because this is far more work than anything else the processor does here.
-Hands& many() { static Hands h(clampv((int)std::thread::hardware_concurrency() - 3, 1, 7)); return h; }
+constexpr double kUnknown = 3;               // errors of storing, where nothing says how large they are
 
 /// The sum of what two squares are apart; with S = 2 from every second row.
 template <int W, int H, int S = 1> inline int apart(const uint8_t* __restrict a, ptrdiff_t as, const uint8_t* __restrict b, ptrdiff_t bs) { uint32_t s = 0; for (int y = 0; y < H; y += S, a += S * as, b += S * bs) for (int x = 0; x < W; x++) { const int d = a[x] - b[x]; s += (uint32_t)(d < 0 ? -d : d); } return (int)s * S; }
@@ -65,12 +63,11 @@ EIGHT void unwave(N8* b) {
 /// Rows become columns.
 EIGHT void turned(N8* a) { for (int n = 0; n < 3; n++) { N8 t[8]; for (int i = 0; i < 4; i++) { t[2 * i] = __builtin_shufflevector(a[i], a[i + 4], 0, 8, 1, 9, 2, 10, 3, 11); t[2 * i + 1] = __builtin_shufflevector(a[i], a[i + 4], 4, 12, 5, 13, 6, 14, 7, 15); } for (int i = 0; i < 8; i++) a[i] = t[i]; } }
 
-/// 8 bits hold fewer steps than a clean picture has. These numbers, added before rounding, keep steps from being seen in skies and dark walls.
-constexpr uint8_t kGrain[8][8] = {{0, 128, 32, 160, 8, 136, 40, 168}, {192, 64, 224, 96, 200, 72, 232, 104}, {48, 176, 16, 144, 56, 184, 24, 152}, {240, 112, 208, 80, 248, 120, 216, 88}, {12, 140, 44, 172, 4, 132, 36, 164}, {204, 76, 236, 108, 196, 68, 228, 100}, {60, 188, 28, 156, 52, 180, 20, 148}, {252, 124, 220, 92, 244, 116, 212, 84}};
-
 }  // namespace
 
-Cleaning Cleaning::of(const Json& j) { Cleaning c; c.noise = clampv(j["noise"].num(0), 0., 2.); c.blocks = clampv(j["blocks"].num(0), 0., 2.); return c; }
+Hands& many() { static Hands h(clampv((int)std::thread::hardware_concurrency() - 3, 1, 7)); return h; }
+
+Cleaning Cleaning::of(const Json& j) { Cleaning c; c.noise = clampv(j["noise"].num(0), 0., 2.); c.blocks = clampv(j["blocks"].num(0), 0., 2.); c.tape = j["tape"].boolean(); return c; }
 
 void Cleaner::Plane::size(int width, int height, int u) { w = width; h = height; unit = u; s = (w + 2 * kEdge) * u; v.resize((size_t)s * (h + 2 * kEdge)); }
 
@@ -202,11 +199,11 @@ void Cleaner::put(const Pixels& d) {
 }
 
 bool Cleaner::make(size_t at, const Out& out) {
-  const Seen& a = *seen_[at]; const double t0 = now(); ColorInfo c = a.f->color; c.bits = bits_; const FramePtr o = be_.blank(*a.f, w_, h_, c); if (!o) return false; std::vector<size_t> who; for (int d = 1; d <= reach_; d++) { if (at >= (size_t)d) who.push_back(at - (size_t)d); if (at + (size_t)d < seen_.size()) who.push_back(at + (size_t)d); } const size_t n = who.size(), all = (size_t)bw_ * 8 * bh_ * 8 * (deep_ ? 2 : 1), cells = left_.size();
+  const Seen& a = *seen_[at]; const double t0 = now(), coarse = (a.f->coarse < 0 ? kUnknown : a.f->coarse) * c_.blocks; ColorInfo c = a.f->color; c.bits = bits_; const FramePtr o = be_.blank(*a.f, w_, h_, c); if (!o) return false; std::vector<size_t> who; for (int d = 1; d <= reach_; d++) { if (at >= (size_t)d) who.push_back(at - (size_t)d); if (at + (size_t)d < seen_.size()) who.push_back(at + (size_t)d); } const size_t n = who.size(), all = (size_t)bw_ * 8 * bh_ * 8 * (deep_ ? 2 : 1), cells = left_.size();
   for (size_t i = 0; i < n; i++) { Other& q = others_[i]; if (q.y.size() != all) { q.y.resize(all); q.c.resize(all / 2); q.e.resize(cells); q.ec.resize(cells); q.k.resize(cells); } } const int rows = bh_;
   many().run((int)n, [&](int i) { find(a, *seen_[who[(size_t)i]], others_[(size_t)i]); }); many().run((int)n * rows, [&](int i) { const Seen& b = *seen_[who[(size_t)(i / rows)]]; Other& q = others_[(size_t)(i / rows)]; if (deep_) fetch<uint16_t>(a, b, q, i % rows); else fetch<uint8_t>(a, b, q, i % rows); }); if (n) guess(a, n);
   // How much is to go: the noise, and what coarse storing brought.
-  for (size_t i = 0; i <= kBins; i++) all_[i] = std::sqrt(std::pow(sigma_[i] * c_.noise, 2) + std::pow(a.coarse * c_.blocks, 2)); tintAll_ = std::sqrt(std::pow(tint_ * c_.noise, 2) + std::pow(a.coarse * 0.6 * c_.blocks, 2));
+  for (size_t i = 0; i <= kBins; i++) all_[i] = std::sqrt(std::pow(sigma_[i] * c_.noise, 2) + std::pow(coarse, 2)); tintAll_ = std::sqrt(std::pow(tint_ * c_.noise, 2) + std::pow(coarse * 0.6, 2));
   for (int i = 0; i < 256; i++) { const double f = clampv((i + 0.5) * kBins / 256 - 0.5, 0., kBins - 1.); const auto k = (size_t)f; by_[(size_t)i] = (float)(16 / std::pow(std::max(kLeast, all_[k] + (f - (double)k) * (all_[std::min(k + 1, (size_t)kBins - 1)] - all_[k])), 2)); }
   many().run((int)n * rows, [&](int i) { weigh(a, others_[(size_t)(i / rows)], i % rows); }); many().run(rows, [&](int j) { if (deep_) mix<uint16_t>(a, n, j); else mix<uint8_t>(a, n, j); });
   { const Pixels d = be_.pixels(*o, true); if (!d.data[0]) return false; put(d); }
@@ -214,11 +211,21 @@ bool Cleaner::make(size_t at, const Out& out) {
   return out(o);
 }
 
-bool Cleaner::push(const FramePtr& f, double coarse, const Out& out) {
-  std::unique_ptr<Seen> s; if (!spare_.empty()) { s = std::move(spare_.back()); spare_.pop_back(); } else s = std::make_unique<Seen>(); s->f = f; s->coarse = coarse; const bool deep = f->color.bits > 8; if (seen_.empty()) deep_ = deep; if (deep != deep_ || f->width != w_ || f->height != h_ || !(deep ? see<uint16_t>(*s) : see<uint8_t>(*s))) return false;
+bool Cleaner::push(const FramePtr& f, const Out& out) {
+  std::unique_ptr<Seen> s; if (!spare_.empty()) { s = std::move(spare_.back()); spare_.pop_back(); } else s = std::make_unique<Seen>(); s->f = f; const bool deep = f->color.bits > 8; if (seen_.empty()) deep_ = deep; if (deep != deep_ || f->width != w_ || f->height != h_ || !(deep ? see<uint16_t>(*s) : see<uint8_t>(*s))) return false;
   seen_.push_back(std::move(s)); while (next_ + kFar < seen_.size()) { if (!make(next_, out)) return false; if (next_ >= kFar) { seen_.front()->f.reset(); spare_.push_back(std::move(seen_.front())); seen_.pop_front(); } else next_++; } return true;
 }
 
 bool Cleaner::finish(const Out& out) { while (next_ < seen_.size()) if (!make(next_++, out)) return false; seen_.clear(); next_ = 0; return true; }
+
+bool Refresher::push(const FramePtr& f, const Out& out) {
+  if (f->width != w_ || f->height != h_ || f->color.bits != in_) { // the first one, or a video that goes on in another size
+    if (w_ && !finish(out)) return false; w_ = f->width; h_ = f->height; in_ = f->color.bits; if (c_.tape) { even_ = std::make_unique<Evener>(be_, rate_); tints_ = std::make_unique<Tints>(be_, bits_); } if (c_.noise > 0 || c_.blocks > 0) clean_ = std::make_unique<Cleaner>(be_, c_, w_, h_, c_.tape ? 10 : bits_, live_ ? 0.7 / rate_ : 0);
+  }
+  return even_ ? even_->push(f, [&](const FramePtr& p) { return clean(p, out); }) : clean(f, out);
+}
+bool Refresher::clean(const FramePtr& f, const Out& out) { return clean_ ? clean_->push(f, [&](const FramePtr& p) { return last(p, out); }) : last(f, out); }
+bool Refresher::last(const FramePtr& f, const Out& out) { if (!tints_) return out(f); const FramePtr p = tints_->make(f); return p && out(p); }
+bool Refresher::finish(const Out& out) { if (even_ && !even_->finish([&](const FramePtr& p) { return clean(p, out); })) return false; return !clean_ || clean_->finish([&](const FramePtr& p) { return last(p, out); }); }
 
 }  // namespace lp
