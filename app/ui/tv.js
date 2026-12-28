@@ -3,7 +3,7 @@
 // the player (player.js) plays nothing here, and asks this for what it would have asked its <video>. All times are those of the TV: 0 is the
 // first picture.
 import { $, clamp, h, icon, lada, setIcon } from './lib.js';
-import { lookOf, soundOf } from './own.js';
+import { DIRTY, lookOf, soundOf } from './own.js';
 import { head, rows } from './panel.js';
 
 const OURS = 2500, LOADS = 15000, CALM = 700, AGAIN = 4000, SOON = 2.5; // milliseconds: how long what was done here counts more than what the TV says, and while it gets another video; how long nothing more has to change before the TV is told; between two times that it fetches the subtitles again. Seconds before a line in which it has to have it
@@ -53,7 +53,7 @@ export class Tv extends EventTarget {
     return { turn: this.#turn, path, zero: info.startTime || 0, length: info.duration, from: t, paused: !p.playing, rate: clamp(p.rate, ...SPEEDS), texts, text, make };
   }
   /** What is to be done to the picture and the sound, in the engine's words. What is seen of a larger picture goes by the shape of a TV. */
-  get #make() { const { player: p, controls } = this, { picture, sound } = p.own; return { ...p.make, look: lookOf({ ...picture, seen: controls.seen(1920, 1080) }), sound: { ...soundOf(sound), track: p.track } }; }
+  get #make() { const { player: p, controls } = this, { picture, sound } = p.own; return { ...p.make, look: lookOf({ ...picture, ...(!p.plan.clean && DIRTY) /* it would not keep up */, seen: controls.seen(1920, 1080) }), sound: { ...soundOf(sound), track: p.track } }; }
 
   // ---- what becomes of it ----
   #came(m) {

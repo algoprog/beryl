@@ -75,7 +75,7 @@ bool MediaStream::run(const std::string& path, double t, std::string& err) {
     const int64_t each = target.smooth ? target.step : std::max<int64_t>(1, (int64_t)std::llround(1 / (rd.fps() * av_q2d(rd.unit())))); auto collect = [&] { while (avcodec_receive_packet(enc, pkt) >= 0) { if (pkt->duration <= 0) pkt->duration = each; write(pkt, enc->time_base, vo); av_packet_unref(pkt); } };
     int shown = 0; auto show = [&](const FramePtr& c, int64_t pts) { std::lock_guard<std::mutex> l(outM); AVFrame* x = be_.toEncoder(*c, enc); x->pts = pts; avcodec_send_frame(enc, x); av_frame_free(&x); collect(); if (o_.finished && ++shown <= 48 && shown % 6 == 0) av_write_frame(out, nullptr); /* small parts first, so that it can start */ return !stop_; };
     std::unique_ptr<Enhancer> more; if (target.any()) { more = std::make_unique<Enhancer>(be_, target, rd.fps(), show); if (!more->start(err)) return false; }
-    std::unique_ptr<Refresher> fresh; if (clean) fresh = std::make_unique<Refresher>(be_, o_.cleaning, deep ? 10 : 8, rd.fps(), true); bool wanted = true; auto last = [&](const FramePtr& c) { return wanted = more ? more->push(c) : show(c, c->pts); }; const auto wrong = [&] { if (wanted && !stop_) err = fresh->why().empty() ? "The pictures could not be cleaned." : fresh->why(); return !err.empty(); };
+    std::unique_ptr<Refresher> fresh; if (clean) fresh = std::make_unique<Refresher>(be_, o_.cleaning, deep ? 10 : 8, rd.fps(), true); bool wanted = true; auto last = [&](const FramePtr& c) { return wanted = more ? more->push(c) : show(c, c->pts); }; const auto wrong = [&] { if (wanted && !stop_) err = "The pictures could not be cleaned."; return !err.empty(); }; bool said = false;
     while (hold()) {
       FramePtr f = rd.next(); if (!f) break; if (f->time < show0 - 1e-3) continue; at = f->time; at_ = at; if (pipe) pipe->setPlayhead(at);
       if (!header) { std::lock_guard<std::mutex> l(outM); if (!open(f.get())) { for (auto* p : held) av_packet_free(&p); return false; } for (auto* p : held) { audio(p); av_packet_free(&p); } held.clear(); }
@@ -83,6 +83,7 @@ bool MediaStream::run(const std::string& path, double t, std::string& err) {
       std::vector<PatchPtr> ps;
       if (pipe) { std::unique_lock<std::mutex> l(m_); cv_.wait(l, [&] { return stop_ || !error_.empty() || ready_ > f->time + 1e-6; }); if (stop_) break; if (!error_.empty()) { err = error_; return false; } auto it = patches_.find(f->pts); if (it != patches_.end()) ps = std::move(it->second); patches_.erase(patches_.begin(), patches_.upper_bound(f->pts)); }
       FramePtr c = be_.composite(f, ps, fresh ? f->color.bits : deep ? 10 : 8); if (!c) continue; if (fresh ? !fresh->push(c, last) : !last(c)) { if (fresh && wrong()) return false; break; }
+      if (fresh && !said) { said = true; if (!fresh->without().empty()) info_(Json::object({{"event", "streamWithout"}, {"error", fresh->without()}})); }
     }
     if (fresh && wanted && !stop_ && !fresh->finish(last) && wrong()) return false;
     if (more && !stop_ && !more->finish()) { err = "The pictures could not be made larger or smoother."; return false; } more.reset();

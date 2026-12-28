@@ -27,7 +27,7 @@ class Finer : Follower {
   std::mutex m_; std::condition_variable cv_; std::deque<std::shared_ptr<Key>> jobs_; int busy_ = 0, every_ = 1; double took_ = 0; bool stop_ = false; std::thread th_; // up to here guarded by m_
   std::vector<float> rgb_, sum_, many_, x_, y_; // only for the thread
   Finer(Backend& be, const View& v, int w, int h, int bits, double rate, bool live, std::unique_ptr<FinerNet> net);
-  static View look(int w, int h, double most); void smaller(const Pixels& p, int which); void pace(); void work(); bool draw(Key& k); bool give(bool over, const Out& out); bool make(const Given& g, const Key& a, const Key* b, const Out& out);
+  static View look(int w, int h, double most, double one); void smaller(const Pixels& p, int which); void pace(); void work(); bool draw(Key& k); bool give(bool over, const Out& out); bool make(const Given& g, const Key& a, const Key* b, const Out& out);
 };
 
 }  // namespace lp

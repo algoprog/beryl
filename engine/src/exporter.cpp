@@ -186,7 +186,7 @@ void Redraw::size(int w, int h, int& width, int& height) const { const double k 
 /// All that makes a difference to the finished pictures. The pieces of a video that has changed since, or was to look otherwise, are of no use.
 static std::string keyOf(const ExportOptions& o) {
   int64_t size = 0, time = 0; fileStamp(o.input, size, time); const Look& l = o.look; std::string s = o.input; auto add = [&](double v) { char b[40]; snprintf(b, sizeof b, " %.9g", v); s += b; };
-  for (double v : {3. /* how pieces are made */, (double)size, (double)time, o.start, o.end, o.quality, (double)o.restore, (double)o.stride, (double)o.fields, (double)o.extras.smooth, (double)o.redraw.longer, (double)o.redraw.shorter, o.cleaning.noise, o.cleaning.blocks, (double)o.cleaning.tape, l.gain, l.power, l.lift, (double)l.turn, (double)l.mirror, l.left, l.top, l.width, l.height, l.shape}) add(v); for (double v : l.mix) add(v); return s + " " + o.codec + " " + o.redraw.model.substr(o.redraw.model.find_last_of('/') + 1);
+  for (double v : {3. /* how pieces are made */, (double)size, (double)time, o.start, o.end, o.quality, (double)o.restore, (double)o.stride, (double)o.fields, (double)o.extras.smooth, (double)o.redraw.longer, (double)o.redraw.shorter, o.cleaning.noise, o.cleaning.blocks, (double)o.cleaning.fine, (double)o.cleaning.tape, l.gain, l.power, l.lift, (double)l.turn, (double)l.mirror, l.left, l.top, l.width, l.height, l.shape}) add(v); for (double v : l.mix) add(v); return s + " " + o.codec + " " + o.redraw.model.substr(o.redraw.model.find_last_of('/') + 1);
 }
 
 /// Says every second how far FlashVSR+ is. The pictures come 16 at a time, so in between it goes by how long those before them took.

@@ -30,6 +30,8 @@ EIGHT void turned(N8* a) { for (int n = 0; n < 3; n++) { N8 t[8]; for (int i = 0
 
 Cleaning Cleaning::of(const Json& j) { Cleaning c; c.noise = clampv(j["noise"].num(0), 0., 2.); c.blocks = clampv(j["blocks"].num(0), 0., 2.); c.fine = j["fine"].boolean(); c.tape = j["tape"].boolean(); return c; }
 
+bool Cleaning::keepsUp(int width, int height, double rate) { return (double)width * height * rate <= 18.5e6 * many().size(); } // (measured with all of it on, while other programs were busy, too: seven do 1080p with 60 pictures a second)
+
 Cleaner::Cleaner(Backend& be, const Cleaning& c, int w, int h, int bits, double time) : Follower(w, h), be_(be), c_(c), bits_(bits), time_(time), reach_(kFar) {
   const size_t cells = (size_t)bw_ * 2 * bh_ * 2, all = cells * 16; grey_.resize(all); colours_.resize(all / 2); left_.resize(cells); others_.resize(2 * kFar); if (time_ > 0) { const double busy = (double)w * h / time_ / 1e6; reach_ = busy < 35 ? 3 : busy < 90 ? 2 : 1; if (busy > 90) step_ = 8; }
 }
@@ -128,7 +130,7 @@ bool Cleaner::finish(const Out& out) { while (next_ < seen_.size()) if (!make(ne
 bool Refresher::push(const FramePtr& f, const Out& out) {
   if (f->width != w_ || f->height != h_ || f->color.bits != in_) { // the first one, or a video that goes on in another size
     if (w_ && !finish(out)) return false; w_ = f->width; h_ = f->height; in_ = f->color.bits; if (c_.tape) { even_ = std::make_unique<Evener>(be_, rate_); tints_ = std::make_unique<Tints>(be_, bits_); }
-    if (c_.fine) { fine_ = Finer::make(be_, w_, h_, c_.tape ? 10 : bits_, rate_, live_, why_); if (!fine_) return false; } if (c_.noise > 0 || c_.blocks > 0 || (c_.fine && in_ < 10)) clean_ = std::make_unique<Cleaner>(be_, c_, w_, h_, c_.tape || c_.fine ? 10 : bits_, live_ ? 0.7 / rate_ : 0);
+    if (c_.fine) { fine_ = Finer::make(be_, w_, h_, c_.tape ? 10 : bits_, rate_, live_, without_); if (!fine_) { logf("no fine lines: %s", without_.c_str()); c_.fine = false; c_.blocks = std::max(c_.blocks, 1.5); } } if (c_.noise > 0 || c_.blocks > 0 || (c_.fine && in_ < 10)) clean_ = std::make_unique<Cleaner>(be_, c_, w_, h_, c_.tape || c_.fine ? 10 : bits_, live_ ? 0.7 / rate_ : 0);
   }
   return even_ ? even_->push(f, [&](const FramePtr& p) { return clean(p, out); }) : clean(f, out);
 }

@@ -2,13 +2,15 @@
 // Plays a file while the engine improves it in advance. Two ways, depending on what is switched on:
 // - Restoring alone: the file itself plays and restored patches are drawn over it, so all the rest stays exactly as it is. The
 //   engine is 15 seconds ahead at least, and minutes where little is pixelated.
-// - Super-resolution or 60 pictures a second: these change every picture, so the engine makes finished video and that plays.
+// - Super-resolution, 60 pictures a second, or an old video that is cleaned: these change every picture, so the engine makes finished
+//   video and that plays.
 // What is set for one video only (own.js) is added while it is drawn and heard. For another sound track, sound that comes sooner or
 // later, and recordings with stripes, the engine writes the file anew while it plays.
 // All times here are the video's own (0 = start); the engine uses the container's, which may start elsewhere (`offset`).
 import { Beside } from './beside.js';
 import { clamp, errorText, lada, screenSize } from './lib.js';
 import { viewOn } from './render.js';
+import { cleanOf } from './own.js';
 import { shaped, Sound } from './sound.js';
 import { hevc, StreamSource } from './stream.js';
 import { tone } from './tone.js';
@@ -30,7 +32,7 @@ export class Player extends EventTarget {
     on('loadedmetadata', () => { if (this.file && !video.videoWidth) this.#mediaError(); }); on('error', () => this.#mediaError()); on('ended', () => this.finish());
     setInterval(() => { if (this.tv) { if (this.file?.info) { if (this.part) this.#around(); this.tv.beat(); video.dispatchEvent(new Event('timeupdate')); /* for the panel */ } return; } if (this.file && !video.paused) this.#playhead(); const t = video.currentTime, still = !!this.file && !video.paused && !video.seeking && t === this.beat; this.beat = t; if (still !== this.still) { this.still = still; this.#changed(); } }, 250);
   }
-  #reset() { this.wantPlay = false; this.waiting = false; this.loading = false; this.error = ''; this.notice = ''; this.offset = 0; this.gen = 0; this.range = null; this.frames = new Map(); this.bytes = 0; this.shown = -1; this.speed = 0; this.marks = []; this.found = 0; this.stalls = 0; this.grew = 0; this.stream = null; this.playable = false; this.finished = false; this.broken = ''; this.lost = ''; this.dried = 0; this.again = null; this.part = null; this.within = false; this.chapters = []; }
+  #reset() { this.wantPlay = false; this.waiting = false; this.loading = false; this.error = ''; this.notice = ''; this.offset = 0; this.gen = 0; this.range = null; this.frames = new Map(); this.bytes = 0; this.shown = -1; this.speed = 0; this.marks = []; this.found = 0; this.stalls = 0; this.grew = 0; this.stream = null; this.playable = false; this.finished = false; this.broken = ''; this.unlined = '' /* why no fine lines are drawn */; this.lost = ''; this.dried = 0; this.again = null; this.part = null; this.within = false; this.chapters = []; }
   /** The computer's memory in bytes. A part of it holds finished patches: three quarters for what comes next, the rest for jumping back. */
   set memory(n) { this.keep = clamp(n / 20, 384 << 20, 1536 << 20); }
   set port(p) { p.onmessage = (e) => { const { kind, data } = e.data; if (kind === 'patch') this.#patch(data); else if (kind === 'media') { this.stream?.data(data); this.beside.stream?.data(data); } else if (kind === 'subtitle' || data.event.startsWith('subtitle')) this.subtitles?.take(kind, data); else this.#event(data); }; }
@@ -47,30 +49,30 @@ export class Player extends EventTarget {
   }
   /** What is switched on and changes something about this video. */
   #plan() {
-    const w = this.wants, { info } = this.file, { can } = info, { phase, without } = this.engine, more = !this.broken && !without && phase !== 'failed', { picture: { stripes }, sound: { track, delay } } = this.own, fields = stripes === 'on' ? 'on' : stripes === 'auto' && info.interlaced ? 'auto' : 'off';
-    return { restore: w.restore && !without, upscale: more && w.upscale && can.upscale, smooth: more && w.smooth && can.smooth && fields === 'off', fields, audio: info.audio.some((a) => a.index === track) ? track : -1, delay: Math.round((delay - this.sound.late) * 100) / 100 };
+    const w = this.wants, { info } = this.file, { can } = info, { phase, without } = this.engine, works = !this.broken && phase !== 'failed', more = works && !without, { picture, sound: { track, delay } } = this.own, { stripes } = picture, clean = works && can.clean && cleanOf(picture), fields = stripes === 'on' ? 'on' : stripes === 'auto' && info.interlaced ? 'auto' : 'off';
+    return { restore: w.restore && !without, upscale: more && w.upscale && can.upscale, smooth: more && w.smooth && can.smooth && fields === 'off', clean: clean ? JSON.stringify(clean) : '', fields, audio: info.audio.some((a) => a.index === track) ? track : -1, delay: Math.round((delay - this.sound.late) * 100) / 100 };
   }
   /** Each picture was recorded in two halves, one after the other: they become a picture each. */
   get halves() { return !!this.plan && this.plan.fields !== 'off'; }
   /** Pictures a second. */
   get fps() { const { fps } = this.file.info; return this.halves ? 2 * fps : fps; }
   #dress() { const { picture: p, sound } = this.own; this.view.adjust(tone(p), p.turn / 90, p.mirror); this.sound.set(shaped(sound)); }
-  #adjusted() { this.#dress(); clearTimeout(this.soon); if (this.tv && this.file?.info) { this.plan = this.#plan(); this.tv.adjusted(); } else if (this.file?.info) { const a = this.#plan(), b = this.plan; if (a.fields !== b.fields || a.audio !== b.audio) this.want({}); else if (a.delay !== b.delay) this.soon = setTimeout(() => this.want({}), 400); /* more of it may come */ } this.#changed(); }
+  #adjusted() { this.#dress(); clearTimeout(this.soon); if (this.tv && this.file?.info) { this.plan = this.#plan(); this.tv.adjusted(); } else if (this.file?.info) { const a = this.#plan(), b = this.plan; if (a.fields !== b.fields || a.audio !== b.audio || a.clean !== b.clean) this.want({}); else if (a.delay !== b.delay) this.soon = setTimeout(() => this.want({}), 400); /* more of it may come */ } this.#changed(); }
   /** Shows the file from `t` on, in the way `#plan` needs. The last picture stays until there is a new one. `kept`: the same pictures as before, so what is restored stays. */
   #load(t, kept = false) {
-    const { video, file: { info, path, url } } = this, first = info.startTime || 0, plan = this.#plan(), old = this.stream, tracks = info.audio.map((a) => a.index); if (this.tv) { this.plan = plan; this.offset = first; this.frame = 1 / (this.fps || 30); this.loading = false; this.tv.load(t); return this.#changed(); } this.stream = null; old?.close(); this.beside.close(); this.plan = plan; this.start = t; this.marks = []; this.speed = 0; this.stalls = 0; this.frame = 1 / (this.fps || 30);
+    const { video, file: { info, path, url } } = this, first = info.startTime || 0, plan = this.#plan(), old = this.stream, tracks = info.audio.map((a) => a.index); if (this.tv) { this.plan = plan; this.offset = first; this.frame = 1 / (this.fps || 30); this.loading = false; this.tv.load(t); return this.#changed(); } this.stream = null; old?.close(); this.beside.close(); this.plan = plan; this.start = t; this.marks = []; this.speed = 0; this.stalls = 0; this.unlined = ''; this.frame = 1 / (this.fps || 30);
     this.offset = this.playable ? Math.min(0, first) : first; // the browser keeps a file's own clock, unless it starts below zero
-    this.finished = this.view.finished = plan.upscale || plan.smooth; const upright = (w, h) => info.rotation % 180 ? [h, w] : [w, h]; this.pixels = this.finished ? null : upright(info.width, info.height); if (this.finished || !plan.restore) this.#unwatch(); else if (!kept || !this.gen) this.#watch(t);
+    this.finished = this.view.finished = plan.upscale || plan.smooth || !!plan.clean; const upright = (w, h) => info.rotation % 180 ? [h, w] : [w, h]; this.pixels = this.finished ? null : upright(info.width, info.height); if (this.finished || !plan.restore) this.#unwatch(); else if (!kept || !this.gen) this.#watch(t);
     if (this.playable && !this.finished && !this.halves && !plan.delay && (plan.audio < 0 || plan.audio === tracks[0])) video.src = url;
     else {
-      const { fields, delay } = plan, audio = plan.audio < 0 && this.playable ? tracks[0] ?? -1 : plan.audio /* the browser plays the first one */, options = { fields, delay, audio, ...(this.finished && { ...screenSize(plan.smooth ? 3200 : 3840), restore: plan.restore, upscale: plan.upscale, smooth: plan.smooth, finished: true, ahead: FINISHED, reach: this.#reach, reserve: this.#reserve() }) }, ours = (fn) => (x) => { if (s === this.stream) fn(x); };
-      const s = this.stream = new StreamSource(video, { engine: lada.engine, path, offset: this.offset, duration: info.duration, options }, { failed: ours((e) => this.#failed(errorText(e))), info: ours((m) => { if (this.finished) { this.pixels = upright(m.width, m.height); this.frame = 1 / m.fps; } }), grown: ours(() => this.#grown()), cut: () => !!this.lost }); s.start(t);
+      const { fields, delay } = plan, audio = plan.audio < 0 && this.playable ? tracks[0] ?? -1 : plan.audio /* the browser plays the first one */, options = { fields, delay, audio, ...(this.finished && { ...screenSize(plan.smooth ? 3200 : 3840), restore: plan.restore, upscale: plan.upscale, smooth: plan.smooth, ...(plan.clean && { clean: JSON.parse(plan.clean) }), finished: true, ahead: FINISHED, reach: this.#reach, reserve: this.#reserve() }) }, ours = (fn) => (x) => { if (s === this.stream) fn(x); };
+      const s = this.stream = new StreamSource(video, { engine: lada.engine, path, offset: this.offset, duration: info.duration, options }, { failed: ours((e) => this.#failed(errorText(e))), info: ours((m) => { if (this.finished) { this.pixels = upright(m.width, m.height); this.frame = 1 / m.fps; } }), without: ours((why) => { this.unlined = why; this.#changed(); }), grown: ours(() => this.#grown()), cut: () => !!this.lost }); s.start(t);
     }
     if (t > 0) video.currentTime = t; this.#next(); this.#compare();
   }
   #mediaError() { if (!this.file?.info || !this.video.getAttribute('src')) return; if (!this.stream) { const t = this.time + this.offset - (this.file.info.startTime || 0); this.playable = false; this.#load(Math.max(0, t)); } else this.#failed(this.video.error?.message || 'The video could not be decoded.'); }
   /** The engine's video did not work out. If it was finished video, the file may still play without that. */
-  #failed(text) { if (!this.finished) return this.#fail(text); this.broken = `Playing without super-resolution and 60 fps: ${text}`; this.#load(this.time); if (this.wantPlay) this.waiting = true; this.#settle(); }
+  #failed(text) { if (!this.finished) return this.#fail(text); const { upscale, smooth, clean } = this.plan, all = [upscale && 'super-resolution', smooth && '60 fps', clean && 'cleaning'].filter(Boolean); this.broken = `Playing without ${all.slice(0, -1).join(', ')}${all.length > 1 ? ' and ' : ''}${all.at(-1)}: ${text}`; this.#load(this.time); if (this.wantPlay) this.waiting = true; this.#settle(); }
   #fail(text) { this.#alone(); this.error = text; this.loading = false; this.wantPlay = false; this.video.pause(); this.#changed(); }
   /** `next`: another video is opened now. If this one is on a TV, so will that be. */
   close(next = false) {
@@ -127,7 +129,7 @@ export class Player extends EventTarget {
   /** Switches parts on or off: { restore, upscale, smooth }. Playing goes on from where it is. */
   want(w) {
     const { plan } = this; this.wants = { ...this.wants, ...w }; if (!this.file?.info || this.error) return this.#changed(); this.broken = ''; const now = this.#plan(), same = (...l) => l.every((k) => now[k] === plan[k]); if (same(...Object.keys(now))) return this.#changed(); if (this.tv) return this.#load(this.time);
-    if (this.finished || now.upscale || now.smooth || !same('fields', 'audio', 'delay')) this.#load(this.time, same('restore', 'fields') && !this.finished && !now.upscale && !now.smooth); else { this.plan = now; if (now.restore) this.#watch(this.time); else { this.#unwatch(); this.#show(true); } } if (this.wantPlay) this.waiting = true; this.#settle();
+    const remade = now.upscale || now.smooth || !!now.clean; if (this.finished || remade || !same('fields', 'audio', 'delay')) this.#load(this.time, same('restore', 'fields') && !this.finished && !remade); else { this.plan = now; if (now.restore) this.#watch(this.time); else { this.#unwatch(); this.#show(true); } } if (this.wantPlay) this.waiting = true; this.#settle();
   }
   play() { if (!this.file || this.error) return; const over = this.ended; if (this.tv) { this.wantPlay = true; if (over) this.seek(0); else this.tv.play(); return this.#changed(); } if (over) this.seek(0); this.wantPlay = true; this.waiting = true; this.#settle(); }
   pause() { this.wantPlay = false; this.tv?.pause(); this.#settle(); }

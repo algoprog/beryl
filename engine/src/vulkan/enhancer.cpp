@@ -7,6 +7,12 @@
 namespace lp {
 
 namespace {
+#ifdef __APPLE__
+constexpr char kWrong[] = "This Mac's graphics chip calculates wrongly. A newer macOS may help.";
+#else
+constexpr char kWrong[] = "The driver of this computer's graphics chip calculates wrongly. Installing its newest version usually helps.";
+#endif
+constexpr double kStuck = 1.5; // seconds: a chip that works on one thing for longer is stuck, says Windows, and starts it again
 constexpr int kTileW = 640, kTileH = 360, kEdge = 8, kLooks = 5, kCell[kLooks] = {32, 16, 8, 4, 1}, kLong = 960, kShort = 544;
 struct VulkanEnhanced : Enhanced { VkMat px, big /* its brightness enlarged: rows of 16-bit numbers without gaps. Empty: as it was */, rgb, feat; int w = 0, h = 0; /* of the brightness */ bool tall = false; float covers[2] = {0, 0}; };
 }  // namespace
@@ -94,9 +100,38 @@ bool EnhanceModels::load(bool upscale, bool between, std::string& err) {
     for (int i = 0; i < 4; i++) { const double t = now(); if (!up[1].run(*q, {{"x", x}}, {{"y", &y}}) || !q->go()) { err = "The graphics chip did not answer."; return false; } best = std::min(best, now() - t); } pixels = kTileW * kTileH / best;
   }
   if (between && !motion_) { if (!get(head, "motion_head")) return false; for (int i = 0; i < kLooks; i++) if (!get(look[i], "motion_" + std::to_string(i))) return false; }
-  if (!right(upscale, between)) { err = wrong_ = "The driver of this computer's graphics chip calculates wrongly. Installing its newest version usually helps."; return false; } up_ |= upscale; motion_ |= between; return true;
+  if (!right(upscale, between)) { err = wrong_ = kWrong; return false; } up_ |= upscale; motion_ |= between; return true;
 }
 
 std::unique_ptr<PictureMaker> makeVulkanMaker(std::shared_ptr<EnhanceModels> m, const EnhanceOptions& o) { return std::make_unique<VulkanMaker>(std::move(m), o); }
+
+// ---- fine lines ---------------------------------------------------------------------------------------------------------------
+
+bool EnhanceModels::redraw(int w, int h, const float* x, float* y) {
+  auto q = recorders.get(); const size_t n = (size_t)w * h; ncnn::Mat in; in.create(w, h, 1, gpu.half ? 8u : 16u, 4); if (in.empty()) return false; auto* s = (unsigned short*)in.data; auto* f = (float*)in.data;
+  for (size_t i = 0; i < n; i++) for (size_t c = 0; c < 4; c++) { const float v = c < 3 ? x[c * n + i] : 0; if (gpu.half) s[4 * i + c] = ncnn::float32_to_float16(v); else f[4 * i + c] = v; }
+  VkMat out; if (!finer.run(*q, {{"x", q->upload(in)}}, {{"y", &out}})) return false; const ncnn::Mat got = q->download(out); if (!q->go() || got.empty()) return false; const auto* t = (const unsigned short*)got.data; const auto* g = (const float*)got.data;
+  for (size_t i = 0; i < n; i++) for (size_t c = 0; c < 3; c++) y[c * n + i] = gpu.half ? ncnn::float16_to_float32(t[4 * i + c]) : g[4 * i + c]; return true;
+}
+
+/// Loads it, and tries it: how fast is this chip, and does the noise go from a known picture?
+bool EnhanceModels::loadFiner(std::string& err) {
+  std::lock_guard<std::mutex> l(m_); if (lines > 0) return true; if (!wrongLines_.empty()) { err = wrongLines_; return false; } if (!finer.load(gpu, dir_ + "/finer.param", dir_ + "/finer.bin", err)) return false;
+  constexpr int W = 336, H = 256; constexpr size_t n = (size_t)W * H; std::vector<float> clean(3 * n), x(3 * n), y(3 * n); uint32_t seed = 1; double best = 1e9, off[2] = {0, 0};
+  for (size_t i = 0; i < 3 * n; i++) { const auto at = (int)(i % n); clean[i] = (float)(Waves::at((int)(i / n), at % W, at / W) / 255); seed = seed * 1664525 + 1013904223; x[i] = clean[i] + (float)((int)((seed >> 16) % 25) - 12) / 255; }
+  for (int i = 0; i < 3; i++) { const double t = now(); if (!redraw(W, H, x.data(), y.data())) { err = wrongLines_ = "The graphics chip did not answer."; return false; } best = std::min(best, now() - t); if (i && best > kStuck) break; }
+  for (size_t i = 0; i < 3 * n; i++) { off[0] += std::fabs(x[i] - clean[i]) * 255 / (3 * n); off[1] += std::fabs(y[i] - clean[i]) * 255 / (3 * n); } const bool good = off[1] < off[0] / 3; logf("known picture, noise: %.1f before and %.1f after%s; %.0f ms", off[0], off[1], good ? "" : ", which is wrong", best * 1000);
+  if (!good) err = wrongLines_ = kWrong; else if (best > kStuck) err = wrongLines_ = "This computer's graphics chip is too slow for it."; if (!wrongLines_.empty()) return false; lines = n / best; return true;
+}
+
+class VulkanFiner : public FinerNet {
+ public:
+  explicit VulkanFiner(std::shared_ptr<EnhanceModels> m) : m_(std::move(m)) {}
+  bool run(int w, int h, const float* x, float* y) override { return m_->redraw(w, h, x, y); }
+  double speed() const override { return m_->lines; }
+ private:
+  std::shared_ptr<EnhanceModels> m_;
+};
+std::unique_ptr<FinerNet> makeVulkanFiner(std::shared_ptr<EnhanceModels> m, std::string& err) { if (!m->loadFiner(err)) return nullptr; return std::make_unique<VulkanFiner>(std::move(m)); }
 
 }  // namespace lp

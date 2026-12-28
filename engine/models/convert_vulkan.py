@@ -20,18 +20,19 @@ time; so have flows: x and y, and two more. Operations ncnn does not have are in
   motion_0 .. motion_4   x -> y. x is A and the moment, B and the blend so far, features of A, of B, eight features, motion (the first
                          look has only the first four). y, for each quarter of a cell: motion (4), features (8); then the blend of all
                          four quarters. The last look has no features
+  finer                  x (RGB) -> y: the same picture, better (convert_finer.py)
   detector_fast, _accurate    x (BGR) -> for three sizes of cells box3..5 (64), class3..5 (2), mask3..5 (32), and proto (32)
 
   Attend         self-attention of the detector: 0 heads, 1 size of keys, 2 of values. Queries, keys and values of each head
                  come as channels of one picture -> what was found, and the values
 
-    python convert_vulkan.py FOLDER-WITH-THE-SIX-FILES ../resources/models-vulkan [restorer enhancer detector]
+    python convert_vulkan.py FOLDER-WITH-THE-SEVEN-FILES ../resources/models-vulkan [restorer enhancer finer detector]
 """
 import os, sys
 import numpy as np
 from ncnn_writer import Net
 
-FILES = dict(restorer="lada_mosaic_restoration_model_generic_v1.2.pth", small="quicksrnet_small_2x_checkpoint_float32.pth.tar", medium="quicksrnet_medium_2x_checkpoint_float32.pth.tar", rife="flownet_v4.25.lite.pkl",
+FILES = dict(restorer="lada_mosaic_restoration_model_generic_v1.2.pth", small="quicksrnet_small_2x_checkpoint_float32.pth.tar", medium="quicksrnet_medium_2x_checkpoint_float32.pth.tar", rife="flownet_v4.25.lite.pkl", finer="realesr-general-x4v3.pth",
              fast="lada_mosaic_detection_model_v4_fast.pt", accurate="lada_mosaic_detection_model_v4_accurate.pt")
 
 def wider(w, places, n):
@@ -99,6 +100,15 @@ def enhancer(small, medium, rife, out):
             q = p + f"convblock.{i}."; k = sd[q + "beta"].reshape(-1); w = sd[q + "conv.weight"] * k[:, None, None, None]; w[np.arange(len(k)), np.arange(len(k)), 1, 1] += 1; x = g.conv(x, w, sd[q + "conv.bias"] * k, act="leaky", slope=0.2)
         order = quarters if n < 4 else last; g.deconv(x, sd[p + "lastconv.0.weight"][:, order], sd[p + "lastconv.0.bias"][order], name="y"); g.save(f"{out}/motion_{n}")
 
+def finer(path, out):
+    from convert_finer import layers
+    g = Net(); x = y = g.input("x")
+    for i, (w, b, slope) in enumerate(layers(path)):
+        if not i: w = wider(w, [0, 1, 2], 4)
+        if slope is None: w, b = taller(w, b, 4)
+        y = g.conv(y, w, b); y = y if slope is None else g.op("PReLU", [y], 1, {0: slope.size}, [("raw", slope)])
+    g.add(y, x, name="y"); g.save(f"{out}/finer")
+
 def detector(path, out):
     import torch.nn as nn
     from ultralytics import YOLO
@@ -135,7 +145,8 @@ def detector(path, out):
     p = head.proto; x = run(p.cv1, made[head.f[0]]); x = g.deconv(x, A(p.upsample.weight), A(p.upsample.bias)); run(p.cv3, run(p.cv2, x), "proto"); g.save(out)
 
 if __name__ == "__main__":
-    src, out = sys.argv[1:3]; which = sys.argv[3:] or ["restorer", "enhancer", "detector"]; os.makedirs(out, exist_ok=True); at = lambda k: os.path.join(src, FILES[k])
+    src, out = sys.argv[1:3]; which = sys.argv[3:] or ["restorer", "enhancer", "finer", "detector"]; os.makedirs(out, exist_ok=True); at = lambda k: os.path.join(src, FILES[k])
     if "restorer" in which: restorer(at("restorer"), out)
     if "enhancer" in which: enhancer(at("small"), at("medium"), at("rife"), out)
+    if "finer" in which: finer(at("finer"), out)
     if "detector" in which: detector(at("fast"), f"{out}/detector_fast"); detector(at("accurate"), f"{out}/detector_accurate")

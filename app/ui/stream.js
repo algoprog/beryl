@@ -26,7 +26,7 @@ export class StreamSource {
   again() { if (!this.ended) this.start(this.video.currentTime); }
 
   event(m) {
-    if (m.stream !== this.id || this.closed) return; if (m.event === 'streamInfo') { this.on.info?.(m); this.chunks.push({ ...m, clear: !this.keep }); this.#pump(); } else if (m.event === 'streamFailed') this.on.failed(new Error(m.error));
+    if (m.stream !== this.id || this.closed) return; if (m.event === 'streamWithout') this.on.without?.(m.error); else if (m.event === 'streamInfo') { this.on.info?.(m); this.chunks.push({ ...m, clear: !this.keep }); this.#pump(); } else if (m.event === 'streamFailed') this.on.failed(new Error(m.error));
     else if (m.event === 'streamEnd') { if (m.more) this.start(m.time - this.offset, true, true); else if (!this.on.cut?.()) { this.ended = true; this.#pump(); } } // more: a video in the browser went on in another quality
   }
   data(buffer) { if (new DataView(buffer).getUint32(0, true) !== this.id || this.closed) return; this.chunks.push(new Uint8Array(buffer, 4)); this.#pump(); }

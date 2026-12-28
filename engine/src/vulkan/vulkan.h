@@ -55,7 +55,8 @@ class Recorder {
   VkMat room(int w, int h, int c) { VkMat m; m.create(w, h, c, gpu.half ? 8u : 16u, 4, &pool); return m; }
   /// Room for `n` numbers of 32 bits, which a program divides as it likes.
   VkMat words(size_t n) { VkMat m; m.create((int)n, 4u, 1, &pool); return m; }
-  VkMat upload(const void* p, size_t bytes) { VkMat m; ncnn::Option o = opt; o.blob_vkallocator = &sent; cmd.record_clone(ncnn::Mat((int)((bytes + 3) / 4), const_cast<void*>(p), 4u, 1), m, o); held_.push_back(m); return m; } // (from a pool of its own, as nothing waits before copying there)
+  VkMat upload(const void* p, size_t bytes) { return upload(ncnn::Mat((int)((bytes + 3) / 4), const_cast<void*>(p), 4u, 1)); }
+  VkMat upload(const ncnn::Mat& from) { VkMat m; ncnn::Option o = opt; o.blob_vkallocator = &sent; cmd.record_clone(from, m, o); held_.push_back(m); return m; } // (from a pool of its own, as nothing waits before copying there)
   /// Its bytes are there after go().
   ncnn::Mat download(const VkMat& m) { ncnn::Mat r; cmd.record_clone(m, r, opt); return r; }
   /// Runs what was recorded and waits for it.
@@ -105,14 +106,17 @@ struct Waves {
   static std::shared_ptr<VulkanFrame> picture(int w, int h, double along, IRect coarse = {});
 };
 
-/// The networks for super-resolution and pictures in between; loaded with the first use.
+/// The networks for super-resolution, pictures in between and fine lines; loaded with the first use.
 struct EnhanceModels {
   EnhanceModels(Gpu& g, std::string dir) : gpu(g), dir_(std::move(dir)), recorders(g) {}
-  bool load(bool upscale, bool between, std::string& err);
-  Gpu& gpu; private: std::string dir_, wrong_; std::mutex m_; bool up_ = false, motion_ = false; bool right(bool upscale, bool between); public:
-  Network up[2] /* fast, better */, head, look[5]; Kernel placeTile, motionFirst, motionAdd, motionNext, finish; double pixels = 0; /* the better one makes this many of in a second */ Recorders recorders;
+  bool load(bool upscale, bool between, std::string& err); bool loadFiner(std::string& err);
+  /// See FinerNet.
+  bool redraw(int w, int h, const float* x, float* y);
+  Gpu& gpu; private: std::string dir_, wrong_, wrongLines_; std::mutex m_; bool up_ = false, motion_ = false; bool right(bool upscale, bool between); public:
+  Network up[2] /* fast, better */, head, look[5]; Kernel placeTile, motionFirst, motionAdd, motionNext, finish; double pixels = 0; /* the better one makes this many of in a second */ Network finer; double lines = 0; /* so many pixels a second go through this one */ Recorders recorders;
 };
 std::unique_ptr<PictureMaker> makeVulkanMaker(std::shared_ptr<EnhanceModels> m, const EnhanceOptions& o);
+std::unique_ptr<FinerNet> makeVulkanFiner(std::shared_ptr<EnhanceModels> m, std::string& err);
 
 class Restorer {
  public:

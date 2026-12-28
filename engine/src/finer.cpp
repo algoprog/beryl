@@ -12,6 +12,7 @@ constexpr float kPart = 0.5f;       // how much of what the network changes is t
 constexpr double kBusy = 0.55;      // while watching the network works for so much of the time
 constexpr double kPatience = 0.04;  // and for a copy so many seconds for each picture
 constexpr int kSeldom = 12;         // every how many pictures it sees one, at most
+constexpr double kRun = 0.7;        // so many seconds one square may take: some drivers take a chip that works on something for longer for one that is stuck
 constexpr int kNothing = 512;
 struct Colours { float kr, kb, kg, rv, bu, black, range, wide; explicit Colours(const ColorInfo& c) { kr = c.matrix == 709 ? 0.2126f : c.matrix == 2020 ? 0.2627f : 0.299f; kb = c.matrix == 709 ? 0.0722f : c.matrix == 2020 ? 0.0593f : 0.114f; kg = 1 - kr - kb; rv = 2 * (1 - kr); bu = 2 * (1 - kb); black = c.full ? 0 : 64; range = c.full ? 1023 : 876; wide = c.full ? 1023 : 896; } };
 }  // namespace
@@ -22,17 +23,18 @@ Finer::Side::Side(int in, int out) {
   for (int i = 0; i < out; i++) { const double c = (i + 0.5) * k - 0.5; const int a = (int)std::floor(c - reach) + 1; std::vector<double> v; double sum = 0; for (int u = 0; u < n; u++) { v.push_back(std::max(0., 1 - std::abs(a + u - c) / reach)); sum += v.back(); } from.push_back(a); for (double x : v) by.push_back((float)(x / sum)); }
 }
 
-/// Which squares cover the picture so that the network sees it as large as it can, with so many pixels in all.
-Finer::View Finer::look(int w, int h, double most) {
+/// Which squares cover the picture so that the network sees it as large as it can, with so many pixels in all, and in one square.
+Finer::View Finer::look(int w, int h, double most, double one) {
   View v; double large = 0, least = 1e18; for (auto& s : kSizes) for (bool turned : {false, true}) for (int a = 1; a <= 8; a++) for (int d = 1; d <= 8; d++) {
-    const double cost = a * d * (s[0] * s[1] + 20000.), k = std::min({1., (double)(s[turned] * a - 2 * kShare * (a - 1)) / w, (double)(s[!turned] * d - 2 * kShare * (d - 1)) / h}); if (cost > most && (a > 1 || d > 1 || &s != kSizes)) continue; if (k < large - 1e-6 || (k < large + 1e-6 && cost >= least)) continue;
+    const double cost = a * d * (s[0] * s[1] + 20000.), k = std::min({1., (double)(s[turned] * a - 2 * kShare * (a - 1)) / w, (double)(s[!turned] * d - 2 * kShare * (d - 1)) / h}); if ((cost > most || s[0] * s[1] > one) && (a > 1 || d > 1 || &s != kSizes)) continue; if (k < large - 1e-6 || (k < large + 1e-6 && cost >= least)) continue;
     large = k; least = cost; auto even = [&](int n) { return k < 1 ? std::max(16, (int)(n * k + 1e-6) / 2 * 2) : n; }; v = {even(w), even(h), s[0], s[1], a, d, turned};
   }
   return v;
 }
 
 std::unique_ptr<Finer> Finer::make(Backend& be, int w, int h, int bits, double rate, bool live, std::string& err) {
-  auto net = be.makeFiner(err); if (!net) return nullptr; const View v = look(w, h, std::min(kPixels, live ? net->speed() * kSeldom * kBusy / rate : 1e18)); std::unique_ptr<Finer> f(new Finer(be, v, w, h, bits, rate, live, std::move(net)));
+  auto net = be.makeFiner(err); if (!net) return nullptr; const double speed = net->speed(); if (live && speed * 2 * kSeldom * kBusy / rate < kSizes[0][0] * kSizes[0][1]) { err = "This computer's graphics chip is too slow to draw them while a video plays."; return nullptr; }
+  const View v = look(w, h, std::min(kPixels, live ? speed * kSeldom * kBusy / rate : 1e18), speed * kRun); std::unique_ptr<Finer> f(new Finer(be, v, w, h, bits, rate, live, std::move(net)));
   auto once = [&] { const double t = now(); return f->net_->run(v.W, v.H, f->x_.data(), f->y_.data()) ? (now() - t) * v.across * v.down : -1; }; if (once() < 0) { err = "The network for fine lines does not work on this computer."; return nullptr; }
   f->took_ = once(); f->pace(); logf("fine lines: %d x %d of %d x %d, every %d pictures", v.w, v.h, w, h, f->every_); f->th_ = std::thread([p = f.get()] { p->work(); }); return f;
 }

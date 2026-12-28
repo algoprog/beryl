@@ -16,6 +16,8 @@ struct Cleaning {
   bool tape = false;  // what tapes do besides (tape.h)
   bool any() const { return noise > 0 || blocks > 0 || fine || tape; }
   static Cleaning of(const Json& j);
+  /// Whether this computer does it for pictures of this size while they are watched.
+  static bool keepsUp(int width, int height, double rate);
 };
 
 /// 8 bits hold fewer steps than a clean picture has. These numbers, in 256ths, are added before rounding: they keep steps from being seen in skies and dark walls.
@@ -53,10 +55,10 @@ class Refresher {
   /// As in Cleaner. The first pictures come out only when some more have gone in.
   bool push(const FramePtr& f, const Out& out);
   bool finish(const Out& out);
-  /// Why it does not work, when that is known.
-  const std::string& why() const { return why_; }
+  /// Why no fine lines are drawn although they were to be. More of the blocks goes away instead.
+  const std::string& without() const { return without_; }
  private:
-  std::string why_; Backend& be_; const Cleaning c_; const int bits_; const double rate_; const bool live_; int w_ = 0, h_ = 0, in_ = 0; std::unique_ptr<Evener> even_; std::unique_ptr<Cleaner> clean_; std::unique_ptr<Finer> fine_; std::unique_ptr<Tints> tints_;
+  std::string without_; Backend& be_; Cleaning c_; const int bits_; const double rate_; const bool live_; int w_ = 0, h_ = 0, in_ = 0; std::unique_ptr<Evener> even_; std::unique_ptr<Cleaner> clean_; std::unique_ptr<Finer> fine_; std::unique_ptr<Tints> tints_;
   bool clean(const FramePtr& f, const Out& out); bool fine(const FramePtr& f, const Out& out); bool last(const FramePtr& f, const Out& out);
 };
 

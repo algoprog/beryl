@@ -73,6 +73,7 @@ class Hands {
  public:
   explicit Hands(int n) { for (int i = 0; i < n; i++) threads_.emplace_back([this] { work(); }); }
   ~Hands() { { std::lock_guard<std::mutex> l(m_); stop_ = true; } cv_.notify_all(); for (auto& t : threads_) t.join(); }
+  int size() const { return (int)threads_.size(); }
   void run(int n, const std::function<void(int)>& f) {
     std::unique_lock<std::mutex> turn(turn_, std::try_to_lock); if (!turn || n < 2) { for (int i = 0; i < n; i++) f(i); return; } // they are busy with somebody else's
     { std::lock_guard<std::mutex> l(m_); f_ = &f; n_ = n; next_ = 0; busy_ = threads_.size(); round_++; } cv_.notify_all(); for (int i; (i = next_++) < n;) f(i);

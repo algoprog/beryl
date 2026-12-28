@@ -65,7 +65,7 @@ export class Controls {
   /** Whether a TV shows the video. Then it says that this can't be done. */
   #elsewhere() { const { tv } = this.player; if (tv) this.say('Not while the video is on a TV'); return !!tv; }
   /** Whether there is a difference to look at. */
-  get differs() { const { file, plan, view } = this.player; return !file?.info || plan.restore || plan.upscale || plan.smooth || !!view.tone; }
+  get differs() { const { file, plan, view } = this.player; return !file?.info || plan.restore || plan.upscale || plan.smooth || !!plan.clean || !!view.tone; }
   compare(on = !this.player.split) { if (on && (!this.differs || this.away || this.#elsewhere())) return; const b = this.box; this.player.split = !on ? 0 : b ? clamp((innerWidth / 2 - b.x) / b.w, 0.002, 1) : 0.5; if (on && this.player.original) this.original(); $('#compareButton').setAttribute('aria-pressed', on); for (const id of ['#split', '#sideA', '#sideB']) $(id).hidden = !on; this.#place(); }
   original() { if (!this.player.original && (!this.differs || this.#elsewhere())) return; this.player.original = !this.player.original; if (this.player.original && this.player.split) this.compare(false); $('#originalButton').setAttribute('aria-pressed', this.player.original); }
   #place() {
