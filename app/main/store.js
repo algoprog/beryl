@@ -4,7 +4,7 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 const defaults = {
   settings: { restore: true, upscale: false, smooth: false, convertParts: { restore: true, upscale: false, smooth: false }, detector: 'fast', browser: false, browserSet: false, cornerTold: false, history: true, update: true, toured: false, volume: 1, muted: false, linkQuality: 1080, format: 'mp4', codec: 'hevc', quality: 0.65, folder: '', suffix: ' (restored)', subtitles: {} /* see app/ui/subtitles.js */ },
-  recent: [], playlist: null /* one that the person has put together: { items, at, shuffle, repeat } */, window: { width: 1180, height: 760 }, small: null, // small: { x, y, width, height } of the small player
+  recent: [], playlist: null /* one that the person has put together: { items, at, shuffle, repeat } */, window: { width: 1180, height: 760 }, small: null, pace: 0, // small: { x, y, width, height } of the small player; pace: how fast FlashVSR was here (see redraw.js)
 };
 
 export class Store {

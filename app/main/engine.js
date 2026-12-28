@@ -48,7 +48,7 @@ export class Engine extends EventEmitter {
     if (kind !== 'J') { if (kind === 'T') { const id = b.readUInt32LE(0), w = this.waiting.get(id); this.waiting.delete(id); w?.resolve(b.subarray(4)); } else this.emit({ P: 'patch', S: 'subtitle' }[kind] || 'media', b.buffer); return; }
     const m = JSON.parse(b.toString('utf8'));
     if (m.event) {
-      if (m.event === 'loading') this.set({ phase: 'loading', done: m.done }); else if (m.event === 'ready') { this.set({ phase: 'ready', done: 1, device: m.device, error: '', without: this.careful ? STOPPED : m.without || '' /* why it can not improve pictures here */ }); setTimeout(() => { this.crashes = 0; }, 30000).unref?.(); }
+      if (m.event === 'loading') this.set({ phase: 'loading', done: m.done }); else if (m.event === 'ready') { this.set({ phase: 'ready', done: 1, device: m.device, error: '', without: this.careful ? STOPPED : m.without || '' /* why it can not improve pictures here */, withoutRedraw: this.careful ? STOPPED : m.withoutRedraw || '' /* why there is no FlashVSR here */, cores: m.cores || 0 }); setTimeout(() => { this.crashes = 0; }, 30000).unref?.(); }
       else if (m.event === 'fatal') this.set({ phase: 'failed', error: m.error }); else this.emit('event', m);
       return;
     }
@@ -57,7 +57,7 @@ export class Engine extends EventEmitter {
 
   send(cmd, args = {}, bytes) { if (!this.proc) return; this.proc.stdin.write(JSON.stringify({ ...args, cmd, bytes: bytes?.length }) + '\n'); if (bytes?.length) this.proc.stdin.write(bytes); }
   request(cmd, args = {}) { return new Promise((resolve, reject) => { if (!this.proc) return reject(new Error('The engine is not running.')); const id = this.next++; this.waiting.set(id, { resolve, reject }); this.send(cmd, { ...args, id }); }); }
-  /** Resolves when the models are loaded. */
-  ready() { return new Promise((resolve, reject) => { const look = () => { if (this.state.phase === 'ready') { this.off('state', look); resolve(); } else if (this.state.phase === 'failed') { this.off('state', look); reject(new Error(this.state.error)); } }; this.on('state', look); look(); }); }
+  /** Resolves when the models are loaded, also when it has just stopped and comes up again. */
+  ready() { return new Promise((resolve, reject) => { const look = () => { if (this.state.phase === 'ready' && this.proc) { this.off('state', look); resolve(); } else if (this.state.phase === 'failed') { this.off('state', look); reject(new Error(this.state.error)); } }; this.on('state', look); look(); }); }
   stop() { this.stopping = true; const p = this.proc; this.proc = null; for (const w of this.waiting.values()) w.reject(new Error('The engine stopped.')); this.waiting.clear(); this.state = { phase: 'off', done: 0 }; if (!p) return; p.stdin.end('{"cmd":"quit"}\n'); setTimeout(() => p.kill('SIGKILL'), 1500).unref(); }
 }
