@@ -31,6 +31,7 @@ export default {
       LSArchitecturePriority: [process.arch === 'arm64' ? 'arm64' : 'x86_64'], CFBundleDevelopmentRegion: 'en', CFBundleURLTypes: [{ CFBundleURLName: 'Beryl', CFBundleTypeRole: 'Viewer', CFBundleURLSchemes: ['beryl', 'lada-player'] }],
       CFBundleDocumentTypes: [{ CFBundleTypeName: 'Video', LSItemContentTypes: ['public.movie', 'public.video'] }, { CFBundleTypeName: 'Video file', CFBundleTypeExtensions: videoExtensions }].map((t) => ({ CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Alternate', ...t })),
       ...Object.fromEntries(['DesktopFolder', 'DocumentsFolder', 'DownloadsFolder', 'RemovableVolumes', 'NetworkVolumes'].map((k) => [`NS${k}UsageDescription`, why])),
+      NSLocalNetworkUsageDescription: 'Beryl looks for Chromecasts and TVs with Google TV when you want to show a video on one.', NSBonjourServices: ['_googlecast._tcp'],
       // Electron asks for these by itself; Beryl never does
       ...Object.fromEntries(['AudioCapture', 'BluetoothAlways', 'BluetoothPeripheral', 'Camera', 'Microphone'].map((k) => [`NS${k}UsageDescription`, null])),
     },

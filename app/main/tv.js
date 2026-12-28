@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: AGPL-3.0
+// A video on a TV: with AirPlay from a Mac (airplay.js), or on a Chromecast or a TV with Google TV (chromecast.js). The TV fetches the finished
+// video from this computer (hls.js). Here is what holds that together: which TVs there are, what one of them shows and where it is, and
+// what became of it. The window is its remote (ui/tv.js): it says what is played, and has the subtitles.
+import { Air } from './airplay.js';
+import { Cast, Search, trouble } from './chromecast.js';
+import { addresses, Station } from './hls.js';
+
+const REACHES = 9000, TEXTS = { cast: 22000, air: 6000 }; // milliseconds until the TV must have asked for something; how long it may wait for subtitles that are still being made (a Chromecast asks four times and gives up then)
+const network = process.platform === 'win32' ? 'Windows’ firewall may be in the way: allow Beryl in private networks, and try it again.' : 'A firewall or a VPN on this computer may be in the way.';
+const SAYS = {
+  silent: (tv) => `${tv} does not answer. Is it on, and in the same network as this computer?`, blocked: () => 'macOS does not let Beryl reach devices in your network. Allow it in System Settings → Privacy & Security → Local Network.', launch: (tv) => `${tv} did not open its player. Try it again, or switch it off and on.`,
+  refused: (tv) => `${tv} can’t play this video.`, unreached: (tv) => `${tv} could not fetch the video from this computer. ${network}`, lost: (tv) => `The connection to ${tv} was lost.`, other: (tv) => `${tv} shows something else now.`, stopped: (tv) => `${tv} stopped showing the video.`,
+  network: () => 'This computer is in no home network.', list: () => 'The Mac’s list of TVs could not be opened.',
+};
+
+export class Tv {
+  #engine; #tell; #lib; #view; #awake; #target; #search = null; #known = []; #on = null; #asks = new Map(); #next = 1; #first = new Map();
+  /**
+   * `tell(message)`: to the window. `library`: AirPlay, if there is one. `view()`: the window, for its list. `awake(on)`: the computer has to stay on.
+   * `target`: for checks, see Search.
+   */
+  constructor({ engine, tell, library, view, awake, target }) { this.#engine = engine; this.#tell = tell; this.#lib = library; this.#view = view; this.#awake = awake; this.#target = target; }
+  get busy() { return !!this.#on; }
+
+  /** The menu is open, or closed again. TVs are only looked for meanwhile. */
+  look(on) {
+    if (!on) { this.#search?.stop(); this.#search = null; return; } if (this.#search) return; const s = this.#search = new Search(this.#target); s.on('change', () => { this.#known = s.tvs; this.#menu(); }); this.#menu();
+  }
+  #menu() { const s = this.#search; this.#tell({ menu: { tvs: s ? s.tvs.map(({ id, name, model }) => ({ id, name, model })) : [], rounds: s?.rounds || 0, blocked: !!s?.blocked, air: !!this.#lib } }); }
+
+  /** Shows `video` (see load) on a TV: `id` is a Chromecast; without it the Mac's list opens above `rect`, the button. */
+  async start({ id, rect, video }) {
+    await this.stop(); const tv = id ? this.#known.find((t) => t.id === id) : null; if (id && !tv) return; const kind = tv ? 'cast' : 'air', on = this.#on = { kind, name: tv?.name || 'The TV', video, station: new Station(this.#engine), way: tv ? new Cast(tv) : new Air(this.#lib), show: null, ready: false, over: false, most: 60, timer: null, wish: {} };
+    const { way, station } = on, here = () => { if (on.over) throw trouble('over', 'over'); }; way.on('status', (s) => this.#status(on, s)); way.on('volume', () => this.#now(on)); way.on('over', (why) => this.#over(on, SAYS[why](on.name))); this.#tell({ on: { kind, name: tv?.name || '', phase: tv ? 'connecting' : 'choosing' } });
+    try {
+      if (tv) { this.#make(on); await way.connect(); here(); await station.open(way.address); here(); this.#awake(true); await way.launch(); here(); }
+      else {
+        const at = (await addresses())[0]; here(); if (!at) throw trouble('network', ''); await station.open(at.address); here(); this.#make(on); way.on('closed', () => { if (!on.over && !on.ready) this.#tell({ on: { kind, name: '', phase: 'waiting' } }); });
+        await way.choose({ view: this.#view(), rect, url: station.url(on.show), from: video.from, length: video.length }); here(); this.#awake(true); const went = on.show; // where it goes on is said by the window now, which has played on while the TV was chosen
+        on.taken = new Promise((ok) => { on.go = ok; }); this.#tell({ on: { kind, name: '', phase: 'taken' } }); await on.taken; here(); on.ready = true; if (on.show === went) { this.#begin(on); return; }
+      }
+      on.ready = true; this.#put(on);
+    } catch (e) { if (on.over) return; if (e.code === 'none') this.#over(on, ''); else this.#over(on, SAYS[e.code] ? SAYS[e.code](on.name) : `The video could not be shown on the TV: ${e.message}`); }
+  }
+  /** AirPlay: the video is on the TV already, and only goes where it should be. */
+  #begin(on) { const { way, video: v, show } = on; way.show(this.#named(show, v.text)); way.speed(v.rate || 1); way.seek(v.from); if (v.paused) way.pause(); this.#tell({ on: { kind: on.kind, name: '', phase: 'on' } }); this.#watch(on, show); }
+
+  /**
+   * What is on the TV from now on. `video`: { turn, path, zero, length, from, paused, rate, texts: [{ id, name, language }], text: which of them is shown, make: what
+   * the engine does to it }. `turn` comes back with everything that is said about it.
+   */
+  load(video) { const on = this.#on; if (!on) return; const old = on.video; on.video = video; on.wish = {}; if (on.go) { const go = on.go; on.go = null; if (JSON.stringify({ ...old, turn: 0, from: 0, paused: 0, rate: 0, text: 0 }) !== JSON.stringify({ ...video, turn: 0, from: 0, paused: 0, rate: 0, text: 0 })) this.#make(on); go(); return; } this.#make(on); if (on.ready) this.#put(on); }
+  #make(on) {
+    const v = on.video, show = on.show = on.station.show({ ...v.make, path: v.path, zero: v.zero, length: v.length, width: 1920, height: 1080, most: on.most }, { from: v.from, texts: v.texts, lines: (id, from, to, signal) => this.#lines(on, show, id, from, to, signal) }); this.#first.clear();
+    show.on('failed', (why) => { if (on.show === show && !on.over) this.#over(on, `The video could not be made for the TV. ${why}`); }); show.on('piece', () => { if (on.show === show && on.way.status?.rate === 0) this.#now(on); });
+  }
+  async #put(on, again) {
+    const { show, station, way, video: v } = on; this.#tell({ on: { kind: on.kind, name: on.kind === 'cast' ? on.name : '', phase: 'on' } }); this.#watch(on, show);
+    try { await way.load({ url: station.url(show), from: v.from, length: v.length, rate: v.rate || 1, paused: !!v.paused, text: this.#named(show, v.text), again }); if (on.show === show && !on.over) station.only(show); } catch (e) { if (on.show === show && !on.over && e.code !== 'over') this.#refused(on, show); }
+  }
+  /** It says nothing by itself when it does not reach us. */
+  #watch(on, show) { clearTimeout(on.timer); on.timer = setTimeout(() => { if (on.show !== show || on.over) return; if (!show.info && !show.error) { this.#watch(on, show); return; } /* the engine is not that far yet */ if (!on.moved && !(on.kind === 'cast' ? show.asked.last : show.asked.piece)) this.#over(on, SAYS[on.kind === 'cast' || !show.asked.last ? 'unreached' : 'refused'](on.name)); }, REACHES); on.moved = false; }
+  #refused(on, show) {
+    if (show.real !== undefined && on.way.time > show.end - 14) { this.#say(on, { phase: 'ended', time: show.end, rate: 0 }); return; } // it was cut off, and this is where it ends
+    if (show.asked.last && on.most > 30 && show.info?.fps > 31) { on.most = 30; on.video = { ...on.video, from: on.way.time || on.video.from }; this.#make(on); this.#put(on, true); return; } // an older one shows only 30 pictures a second in Full HD
+    this.#over(on, SAYS[show.asked.last ? 'refused' : 'unreached'](on.name));
+  }
+
+  // ---- what it says ----
+  #status(on, s) {
+    if (on.over || !on.ready) return; if (s.phase === 'ended' && s.error) { this.#refused(on, on.show); return; } if (s.phase === 'playing') on.moved = true;
+    if (on.wish.owed && (s.phase === 'playing' || s.phase === 'paused')) { const w = on.wish; on.wish = {}; if (w.time !== undefined) on.way.seek(w.time); if (w.paused !== undefined) (w.paused ? on.way.pause() : on.way.play()).catch(() => {}); if (w.rate) on.way.speed(w.rate).catch(() => {}); } this.#say(on, s);
+  }
+  #say(on, s) { on.said = s; this.#now(on); }
+  #now(on) { if (on.over || !on.ready || !on.said) return; const s = on.said, now = Date.now(), time = Math.min(on.video.length, s.time + (s.rate * (now - (s.at || now))) / 1000), v = on.way.volume; this.#tell({ now: { turn: on.video.turn, phase: s.phase, time, at: now, rate: s.rate, span: on.show.span(time), volume: v.fixed ? null : v.level, muted: v.muted } }); }
+
+  // ---- the remote ----
+  #command(name, wish) { const on = this.#on; if (!on?.ready) { if (on) Object.assign(on.video, wish); return null; } if (!on.said || on.said.phase === 'loading') { Object.assign(on.wish, wish, { owed: true }); return null; } return on.way; }
+  play() { this.#command('play', { paused: false })?.play().catch(() => {}); }
+  pause() { this.#command('pause', { paused: true })?.pause().catch(() => {}); }
+  seek({ time }) { const on = this.#on, t = Math.max(0, Math.min(time, (on?.video.length || 0) - 0.5)); this.#command('seek', { time: t, from: t })?.seek(t); }
+  rate({ rate }) { this.#command('rate', { rate })?.speed(rate).catch(() => {}); }
+  volume(v) { const on = this.#on; if (on?.ready) { on.way.loud(v); this.#now(on); } }
+  /** Which subtitles are shown: their `id`, or null. */
+  text({ id }) { const on = this.#on; if (!on) return; on.video.text = id; if (on.ready) on.way.show(this.#named(on.show, id)); }
+  #named(show, id) { return show.texts.find((t) => t.id === id)?.name || ''; }
+
+  // ---- subtitles: the window has them ----
+  /** Asks the window for the lines of a part. It answers when they are all there, or after `wait` milliseconds with those it has. */
+  #lines(on, show, id, from, to, signal) {
+    const key = `${id} ${from}`, now = Date.now(); if (!this.#first.has(key)) this.#first.set(key, now); const wait = Math.max(0, TEXTS[on.kind] - (now - this.#first.get(key))), n = this.#next++;
+    return new Promise((ok) => { const end = (lines) => { clearTimeout(late); this.#asks.delete(n); ok(lines); }, late = setTimeout(() => end([]), wait + 3000); this.#asks.set(n, { end, on, id, key }); signal.addEventListener('abort', () => end([]), { once: true }); this.#tell({ ask: { n, turn: on.video.turn, id, from, to, wait } }); });
+  }
+  lines({ n, lines, whole }) { const a = this.#asks.get(n); if (!a) return; if (whole) this.#first.delete(a.key); a.end(Array.isArray(lines) ? lines : []); }
+  /** Lines came too late for the TV: it fetches them again. */
+  renew() { this.#on?.way.renew?.(); }
+
+  // ---- the end ----
+  #over(on, message) { if (on.over) return; const time = on.way.time; this.#end(on); this.#tell({ off: { message, time, ready: on.ready } }); }
+  #end(on) { on.over = true; on.go?.(); clearTimeout(on.timer); if (this.#on === on) this.#on = null; for (const a of [...this.#asks.values()]) if (a.on === on) a.end([]); const said = on.way.stop(); on.station.close(); this.#awake(false); return said; }
+  /** The TV stops showing it. Resolves when it has been told. */
+  async stop() { const on = this.#on; if (!on) return; const time = on.way.time, ready = on.ready, said = this.#end(on); this.#tell({ off: { message: '', time, ready } }); await said; }
+}
