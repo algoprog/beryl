@@ -546,11 +546,13 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `engine` | Are the engine's pictures the file's, also after jumps and when FFmpeg takes over? How fast is it? |
 | `convert` | Does a converted file have every picture at its time, the same colours, sound, subtitles and chapters? How close is the restored area to the truth? |
 | `cut` | Does a part that is cut out begin and end with the right picture, with its sound and its subtitles? Are the right pictures in a GIF, at the right times? |
+| `clean` | Do cleaned pictures come nearer to the original, while what is pixelated stays as hidden as before? Is it as set in the tab, while watching and in a copy, and do faded colours come back? |
 | `formats` | Does every format play, with each patch on the picture it was made for, in the right colours? Does HDR look as the browser itself would show it? Is the same picture drawn without WebGL? |
 | `seek` | Does a jump land on the right picture? Do single steps, the end and starting over work? |
 | `watch` | How long does a jump take? Is any picture missed, does playback have to wait? |
 | `queue` | Do the conversion queue, settings, history, broken files and a crash of the engine behave, also when a graphics driver is behind it? |
-| `saving` | Are pixelated areas restored in an overview? |
+| `saving` | Are pixelated areas restored in an overview? Are several parts one video, in the order of the list, both ways? |
+| `folders` | Does a whole folder get its copies in the right places, is what needs nothing left out, does it wait for room on the disk, and does it go on after a restart? |
 | `own` | Do picture and sound come out as they were set, for this video only, also in a copy? Are the stripes gone from old recordings? Does the next video start by itself only when it should? |
 | `playlist` | Which files belong together? Is the right one next, does nothing start by itself, does a part repeat, is the speed right, is the list there the next time? |
 | `subtitles` | Are the right subtitles chosen, shown at their time, two at once, in their own style, and remembered? |
@@ -560,6 +562,7 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `links` | Are videos on a website found, played, downloaded and opened again, alone, all at once or only their sound, also when their addresses run out or the website stops? |
 | `tv` | Is a Chromecast found, does it get the right video, in the best way it can show, do jumps, speed, volume and subtitles work, and what happens when something goes wrong? (Without the window; needs the internet for Google's page.) |
 | `remote` | Is the window the remote of a TV: does the video go on there from where it is, do buttons, keys, settings, subtitles and the next video go along, is it here again afterwards? |
+| `phone` | Does the lock work as it is meant to? Is a phone let in only with its code, does everything on it do what it says, also for a TV, and does it find its way back after it was asleep? |
 | `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? Is the video shown as it was set in the extension's window, and is it as before afterwards? Does the button on it save the sound, and open the video in the app where it was? |
 
 Four more run on every system, and on GitHub's computers with each app that is built there: `tests/packed.mjs` (is everything in a packed app, and does it run?), `tests/tour.mjs` (does the tour point at the right things, and is all as before when it is over?), `tests/locked.mjs` (is the engine for web video locked in, and does it work there?) and `tests/update.mjs` (does the app put a new version in its place, and keep the old one when that does not work?).
