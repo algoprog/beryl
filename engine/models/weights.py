@@ -19,5 +19,5 @@ def tensors(path):
     class Reader(pickle.Unpickler):
         def find_class(s, m, n): return collections.OrderedDict if (m, n) == ("collections", "OrderedDict") else rebuild if (m, n) == ("torch._utils", "_rebuild_tensor_v2") else KINDS[n] if m == "torch" and n in KINDS else Inert
         def persistent_load(s, i): return np.frombuffer(z.read(root + "data/" + i[2]), i[1]) if isinstance(i[1], type) and issubclass(i[1], np.generic) else None
-    d = Reader(io.BytesIO(z.read(root + "data.pkl"))).load(); d = d.get("state_dict", d)
+    d = Reader(io.BytesIO(z.read(root + "data.pkl"))).load(); d = next((d[k] for k in ("state_dict", "params_ema", "params") if k in d), d)
     return {k.replace("module.", ""): v.astype(np.float32) for k, v in d.items() if isinstance(v, np.ndarray)}

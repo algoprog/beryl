@@ -223,6 +223,8 @@ class AppleBackend : public Backend {
     if (!enhance_->load(o.upscale, o.between, err)) return nullptr; return makeAppleMaker(gpu_, enhance_, o, [this](const AppleFrame& like, int w, int h, int bits) { ColorInfo ci = like.color; ci.bits = bits; return empty(like, w, h, ci); });
   }
 
+  std::unique_ptr<FinerNet> makeFiner(std::string& err) override { if (!(err = without()).empty()) return nullptr; return makeAppleFiner(gpu_, enhance_); }
+
   void warm(bool upscale, bool between) override {
     @autoreleasepool {
       EnhanceOptions o; o.width = 2560; o.height = 1440; o.upscale = upscale; o.between = between; o.rate = 30; std::string err; auto maker = makePictures(o, err); if (!maker) return; EnhancedPtr last;

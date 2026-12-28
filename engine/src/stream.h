@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 // A fragmented MP4 made while it plays. Two uses: the same video and sound for files the app's own player cannot open, and
-// finished video, that is restored, enlarged and at 60 pictures a second, as far as each is switched on.
+// finished video, that is restored, cleaned, enlarged and at 60 pictures a second, as far as each is switched on.
 #pragma once
 #include "exporter.h"
 
@@ -8,7 +8,7 @@ namespace lp {
 
 struct StreamOptions {
   double ahead = 30;                                    // stays at most this many seconds in front of the playhead
-  bool finished = false, restore = false; Extras extras; // finished: every picture goes through here instead of being shown by the player with patches on top
+  bool finished = false, restore = false; Cleaning cleaning; Extras extras; // finished: every picture goes through here instead of being shown by the player with patches on top
   double reach = 0; int reserve = 0, stride = 1;        // how much may be restored ahead of time, as in PipelineOptions
   int audio = -1; double delay = 0;                     // which sound track (-1: the best one), and seconds it comes later than in the file
   bool sound = true, exact = false;                     // exact: with the first picture at or after the given time, not the one on screen then

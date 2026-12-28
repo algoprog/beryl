@@ -71,12 +71,15 @@ class EnhanceModels {
  public:
   explicit EnhanceModels(std::string dir) : dir_(std::move(dir)) {}
   bool load(bool upscale, bool between, std::string& err);
+  /// The one that draws fine lines (finer.h), for pictures of this size. Null when it can't be loaded.
+  const Model* finer(int w, int h, std::string& err);
   struct Look { Model m; int c = 0, h = 0, w = 0; /* of what it gives */ };
   Model up[2] /* small, medium */, head[2] /* wide, tall pictures */; Look look[2][5];
  private:
-  std::string dir_; std::mutex m_; bool up_ = false, motion_ = false;
+  std::string dir_; std::mutex m_; bool up_ = false, motion_ = false; std::map<std::pair<int, int>, Model> finer_;
 };
 using Blank = std::function<std::shared_ptr<AppleFrame>(const AppleFrame& like, int w, int h, int bits)>; // an empty picture to draw into
+std::unique_ptr<FinerNet> makeAppleFiner(Gpu& g, std::shared_ptr<EnhanceModels> m);
 std::unique_ptr<PictureMaker> makeAppleMaker(Gpu& g, std::shared_ptr<EnhanceModels> m, const EnhanceOptions& o, Blank blank);
 
 class Restorer {

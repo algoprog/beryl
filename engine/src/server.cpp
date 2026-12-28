@@ -92,7 +92,7 @@ void Server::endStream(const std::string& place) { auto it = media_.find(place);
 
 void Server::stream(const Json& j) {
   const int s = j["stream"].integer(); const std::string place = j["place"].str(); endStream(place); StreamOptions o; o.finished = j["finished"].boolean(); o.ahead = j["ahead"].num(30); o.stride = stride_;
-  if (o.finished) { o.restore = j["restore"].boolean(true); o.extras = extrasOf(j); o.reach = j["reach"].num(0); o.reserve = (int)j["reserve"].integer(0); o.sound = j["sound"].boolean(true); o.exact = j["exact"].boolean(); }
+  if (o.finished) { o.restore = j["restore"].boolean(true); o.cleaning = Cleaning::of(j["clean"]); o.extras = extrasOf(j); o.reach = j["reach"].num(0); o.reserve = (int)j["reserve"].integer(0); o.sound = j["sound"].boolean(true); o.exact = j["exact"].boolean(); }
   o.hevc = j["hevc"].boolean(true); o.fields = fieldsOf(j["fields"].str("off")); o.audio = j["audio"].integer(-1); o.delay = clampv(j["delay"].num(), -8., 60.);
   if (const std::string p = j["path"].str(); p.rfind("feed:", 0) == 0) Feed::make(p.substr(5), [this](Json e) { say(e); }); // its data may still be on the way
   auto& m = media_[place]; m = std::make_shared<MediaStream>(be_, pool_, [this, s](const uint8_t* b, size_t n) { const uint32_t h = (uint32_t)s; send('M', &h, 4, b, n); return true; }, [this, s](const Json& i) { Json k = i; k.set("stream", s); say(k); });
@@ -102,7 +102,7 @@ void Server::stream(const Json& j) {
 /// See tv.h.
 void Server::tv(const Json& j) {
   endTv(); TvOptions o; o.input = j["path"].str(); o.zero = j["zero"].num(); o.length = j["length"].num(); o.first = std::max(0, j["first"].integer()); o.pieces = j["pieces"].integer(); o.way = j["way"].str(); o.better = j["better"].boolean(); o.speed = j["speed"].num(); o.most = clampv(j["most"].num(60), 20., 60.);
-  o.extras = extrasOf(j); o.restore = j["restore"].boolean(); o.reach = j["reach"].num(); o.reserve = j["reserve"].integer(); o.stride = stride_; o.fields = fieldsOf(j["fields"].str("off")); o.look = Look::of(j["look"]); o.sound = SoundLook::of(j["sound"]); const auto s = (uint32_t)j["stream"].integer();
+  o.extras = extrasOf(j); o.restore = j["restore"].boolean(); o.reach = j["reach"].num(); o.reserve = j["reserve"].integer(); o.stride = stride_; o.fields = fieldsOf(j["fields"].str("off")); o.cleaning = Cleaning::of(j["clean"]); o.look = Look::of(j["look"]); o.sound = SoundLook::of(j["sound"]); const auto s = (uint32_t)j["stream"].integer();
   tv_ = std::make_shared<TvStream>(be_, pool_, [this, s](int piece, const uint8_t* b, size_t n) { const struct { uint32_t stream; int32_t piece; } h{s, piece}; send('H', &h, sizeof h, b, n); }, [this, s](const Json& i) { Json k = i; k.set("stream", (int)s); say(k); }); tv_->start(o); say(Json::object({{"id", j["id"]}, {"ok", true}}));
 }
 void Server::endTv() { if (!tv_) return; auto old = std::move(tv_); old->cancel(); background_.push([old] { old->stop(); }); }
@@ -136,7 +136,7 @@ void Server::feed(const Json& j) {
 }
 
 void Server::convert(const Json& j) {
-  const std::string id = j["job"].str(); ExportOptions o; o.input = j["input"].str(); o.output = j["output"].str(); o.codec = j["codec"].str("hevc"); o.quality = j["quality"].num(0.65); o.size = clampv(j["size"].integer(480), 16, 1280); o.start = j["start"].num(); o.end = j["end"].num(); o.parts = partsOf(j); o.stride = stride_; o.restore = j["restore"].boolean(true); o.fields = fieldsOf(j["fields"].str("auto")); o.look = Look::of(j["look"]); o.sound = SoundLook::of(j["sound"]); o.extras = extrasOf(j); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; o.extras.fit = false;
+  const std::string id = j["job"].str(); ExportOptions o; o.input = j["input"].str(); o.output = j["output"].str(); o.codec = j["codec"].str("hevc"); o.quality = j["quality"].num(0.65); o.size = clampv(j["size"].integer(480), 16, 1280); o.start = j["start"].num(); o.end = j["end"].num(); o.parts = partsOf(j); o.stride = stride_; o.restore = j["restore"].boolean(true); o.fields = fieldsOf(j["fields"].str("auto")); o.cleaning = Cleaning::of(j["clean"]); o.look = Look::of(j["look"]); o.sound = SoundLook::of(j["sound"]); o.extras = extrasOf(j); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; o.extras.fit = false;
   if (auto& r = j["redraw"]; r.type() == Json::Obj) { o.redraw.model = r["model"].str(); o.redraw.folder = r["folder"].str(); o.redraw.longer = clampv(r["longer"].integer(), 0, 8192); o.redraw.shorter = clampv(r["shorter"].integer(), 0, 8192); o.redraw.pace = r["pace"].num(); o.redraw.compare = r["compare"].boolean(); } // FlashVSR+
   std::lock_guard<std::mutex> l(m_); if (auto it = jobs_.find(id); it != jobs_.end()) { if (it->second.th.joinable()) it->second.th.join(); jobs_.erase(it); } auto ex = std::make_shared<Exporter>(be_, pool_); Job& job = jobs_[id]; job.id = id; job.ex = ex; job.patient = !o.redraw.folder.empty(); if (job.patient) ex->rest(resting_); // for a sample or a single picture somebody waits
   job.th = std::thread([this, id, o, ex, only = j["only"].boolean()] {

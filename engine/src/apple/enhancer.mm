@@ -29,6 +29,26 @@ bool EnhanceModels::load(bool upscale, bool between, std::string& err) {
   up_ = up_ || upscale; motion_ = motion_ || between; return true;
 }
 
+const Model* EnhanceModels::finer(int w, int h, std::string& err) {
+  std::lock_guard<std::mutex> l(m_); Model& m = finer_[{w, h}]; if (m.m) return &m; const std::string fn = "s" + std::to_string(w) + "x" + std::to_string(h); @autoreleasepool { return m.load(dir_ + "/finer.mlmodelc", MLComputeUnitsCPUAndNeuralEngine, fn.c_str(), err) ? &m : nullptr; }
+}
+
+class AppleFiner : public FinerNet {
+ public:
+  AppleFiner(Gpu& g, std::shared_ptr<EnhanceModels> m) : g_(g), m_(std::move(m)) {}
+  bool run(int w, int h, const float* x, float* y) override {
+    @autoreleasepool {
+      std::string err; const Model* m = m_->finer(w, h, err); if (!m) { logf("%s", err.c_str()); return false; } const BufPtr in = g_.bufs->get(3, h, w), out = g_.bufs->get(3, h, w);
+      for (int r = 0; r < 3 * h; r++) { __fp16* d = in->ptr + (size_t)r * in->stride; const float* s = x + (size_t)r * w; for (int i = 0; i < w; i++) d[i] = (__fp16)s[i]; } if (!m->run(@{@"x": in->arr}, @{@"y": out->arr})) return false;
+      for (int r = 0; r < 3 * h; r++) { const __fp16* s = out->ptr + (size_t)r * out->stride; float* d = y + (size_t)r * w; for (int i = 0; i < w; i++) d[i] = s[i]; } return true;
+    }
+  }
+  double speed() const override { return 2.5e6; } // the Neural Engine of the first of these computers; later ones do up to twice that
+ private:
+  Gpu& g_; std::shared_ptr<EnhanceModels> m_;
+};
+std::unique_ptr<FinerNet> makeAppleFiner(Gpu& g, std::shared_ptr<EnhanceModels> m) { return std::make_unique<AppleFiner>(g, std::move(m)); }
+
 class AppleMaker : public PictureMaker {
  public:
   AppleMaker(Gpu& g, std::shared_ptr<EnhanceModels> m, const EnhanceOptions& o, Blank blank) : g_(g), m_(std::move(m)), o_(o), blank_(std::move(blank)), q_([g.dev newCommandQueue]) {}

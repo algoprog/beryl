@@ -5,6 +5,7 @@
 #include <algorithm>
 extern "C" {
 #include <libavutil/mastering_display_metadata.h>
+#include <libavutil/video_enc_params.h>
 }
 
 namespace lp {
@@ -188,25 +189,33 @@ bool Reader::openFeed(double from, std::string& err) {
   shift_ = feed_->file() ? std::llround(std::max(0., -first) / av_q2d(fmt_->streams[vs_]->time_base)) : INT64_MIN; fresh_ = true; return true; // a browser keeps a file's own clock, unless it starts below zero; for fragments the first picture tells
 }
 
+/// How large the errors of a picture are on average, in steps of 8 bits: they grow with the steps in which its waves were stored. Below 0 when it doesn't say.
+static double coarseOf(const AVFrame* f) {
+  const AVFrameSideData* d = av_frame_get_side_data(f, AV_FRAME_DATA_VIDEO_ENC_PARAMS); if (!d) return -1; auto* p = (AVVideoEncParams*)d->data; double sum = 0;
+  auto step = [&](int q) { switch (p->type) { case AV_VIDEO_ENC_PARAMS_H264: return 0.625 * std::exp2(clampv(q, 0, 51) / 6.); case AV_VIDEO_ENC_PARAMS_VP9: q = clampv(q, 0, 255); return (q < 96 ? q + 6 : 102 * std::exp2((q - 96) / 38.)) / 8; default: return (double)std::max(1, q); } }; // (VP9: close to its table)
+  for (unsigned i = 0; i < p->nb_blocks; i++) sum += step(p->qp + av_video_enc_params_block(p, i)->delta_qp); const double s = p->nb_blocks ? sum / p->nb_blocks : step(p->qp); return s <= 28 ? 0.15 * s : 4.2 * std::sqrt(s / 28);
+}
+
 Reader::Reader() = default;
 Reader::~Reader() { close(); }
 
-bool Reader::open(const std::string& path, Backend& be, std::string& err, bool keep, double from, std::function<bool()> stopped, Fields fields) {
-  close(); be_ = &be; path_ = path; keep_ = keep; fresh_ = true; stopped_ = std::move(stopped); shift_ = 0;
+bool Reader::open(const std::string& path, Backend& be, std::string& err, bool keep, double from, std::function<bool()> stopped, Fields fields, bool coarse) {
+  close(); told_ = coarse; be_ = &be; path_ = path; keep_ = keep; fresh_ = true; stopped_ = std::move(stopped); shift_ = 0;
   if (path.rfind("feed:", 0) == 0) { if (!openFeed(from, err)) return false; } else { if (keep) fmt_ = takeKept(path, fresh_); if (!fmt_) fmt_ = openInput(path, err, nullptr, &stopped_); if (!fmt_) return false; vs_ = videoStream(fmt_); if (vs_ < 0) { err = "There is no video in this file."; return false; } }
   AVStream* s = fmt_->streams[vs_]; fps_ = feed_ && feed_->frame() > 0 ? std::clamp(1 / feed_->frame(), 1., 400.) : streamFps(fmt_, s); pkt_ = av_packet_alloc(); frm_ = av_frame_alloc(); heard_.assign(fmt_->nb_streams, INT64_MIN); again_.clear();
   if (keep) for (unsigned i = 0; i < fmt_->nb_streams; i++) if ((int)i != vs_) fmt_->streams[i]->discard = AVDISCARD_ALL;
-  if (fields == Fields::All || (fields == Fields::Marked && inHalves(s))) halves_ = std::make_unique<Halves>(fields); else native_ = be.makeDecoder(s); // the chips' decoders say nothing about halves
+  if (const auto* p = s->codecpar; told_ && (p->codec_id == AV_CODEC_ID_H264 || p->codec_id == AV_CODEC_ID_VP9) && (int64_t)p->width * p->height <= 1920 * 1088) own_ = true;
+  if (fields == Fields::All || (fields == Fields::Marked && inHalves(s))) halves_ = std::make_unique<Halves>(fields); else if (!own_) native_ = be.makeDecoder(s); // the chips' decoders say nothing about halves
   if (!native_) return openDecoder(err);
   dec_ = avcodec_alloc_context3(nullptr); avcodec_parameters_to_context(dec_, s->codecpar); return true; // only for what it says about the pictures
 }
 
 bool Reader::openDecoder(std::string& err) {
   AVStream* s = fmt_->streams[vs_]; if (dec_) avcodec_free_context(&dec_);
-  for (int attempt = halves_ ? 1 : 0; attempt < 2; attempt++) {
+  for (int attempt = halves_ || own_ ? 1 : 0; attempt < 2; attempt++) {
     const AVCodec* c = attempt == 0 ? be_->findDecoder(s->codecpar->codec_id) : avcodec_find_decoder(s->codecpar->codec_id);
     if (!c) { err = std::string("There is no decoder for ") + avcodec_get_name(s->codecpar->codec_id) + " video."; return false; }
-    dec_ = avcodec_alloc_context3(c); avcodec_parameters_to_context(dec_, s->codecpar); dec_->pkt_timebase = s->time_base; dec_->framerate = av_guess_frame_rate(fmt_, s, nullptr);
+    dec_ = avcodec_alloc_context3(c); avcodec_parameters_to_context(dec_, s->codecpar); dec_->pkt_timebase = s->time_base; dec_->framerate = av_guess_frame_rate(fmt_, s, nullptr); if (told_) dec_->export_side_data |= AV_CODEC_EXPORT_DATA_VIDEO_ENC_PARAMS;
     dec_->thread_count = attempt == 0 && be_->setupDecoder(dec_, c) ? 1 : 0;
     int r = avcodec_open2(dec_, c, nullptr); if (r >= 0) return true;
     err = "Can't decode this video: " + avErr(r); avcodec_free_context(&dec_);
@@ -215,7 +224,7 @@ bool Reader::openDecoder(std::string& err) {
 }
 
 void Reader::close() {
-  native_.reset(); halves_.reset(); made_.clear(); over_ = false; flight_.clear(); ready_.clear(); if (dec_) avcodec_free_context(&dec_); if (pkt_) av_packet_free(&pkt_); if (frm_) av_frame_free(&frm_);
+  native_.reset(); halves_.reset(); own_ = false; coarse_ = -1; made_.clear(); over_ = false; flight_.clear(); ready_.clear(); if (dec_) avcodec_free_context(&dec_); if (pkt_) av_packet_free(&pkt_); if (frm_) av_frame_free(&frm_);
   if (fmt_) { if (keep_ && vs_ >= 0 && !feed_) keepOpen(path_, fmt_, fresh_); else avformat_close_input(&fmt_); fmt_ = nullptr; } feed_.reset();
   vs_ = -1; index_ = 0; draining_ = false; lastPts_ = AV_NOPTS_VALUE; from_ = -1e18; safe_ = INT64_MIN;
 }
@@ -280,7 +289,7 @@ bool Reader::read() {
 
 void Reader::rest(double t) { const double tb = av_q2d(video()->time_base); while (onPacket && read()) if (pkt_->dts != AV_NOPTS_VALUE && pkt_->dts * tb > t) break; }
 FramePtr Reader::next() { return native_ ? nextNative() : halves_ ? nextHalf() : nextFFmpeg(); }
-FramePtr Reader::give(FramePtr f, int64_t pts) { if (!halves_) lastPts_ = pts; f->index = index_++; f->pts = pts; f->time = pts * av_q2d(unit()); return f; }
+FramePtr Reader::give(FramePtr f, int64_t pts) { if (!halves_) lastPts_ = pts; f->index = index_++; f->pts = pts; f->time = pts * av_q2d(unit()); f->coarse = coarse_; return f; }
 
 FramePtr Reader::nextNative() {
   const double tb = av_q2d(video()->time_base);
@@ -325,7 +334,7 @@ bool Reader::decode(double from, int64_t& pts) {
       pts = frm_->best_effort_timestamp;
       if (pts == AV_NOPTS_VALUE) pts = lastPts_ == AV_NOPTS_VALUE ? 0 : lastPts_ + std::max<int64_t>(1, (int64_t)std::llround(1 / (fps_ * tb)));
       if (lastPts_ != AV_NOPTS_VALUE && pts <= lastPts_) { av_frame_unref(frm_); continue; } // broken timestamps: keep time moving forward
-      lastPts_ = pts; if (pts * tb >= from) return true; av_frame_unref(frm_); continue;
+      lastPts_ = pts; if (told_) if (const double c = coarseOf(frm_); c >= 0) coarse_ = coarse_ < 0 ? c : coarse_ + 0.25 * (c - coarse_); if (pts * tb >= from) return true; av_frame_unref(frm_); continue;
     }
     if (r == AVERROR_EOF || draining_) return false; // (another error is a damaged picture: carry on with the next packet)
     if (!read()) { avcodec_send_packet(dec_, nullptr); draining_ = true; continue; }

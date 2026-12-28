@@ -22,6 +22,8 @@ bool copies(const std::string& ext, AVCodecID id) { // sound that players expect
 bool isText(AVCodecID id) { return id == AV_CODEC_ID_SUBRIP || id == AV_CODEC_ID_ASS || id == AV_CODEC_ID_SSA || id == AV_CODEC_ID_WEBVTT || id == AV_CODEC_ID_TEXT || id == AV_CODEC_ID_MOV_TEXT; }
 
 int depthOf(const ExportOptions& o, const Frame& f) { return o.codec == "prores" || (o.codec == "hevc" && f.color.bits > 8) ? 10 : 8; }
+/// Cleaned pictures have finer steps than 8 bits hold: they get 10, where the file and the chip can take them.
+int cleanBits(Backend& be, const ExportOptions& o) { return o.codec == "prores" || (o.codec == "hevc" && be.encodes("hevc", 10)) ? 10 : o.codec == "hevc" ? 0 : 8; }
 /// The encoder for the pictures of a copy: with the times, shape and colours that the video says of its own.
 AVCodecContext* videoEncoder(Backend& be, Reader& rd, const ExportOptions& o, const Looker& look, const Frame& f, const Target& t, bool global, std::string& err) {
   AVFormatContext* in = rd.format(); AVStream* v = rd.video(); return openEncoder(be, o.codec, depthOf(o, f), o.quality, false, [&](AVCodecContext* e) {
@@ -137,7 +139,7 @@ constexpr const char* kNoName = "The finished file can't get its name. Is the ol
 bool Exporter::run(const ExportOptions& given, const Progress& progress, std::string& err) {
   ExportOptions o = given; std::vector<Span> parts = std::move(o.parts); o.parts.clear(); if (parts.size() == 1) { o.start = parts[0].start; o.end = parts[0].end; } const bool several = parts.size() > 1; const std::string ext = extension(o.output);
   if (!o.redraw.model.empty()) { if (several) { err = "FlashVSR+ draws one part at a time."; return false; } o.redrawn = true; return ext == "png" ? picture(o, progress, err) : o.redraw.compare ? sample(o, progress, err) : redraw(o, progress, err); }
-  auto awake = stayAwake("Converting a video"); const bool gif = o.upright = ext == "gif"; const double early = std::max(0., o.sound.delay); // sound that comes later begins further back in the file
+  auto awake = stayAwake("Converting a video"); const bool gif = o.upright = ext == "gif"; o.bits = gif ? 0 : cleanBits(be_, o); const double early = std::max(0., o.sound.delay); // sound that comes later begins further back in the file
   std::vector<Shot> shots; if (!several) shots = {{o.start, o.start, o.end}}; else if (gif) { err = "A moving picture is made of one part."; return false; } else if (!toPictures(o.input, parts, shots, [this] { return hold_.cancel.load(); }, err)) return false;
   const std::string part = o.output + ".part." + ext; bool ok = false; ExportProgress pr; const double t0 = now(); double lastSay = 0;
   {
@@ -184,7 +186,7 @@ void Redraw::size(int w, int h, int& width, int& height) const { const double k 
 /// All that makes a difference to the finished pictures. The pieces of a video that has changed since, or was to look otherwise, are of no use.
 static std::string keyOf(const ExportOptions& o) {
   int64_t size = 0, time = 0; fileStamp(o.input, size, time); const Look& l = o.look; std::string s = o.input; auto add = [&](double v) { char b[40]; snprintf(b, sizeof b, " %.9g", v); s += b; };
-  for (double v : {2. /* how pieces are made */, (double)size, (double)time, o.start, o.end, o.quality, (double)o.restore, (double)o.stride, (double)o.fields, (double)o.extras.smooth, (double)o.redraw.longer, (double)o.redraw.shorter, l.gain, l.power, l.lift, (double)l.turn, (double)l.mirror, l.left, l.top, l.width, l.height, l.shape}) add(v); for (double v : l.mix) add(v); return s + " " + o.codec + " " + o.redraw.model.substr(o.redraw.model.find_last_of('/') + 1);
+  for (double v : {3. /* how pieces are made */, (double)size, (double)time, o.start, o.end, o.quality, (double)o.restore, (double)o.stride, (double)o.fields, (double)o.extras.smooth, (double)o.redraw.longer, (double)o.redraw.shorter, o.cleaning.noise, o.cleaning.blocks, (double)o.cleaning.tape, l.gain, l.power, l.lift, (double)l.turn, (double)l.mirror, l.left, l.top, l.width, l.height, l.shape}) add(v); for (double v : l.mix) add(v); return s + " " + o.codec + " " + o.redraw.model.substr(o.redraw.model.find_last_of('/') + 1);
 }
 
 /// Says every second how far FlashVSR+ is. The pictures come 16 at a time, so in between it goes by how long those before them took.
@@ -216,7 +218,7 @@ constexpr const char* kNotPut = "A picture could not be finished.";
 
 /// FlashVSR+ takes hours, so what is finished is kept in pieces, and they are put together with the sound in the end.
 bool Exporter::redraw(const ExportOptions& given, const Progress& progress, std::string& err) {
-  auto awake = stayAwake("Converting a video"); ExportOptions o = given; o.ahead = 20; if (!(err = Redrawer::without()).empty()) return false; Pieces kept(o.redraw.folder, keyOf(o));
+  auto awake = stayAwake("Converting a video"); ExportOptions o = given; o.ahead = 20; o.bits = cleanBits(be_, o); if (!(err = Redrawer::without()).empty()) return false; Pieces kept(o.redraw.folder, keyOf(o));
   for (bool again = false;; again = true) { if (kept.count() && kept.tail().last) break; bool other = false; if (draw(o, kept, progress, other, err)) break; if (!other || again) return false; kept.clear(); err.clear(); } // those from before don't fit any more
   if (!join(o, kept, err)) return false; kept.clear(); ExportProgress p; p.done = 1; progress(p); return true;
 }
@@ -254,7 +256,7 @@ bool Exporter::draw(const ExportOptions& o, Pieces& kept, const Progress& progre
 
 /// Puts the pieces into one file, together with the sound and all else that is in the video.
 bool Exporter::join(const ExportOptions& given, const Pieces& kept, std::string& err) {
-  ExportOptions o = given; o.restore = o.redrawn = false; const std::string ext = extension(o.output), part = o.output + ".part." + ext; bool ok = false;
+  ExportOptions o = given; o.restore = o.redrawn = false; o.cleaning = {}; const std::string ext = extension(o.output), part = o.output + ".part." + ext; bool ok = false;
   {
     Pictures in(be_, pool_, o, hold_); if (!in.open(std::max(0., o.sound.delay))) { err = in.err; return false; } Reader& rd = in.rd; Muxer mux(be_, rd, o, *in.look, ext, part, in.from, in.to, in.base); Piece piece; int at = 0; size_t k = 0; bool open = false; ok = true;
     auto put = [&](double until) { while (ok && !hold_.cancel) { if (k == piece.packets.size()) { if (at == kept.count()) return; if (!kept.read(at++, piece)) { err = "What was finished before can’t be read any more."; ok = false; return; } k = 0; mux.coming(piece); continue; } if (mux.when(piece.packets[k]) > until) return; ok = mux.put(piece.packets[k++]); } };

@@ -79,6 +79,16 @@ class PictureMaker {
   virtual FramePtr between(const Enhanced& a, const Enhanced& b, float t) = 0;
 };
 
+/// A network that draws fine lines again which coarse storing has wiped out (finer.h). For one thread at a time.
+class FinerNet {
+ public:
+  virtual ~FinerNet() = default;
+  /// `x`: red, then green, then blue of `w` x `h` pixels, from 0 to 1. The same picture comes in `y`, better. Only the sizes in finer.cpp. False when it did not work.
+  virtual bool run(int w, int h, const float* x, float* y) = 0;
+  /// About how many pixels it does in a second.
+  virtual double speed() const = 0;
+};
+
 /// The system's own video decoder, where it can be used better than through FFmpeg. Takes packets in the order of the file and
 /// gives back their pictures in that same order; putting them in display order is up to the caller.
 class PacketDecoder {
@@ -127,6 +137,7 @@ class Backend {
   virtual Pixels pixels(const Frame& f, bool write) = 0;
   /// Super-resolution and pictures in between; null where a platform has neither. The networks load with the first call.
   virtual std::unique_ptr<PictureMaker> makePictures(const EnhanceOptions&, std::string& err) { err = "Super-resolution and 60 fps are not available on this computer."; return nullptr; }
+  virtual std::unique_ptr<FinerNet> makeFiner(std::string& err) { err = "Drawing fine lines is not available on this computer."; return nullptr; }
   /// Gets these ready ahead of time: their first use takes much longer than the second.
   virtual void warm(bool /*upscale*/, bool /*between*/) {}
   /// Hands a frame to FFmpeg's encoder without copying where possible.
