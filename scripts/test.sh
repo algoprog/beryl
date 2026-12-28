@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 # Runs the tests with neutral clips made on the spot.   scripts/test.sh VIDEO [VIDEO2 VIDEO3]
 #   VIDEO is any ordinary video of 10 s or more. Needs python3 with: pip install av opencv-python-headless numpy (PYTHON=... to choose one)
-#   CLIPS=folder keeps the clips for the next time.  ONLY=engine,convert,cut,formats,seek,watch,queue,saving,folders,own,playlist,subtitles,making,redraw,stays,links,tv,remote,phone,browser runs a part (each takes up to 2 minutes).
+#   CLIPS=folder keeps the clips for the next time.  ONLY=engine,convert,cut,clean,formats,seek,watch,queue,saving,folders,own,playlist,subtitles,making,redraw,stays,links,tv,remote,phone,browser runs a part (each takes up to 2 minutes).
 #   making needs the models that make subtitles, redraw and stays that of FlashVSR, links needs yt-dlp (docs/building.md); without them these are left out. tv, remote and phone need the internet, for the page that a Chromecast shows.
 #   browser and phone need Google Chrome (they start a hidden one of their own); for browser, Beryl must not be open.
 #   APP=/Applications/Beryl.app/Contents/MacOS/Beryl tests a packaged app. Its engine leaves many of the neutral clips
@@ -16,6 +16,7 @@ export LADA_ENGINE=$E ELECTRON=$(scripts/electron.sh); N() { ELECTRON_RUN_AS_NOD
     $E/lada-engine bench $C/main.mp4 --jumps 12 --ahead 4.6 2>/dev/null && print "ok   what is ready is said to the last picture" || print "BAD  what is ready is not said to the last picture"; fi # it reads 4.6 s, rests, and has to say that 2.5 s are ready
   if want convert; then $PY tests/check.py $E/lada-engine $C $W/out || true; $E/lada-engine convert $C/main.mp4 $W/main.mp4 2>/dev/null; $PY tests/check.py --quality $C/main.mp4 $W/main.mp4 $C/main_true.mp4; fi
   if want cut; then $PY tests/cut.py $E/lada-engine $C $W/cut || true; fi
+  if want clean; then $PY tests/clean.py $E/lada-engine $C/main_true.mp4 $W/clean || true; N clean $W/clean; fi
   if want formats; then N drawing; N formats $clips; N player colour $F/(f5994|sd601|full|av1|h444|hevc10|hevc422|hdr10|hlg).mp4 $F/(vp9.webm|prores.mov|mjpeg.mov|hi10.mkv|h264.ts|wmv.wmv|mpeg4.avi); N player light $F/(hdr10|hlg).mp4; fi
   if want seek; then N player seek $F/f5994.mp4 $F/phone.mp4 $F/start.mp4 $F/rot90.mp4 $F/h264.ts $F/late.ts $F/wmv.wmv $F/ac3.mkv; fi
   if want watch; then N player jump $C/long.mp4 $C/fast60.mp4 $C/many.mp4; SECS=12 N player smooth $C/main.mp4 $C/long.mp4 $C/fast60.mp4 $C/many.mp4; fi
