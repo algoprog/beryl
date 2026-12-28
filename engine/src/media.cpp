@@ -53,6 +53,11 @@ void encoderParameters(AVCodecParameters* p, const AVCodecContext* c) {
   avcodec_parameters_copy(b->par_in, p); av_opt_set_int(b->priv_data, "video_full_range_flag", 1, 0); if (av_bsf_init(b) >= 0) avcodec_parameters_copy(p, b->par_out); av_bsf_free(&b);
 }
 
+std::string h264Name(const AVCodecParameters* p) {
+  const uint8_t *x = p->extradata, *k = nullptr; const int n = p->extradata_size; if (n >= 4 && x[0] == 1) k = x + 1; else for (int i = 0; i + 7 < n && !k; i++) if (!x[i] && !x[i + 1] && x[i + 2] == 1 && (x[i + 3] & 31) == 7) k = x + i + 4;
+  char b[16]; snprintf(b, sizeof b, "avc1.%02X%02X%02X", k ? k[0] : 0x64, k ? k[1] : 0, k ? k[2] : 0x28); return b;
+}
+
 int rotationOf(const AVStream* s) {
   const AVPacketSideData* sd = av_packet_side_data_get(s->codecpar->coded_side_data, s->codecpar->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
   if (!sd || sd->size < 36) return 0;

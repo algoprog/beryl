@@ -4,10 +4,10 @@
 namespace lp {
 
 bool Pictures::open(double early, double at) {
-  if (!rd.open(o_.input, be_, err, false, 0, {}, o_.fields)) return false; const AVFormatContext* in = rd.format(); base = in->start_time != AV_NOPTS_VALUE ? in->start_time / (double)AV_TIME_BASE : 0; from = !std::isnan(at) ? at : o_.start > 0 ? base + o_.start : -1; to = o_.end > 0 ? base + o_.end : 0; if (from >= 0) rd.seek(from - early);
+  const auto stopped = [this] { return h_.cancel.load(); }; if (!rd.open(o_.input, be_, err, false, 0, stopped, o_.fields)) return false; const AVFormatContext* in = rd.format(); base = in->start_time != AV_NOPTS_VALUE ? in->start_time / (double)AV_TIME_BASE : 0; from = !std::isnan(at) ? at : o_.start > 0 ? base + o_.start : -1; to = o_.end > 0 ? base + o_.end : 0; if (from >= 0) rd.seek(from - early);
   const int turned = rotationOf(rd.video()); Look as = o_.look; as.upright = o_.upright && turned; look = std::make_unique<Looker>(be_, as, rd.decoder()->width, rd.decoder()->height, turned); if (!o_.restore && !o_.redrawn) { ready_ = INT64_MAX; return true; }
   // The pipeline runs ahead with a decoder of its own. Its patches meet their pictures in next().
-  PipelineOptions po; po.live = false; po.start = from; po.end = to; po.ahead = o_.ahead; po.detectors = o_.detectors; po.stride = o_.stride; po.fields = o_.fields; po.restore = o_.restore; PipelineEvents ev;
+  PipelineOptions po; po.live = o_.live; po.reach = o_.reach; po.reserve = o_.reserve; po.busy = o_.busy; po.stopped = stopped; po.start = from; po.end = to; po.ahead = o_.ahead; po.detectors = o_.detectors; po.stride = o_.stride; po.fields = o_.fields; po.restore = o_.restore; PipelineEvents ev;
   ev.patch = [this](const PatchPtr& p) { std::lock_guard<std::mutex> l(h_.m); patches_[p->index].push_back(p); };
   if (o_.redrawn) ev.stays = [this](int64_t i, const Mosaic& m) { std::lock_guard<std::mutex> l(h_.m); if (i >= 0) stays_[i].push_back(m); };
   ev.ready = [this](int64_t i, double, bool done, bool) { { std::lock_guard<std::mutex> l(h_.m); ready_ = done ? INT64_MAX : std::max(ready_, i); } h_.cv.notify_all(); };

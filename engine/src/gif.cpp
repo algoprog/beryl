@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "gif.h"
+#include "light.h"
 #include "media.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 
 namespace lp {
 
@@ -56,18 +58,11 @@ class Packer {
   void byte(uint8_t b) { out_.push_back(b); if (out_.size() - block_ == 256) { out_[block_] = 255; block_ = out_.size(); out_.push_back(0); } }
 };
 
-/// Light of a video with a high dynamic range, brought down to what a GIF can show; and its wider colours to the usual ones.
-struct Light {
-  std::vector<float> in; std::vector<uint8_t> out; bool hlg, wide;
-  Light(bool hlg, bool wide) : in(65536), out(4097), hlg(hlg), wide(wide) {
-    for (int i = 0; i < 65536; i++) { const double e = i / 65535.; if (hlg) in[(size_t)i] = (float)(e <= 0.5 ? e * e / 3 : (std::exp((e - 0.55991073) / 0.17883277) + 0.28466892) / 12); else { const double p = std::pow(e, 1 / 78.84375); in[(size_t)i] = (float)(10000 / 203. * std::pow(std::max(p - 0.8359375, 0.) / (18.8515625 - 18.6875 * p), 1 / 0.1593017578125)); } } // 1 is the white of a page
-    for (int i = 0; i <= 4096; i++) { const double v = i / 4096.; out[(size_t)i] = (uint8_t)std::lround(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055)); }
-  }
-  void operator()(const uint16_t* s, uint8_t* d) const {
-    float r = in[s[0]], g = in[s[1]], b = in[s[2]]; if (hlg) { const float k = 1000 / 203.f * std::pow(std::max(1e-6f, 0.2627f * r + 0.678f * g + 0.0593f * b), 0.2f); r *= k; g *= k; b *= k; } if (wide) { const float x = 1.6605f * r - 0.5876f * g - 0.0728f * b, y = -0.1246f * r + 1.1329f * g - 0.0083f * b, z = -0.0182f * r - 0.1006f * g + 1.1187f * b; r = x; g = y; b = z; }
-    const float most = std::max(r, std::max(g, b)), knee = 0.6f; if (most > knee) { const float t = (most - knee) / (1 - knee), top = (1000 / 203.f - knee) / (1 - knee), k = (knee + (1 - knee) * std::min(1.f, t * (1 + t / (top * top)) / (1 + t))) / most; r *= k; g *= k; b *= k; }
-    d[0] = out[(size_t)(clampv(r, 0.f, 1.f) * 4096 + 0.5f)]; d[1] = out[(size_t)(clampv(g, 0.f, 1.f) * 4096 + 0.5f)]; d[2] = out[(size_t)(clampv(b, 0.f, 1.f) * 4096 + 0.5f)];
-  }
+/// The same for every pixel, from tables. Its numbers have 16 bits, those of a GIF 8.
+struct Tables : Light {
+  std::vector<float> in; std::vector<uint8_t> out;
+  explicit Tables(const Light& l) : Light(l), in(65536), out(4097) { for (int i = 0; i < 65536; i++) in[(size_t)i] = (float)from(i / 65535.); for (int i = 0; i <= 4096; i++) { const double v = i / 4096.; out[(size_t)i] = (uint8_t)std::lround(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055)); } }
+  void operator()(const uint16_t* s, uint8_t* d) const { float c[3] = {in[s[0]], in[s[1]], in[s[2]]}; tame(c[0], c[1], c[2]); for (int i = 0; i < 3; i++) d[i] = out[(size_t)(clampv(c[i], 0.f, 1.f) * 4096 + 0.5f)]; }
 };
 }  // namespace
 
@@ -75,10 +70,10 @@ Gif::Gif(int w, int h, double pixel, int most) { double a = w * (pixel > 0 ? pix
 Gif::~Gif() { sws_freeContext(sws_); }
 
 bool Gif::add(const Pixels& p, const ColorInfo& c, int transfer, int primaries, double time) {
-  const bool pq = transfer == AVCOL_TRC_SMPTE2084, hlg = transfer == AVCOL_TRC_ARIB_STD_B67, hdr = pq || hlg; if (!p.data[0]) return false; sws_ = sws_getCachedContext(sws_, p.width, p.height, p.bits > 8 ? AV_PIX_FMT_P010 : AV_PIX_FMT_NV12, width, height, hdr ? AV_PIX_FMT_RGB48 : AV_PIX_FMT_RGB24, SWS_AREA | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT, nullptr, nullptr, nullptr); if (!sws_) return false;
+  const Light light = Light::of(transfer, primaries); const bool hdr = light.high(); if (!p.data[0]) return false; sws_ = sws_getCachedContext(sws_, p.width, p.height, p.bits > 8 ? AV_PIX_FMT_P010 : AV_PIX_FMT_NV12, width, height, hdr ? AV_PIX_FMT_RGB48 : AV_PIX_FMT_RGB24, SWS_AREA | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT, nullptr, nullptr, nullptr); if (!sws_) return false;
   const int* m = sws_getCoefficients(c.matrix == 709 ? SWS_CS_ITU709 : c.matrix == 2020 ? SWS_CS_BT2020 : SWS_CS_ITU601); sws_setColorspaceDetails(sws_, m, c.full, m, 1, 0, 1 << 16, 1 << 16); const uint8_t* s[4] = {p.data[0], p.data[1]}; const int row[4] = {(int)p.stride[0], (int)p.stride[1]}; Picture o; o.time = time; o.rgb.resize((size_t)width * (size_t)height * 3);
   if (!hdr) { uint8_t* d[4] = {o.rgb.data()}; const int line[4] = {width * 3}; sws_scale(sws_, s, row, 0, p.height, d, line); }
-  else { static const Light one(false, true), two(true, true), three(false, false), four(true, false); const bool wide = primaries == AVCOL_PRI_BT2020; const Light& light = pq ? (wide ? one : three) : (wide ? two : four); std::vector<uint16_t> deep((size_t)width * (size_t)height * 3); uint8_t* d[4] = {(uint8_t*)deep.data()}; const int line[4] = {width * 6}; sws_scale(sws_, s, row, 0, p.height, d, line); for (size_t i = 0; i < deep.size(); i += 3) light(&deep[i], &o.rgb[i]); }
+  else { static std::mutex m; static std::map<int, std::unique_ptr<Tables>> all; const Tables* t; { std::lock_guard<std::mutex> l(m); auto& k = all[light.pq * 2 + light.wide]; if (!k) k = std::make_unique<Tables>(light); t = k.get(); } std::vector<uint16_t> deep((size_t)width * (size_t)height * 3); uint8_t* d[4] = {(uint8_t*)deep.data()}; const int line[4] = {width * 6}; sws_scale(sws_, s, row, 0, p.height, d, line); for (size_t i = 0; i < deep.size(); i += 3) (*t)(&deep[i], &o.rgb[i]); }
   all_.push_back(std::move(o)); return true;
 }
 

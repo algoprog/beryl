@@ -187,7 +187,7 @@ class AppleBackend : public Backend {
     @autoreleasepool {
       auto& f = static_cast<const AppleFrame&>(*fp); const OSType t = CVPixelBufferGetPixelFormatType(f.pb), want = plainFormat(bits > 8, f.color.full);
       if (patches.empty() && t == want) return fp;
-      auto o = blank(f, (int)CVPixelBufferGetWidth(f.pb), (int)CVPixelBufferGetHeight(f.pb), bits); if (!o) return nullptr;
+      ColorInfo ci = f.color; ci.bits = bits; auto o = empty(f, (int)CVPixelBufferGetWidth(f.pb), (int)CVPixelBufferGetHeight(f.pb), ci); if (!o) return nullptr;
       std::vector<std::shared_ptr<void>> keep; struct T { id<MTLTexture> y, c, m; }; std::vector<T> tx;
       for (auto& p : patches) {
         T q; const bool wide = p->bits > 8; const int S = kModelSize, H = S / 2, by = wide ? 2 : 1; keep.push_back(gpu_.textures->get(wide ? MTLPixelFormatR16Unorm : MTLPixelFormatR8Unorm, S, S, true, q.y)); keep.push_back(gpu_.textures->get(wide ? MTLPixelFormatRG16Unorm : MTLPixelFormatRG8Unorm, H, H, true, q.c)); keep.push_back(gpu_.textures->get(MTLPixelFormatR8Unorm, kMaskSize, kMaskSize, true, q.m));
@@ -212,7 +212,7 @@ class AppleBackend : public Backend {
     }
   }
 
-  FramePtr blank(const Frame& f, int w, int h) override { return blank(static_cast<const AppleFrame&>(f), w, h, f.color.bits); }
+  FramePtr blank(const Frame& f, int w, int h, const ColorInfo& c) override { return empty(static_cast<const AppleFrame&>(f), w, h, c); }
   Pixels pixels(const Frame& fr, bool write) override {
     auto& f = static_cast<const AppleFrame&>(fr); Pixels p; const CVPixelBufferLockFlags how = write ? 0 : kCVPixelBufferLock_ReadOnly; if (CVPixelBufferLockBaseAddress(f.pb, how) != kCVReturnSuccess) return p; p.hold = std::shared_ptr<void>(CVPixelBufferRetain(f.pb), [how](void* b) { CVPixelBufferUnlockBaseAddress((CVPixelBufferRef)b, how); CVPixelBufferRelease((CVPixelBufferRef)b); });
     for (int i = 0; i < 2; i++) { p.data[i] = (uint8_t*)CVPixelBufferGetBaseAddressOfPlane(f.pb, (size_t)i); p.stride[i] = (ptrdiff_t)CVPixelBufferGetBytesPerRowOfPlane(f.pb, (size_t)i); } p.width = f.width; p.height = f.height; p.bits = f.color.bits; std::copy(f.chromaShift, f.chromaShift + 2, p.shift); return p;
@@ -220,7 +220,7 @@ class AppleBackend : public Backend {
 
   std::unique_ptr<PictureMaker> makePictures(const EnhanceOptions& o, std::string& err) override {
     if (!(err = without()).empty()) return nullptr;
-    if (!enhance_->load(o.upscale, o.between, err)) return nullptr; return makeAppleMaker(gpu_, enhance_, o, [this](const AppleFrame& like, int w, int h, int bits) { return blank(like, w, h, bits); });
+    if (!enhance_->load(o.upscale, o.between, err)) return nullptr; return makeAppleMaker(gpu_, enhance_, o, [this](const AppleFrame& like, int w, int h, int bits) { ColorInfo ci = like.color; ci.bits = bits; return empty(like, w, h, ci); });
   }
 
   void warm(bool upscale, bool between) override {
@@ -263,10 +263,10 @@ class AppleBackend : public Backend {
     IOSurfaceRef s = CVPixelBufferGetIOSurface(pb); auto make = [&](int plane, MTLPixelFormat f) { MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f width:CVPixelBufferGetWidthOfPlane(pb, plane) height:CVPixelBufferGetHeightOfPlane(pb, plane) mipmapped:NO]; d.usage = MTLTextureUsageShaderRead | (target ? MTLTextureUsageRenderTarget | MTLTextureUsageShaderWrite : 0); d.storageMode = MTLStorageModeShared; return [gpu_.dev newTextureWithDescriptor:d iosurface:s plane:plane]; };
     y = make(0, bits > 8 ? MTLPixelFormatR16Unorm : MTLPixelFormatR8Unorm); c = make(1, bits > 8 ? MTLPixelFormatRG16Unorm : MTLPixelFormatRG8Unorm);
   }
-  /// An empty picture with the colours of another one.
-  std::shared_ptr<AppleFrame> blank(const AppleFrame& like, int w, int h, int bits) {
-    auto o = std::make_shared<AppleFrame>(); static_cast<Frame&>(*o) = like; o->width = w; o->height = h; o->color.bits = bits; std::copy(like.chromaShift, like.chromaShift + 2, o->chromaShift); o->pb = fresh(w, h, plainFormat(bits > 8, like.color.full)); if (!o->pb) return nullptr;
-    CVBufferPropagateAttachments(like.pb, o->pb); textures(o->pb, bits, true, o->y, o->c); return o;
+  /// An empty picture that belongs to the same moment as another one.
+  std::shared_ptr<AppleFrame> empty(const AppleFrame& like, int w, int h, const ColorInfo& ci) {
+    auto o = std::make_shared<AppleFrame>(); static_cast<Frame&>(*o) = like; o->width = w; o->height = h; o->color = ci; std::copy(like.chromaShift, like.chromaShift + 2, o->chromaShift); o->pb = fresh(w, h, plainFormat(ci.bits > 8, ci.full)); if (!o->pb) return nullptr;
+    CVBufferPropagateAttachments(like.pb, o->pb); textures(o->pb, ci.bits, true, o->y, o->c); return o;
   }
   /// A new picture from a pool.
   CVPixelBufferRef fresh(int w, int h, OSType f) {

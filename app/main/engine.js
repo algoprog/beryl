@@ -45,7 +45,7 @@ export class Engine extends EventEmitter {
   set(s) { this.state = { ...this.state, ...s }; if (/^(ready|failed)$/.test(s.phase)) this.whole = s.phase === 'ready' && !this.careful; this.emit('state', this.state); }
 
   message(kind, b) {
-    if (kind !== 'J') { if (kind === 'T') { const id = b.readUInt32LE(0), w = this.waiting.get(id); this.waiting.delete(id); w?.resolve(b.subarray(4)); } else this.emit({ P: 'patch', S: 'subtitle' }[kind] || 'media', b.buffer); return; }
+    if (kind !== 'J') { if (kind === 'T') { const id = b.readUInt32LE(0), w = this.waiting.get(id); this.waiting.delete(id); w?.resolve(b.subarray(4)); } else this.emit({ P: 'patch', S: 'subtitle', H: 'piece' }[kind] || 'media', b.buffer); return; }
     const m = JSON.parse(b.toString('utf8'));
     if (m.event) {
       if (m.event === 'loading') this.set({ phase: 'loading', done: m.done }); else if (m.event === 'ready') { this.set({ phase: 'ready', done: 1, device: m.device, error: '', without: this.careful ? STOPPED : m.without || '' /* why it can not improve pictures here */, withoutRedraw: this.careful ? STOPPED : m.withoutRedraw || '' /* why there is no FlashVSR here */, cores: m.cores || 0 }); setTimeout(() => { this.crashes = 0; }, 30000).unref?.(); }

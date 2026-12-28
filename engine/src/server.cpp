@@ -24,7 +24,7 @@ int Server::run() {
   std::string text;
   while (readLine(text)) { if (text.empty()) continue; Json j; if (!Json::parse(text, j)) { say(Json::object({{"event", "log"}, {"text", "bad request"}})); continue; } const std::string c = j["cmd"].str(); if (c == "quit") break; if (c == "feed") { feed(j); continue; }
     std::lock_guard<std::mutex> l(handleM_); static const std::vector<std::string> soon{"probe", "thumb", "subtitles", "subtitlesStop", "attachment", "fonts", "join", "joinStop", "cut", "cutStop"}; if (!loaded_ && (std::find(soon.begin(), soon.end(), c) == soon.end() || j["restore"].boolean())) early_.push_back(std::move(j)); else handle(j); }
-  std::unique_lock<std::mutex> hl(handleM_); gen_ = 0; while (!tasks_.empty()) endTask(tasks_.begin()->first); if (live_) live_->cancel(); for (auto& s : media_) s.second->cancel(); media_.clear(); live_.reset(); { std::lock_guard<std::mutex> l(m_); for (auto& p : jobs_) p.second.ex->cancel(); } for (auto& p : jobs_) if (p.second.th.joinable()) p.second.th.join(); background_.close(); pictures_.close(); hold_.set(hold_.cancel); stills_.abort(); bg.join(); pics.join(); stills.join(); return 0;
+  std::unique_lock<std::mutex> hl(handleM_); gen_ = 0; while (!tasks_.empty()) endTask(tasks_.begin()->first); if (live_) live_->cancel(); for (auto& s : media_) s.second->cancel(); if (tv_) tv_->cancel(); media_.clear(); tv_.reset(); live_.reset(); { std::lock_guard<std::mutex> l(m_); for (auto& p : jobs_) p.second.ex->cancel(); } for (auto& p : jobs_) if (p.second.th.joinable()) p.second.th.join(); background_.close(); pictures_.close(); hold_.set(hold_.cancel); stills_.abort(); bg.join(); pics.join(); stills.join(); return 0;
 }
 
 void Server::loaded() { std::lock_guard<std::mutex> l(handleM_); loaded_ = true; for (auto& j : early_) handle(j); early_.clear(); }
@@ -52,6 +52,9 @@ void Server::handle(const Json& j) {
   else if (cmd == "playhead") { const double t = j["time"].num(); const std::string place = j["place"].str(); if (live_ && place.empty()) live_->setPlayhead(t); if (auto it = media_.find(place); it != media_.end()) it->second->setPlayhead(t); }
   else if (cmd == "stop") { gen_ = 0; for (auto it = tasks_.begin(); it != tasks_.end();) { const std::string name = (it++)->first; if (name.rfind("subtitles ", 0) == 0) endTask(name); } if (live_) { live_->cancel(); auto old = std::shared_ptr<Pipeline>(std::move(live_)); background_.push([this, old]() mutable { old->join(); old.reset(); closeKept(); be_.trim(); }); } else background_.push([] { closeKept(); }); pictures_.push([this] { thumbs_.reset(); thumbPath_.clear(); }); endStream(""); endStream("beside"); reply(Json::object({{"ok", true}})); }
   else if (cmd == "stream") stream(j);
+  else if (cmd == "tv") tv(j);
+  else if (cmd == "tvWant") { if (tv_) tv_->want(j["piece"].integer()); }
+  else if (cmd == "tvStop") { endTv(); reply(Json::object({{"ok", true}})); }
   else if (cmd == "subtitles") subtitles(j);
   else if (cmd == "subtitlesStop") { endTask("subtitles " + std::to_string(j["track"].integer())); reply(Json::object({{"ok", true}})); }
   else if (cmd == "attachment") { const std::string path = j["path"].str(); const int index = j["index"].integer(-1); const uint32_t n = (uint32_t)id.integer(); std::thread([=, this] { std::vector<uint8_t> b; if (attachment(path, index, b)) send('T', &n, 4, b.data(), b.size()); else reply(Json::object({{"ok", false}, {"error", "It could not be read."}})); }).detach(); }
@@ -91,6 +94,14 @@ void Server::stream(const Json& j) {
   auto& m = media_[place]; m = std::make_shared<MediaStream>(be_, pool_, [this, s](const uint8_t* b, size_t n) { const uint32_t h = (uint32_t)s; send('M', &h, 4, b, n); return true; }, [this, s](const Json& i) { Json k = i; k.set("stream", s); say(k); });
   m->start(j["path"].str(), j["time"].num(), o); say(Json::object({{"id", j["id"]}, {"ok", true}}));
 }
+
+/// See tv.h. `width` and `height` are those of the TV here.
+void Server::tv(const Json& j) {
+  endTv(); TvOptions o; o.input = j["path"].str(); o.zero = j["zero"].num(); o.length = j["length"].num(); o.first = std::max(0, j["first"].integer()); o.pieces = j["pieces"].integer(); o.width = clampv(j["width"].integer(1920), 320, 3840); o.height = clampv(j["height"].integer(1080), 240, 2160); o.most = clampv(j["most"].num(60), 20., 60.);
+  o.extras = extrasOf(j); o.restore = j["restore"].boolean(); o.reach = j["reach"].num(); o.reserve = j["reserve"].integer(); o.stride = stride_; o.fields = fieldsOf(j["fields"].str("off")); o.look = Look::of(j["look"]); o.sound = SoundLook::of(j["sound"]); const auto s = (uint32_t)j["stream"].integer();
+  tv_ = std::make_shared<TvStream>(be_, pool_, [this, s](int piece, const uint8_t* b, size_t n) { const struct { uint32_t stream; int32_t piece; } h{s, piece}; send('H', &h, sizeof h, b, n); }, [this, s](const Json& i) { Json k = i; k.set("stream", (int)s); say(k); }); tv_->start(o); say(Json::object({{"id", j["id"]}, {"ok", true}}));
+}
+void Server::endTv() { if (!tv_) return; auto old = std::move(tv_); old->cancel(); background_.push([old] { old->stop(); }); }
 
 void Server::endTask(const std::string& name) { auto it = tasks_.find(name); if (it == tasks_.end()) return; auto t = it->second; tasks_.erase(it); t->stop = true; if (t->th.joinable()) t->th.join(); }
 void Server::task(const std::string& name, std::function<void(const std::atomic<bool>&)> run) { endTask(name); auto t = tasks_[name] = std::make_shared<Task>(); t->th = std::thread([t, run] { run(t->stop); }); }

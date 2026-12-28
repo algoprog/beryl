@@ -122,7 +122,8 @@ class Backend {
   /// The picture to encode: `f` with patches blended in, as 4:2:0 with `bits` per sample. Returns `f` itself when nothing changes.
   virtual FramePtr composite(const FramePtr& f, const std::vector<PatchPtr>& patches, int bits) = 0;
   /// For what the processor does with pictures that come from composite(): an empty one like `f` of another size, and what is in one.
-  virtual FramePtr blank(const Frame& f, int width, int height) = 0;
+  FramePtr blank(const Frame& f, int width, int height) { return blank(f, width, height, f.color); }
+  virtual FramePtr blank(const Frame& f, int width, int height, const ColorInfo& c) = 0;
   virtual Pixels pixels(const Frame& f, bool write) = 0;
   /// Super-resolution and pictures in between; null where a platform has neither. The networks load with the first call.
   virtual std::unique_ptr<PictureMaker> makePictures(const EnhanceOptions&, std::string& err) { err = "Super-resolution and 60 fps are not available on this computer."; return nullptr; }

@@ -54,13 +54,23 @@ bool restoredJpeg(Backend& be, RestorePool& pool, const std::string& path, doubl
 class AudioTranscoder {
  public:
   ~AudioTranscoder();
-  bool open(const AVStream* in, bool globalHeader, std::string& err, const SoundLook* look = nullptr);
+  bool open(const AVStream* in, bool globalHeader, std::string& err, const SoundLook* look = nullptr, int most = 6 /* channels */);
+  /// Makes sound without a hole: it begins with sample `first`, what comes before that is left out, and where there is none it is silent. `late`: seconds
+  /// that everything comes later than in the file.
+  void steady(int64_t first, double late) { steady_ = fresh_ = true; next_ = first; late_ = late; }
+  /// In that case: nothing more comes for the time before `t` (seconds, with `late`).
+  void upTo(double t, const std::function<void(AVPacket*)>& out);
+  /// And how far it has got.
+  double heard() const { return (double)due() / enc_->sample_rate; }
   /// Feed a packet (null = end); finished packets go to `out`, in the encoder's time base.
   bool feed(const AVPacket* p, const std::function<void(AVPacket*)>& out);
   AVCodecContext* encoder() const { return enc_; }
  private:
   AVCodecContext *dec_ = nullptr, *enc_ = nullptr; SwrContext* swr_ = nullptr; AVFrame* frm_ = nullptr; AVPacket* pkt_ = nullptr; std::vector<std::vector<float>> fifo_; int64_t next_ = AV_NOPTS_VALUE; AVRational tb_{1, 1}; std::unique_ptr<SoundShaper> shaper_; size_t skip_ = 0; // samples that it gives before the first ones
-  void add(std::vector<std::vector<float>>& v, size_t n); void drain(bool flush, const std::function<void(AVPacket*)>& out);
+  bool steady_ = false, fresh_ = false; double late_ = 0;
+  /// When the next sample is heard that comes in.
+  int64_t due() const { return next_ + (int64_t)fifo_[0].size() + (shaper_ ? shaper_->held() - (int64_t)skip_ : 0); }
+  void quiet(int64_t n, const std::function<void(AVPacket*)>& out); void add(std::vector<std::vector<float>>& v, size_t n); void drain(bool flush, const std::function<void(AVPacket*)>& out);
 };
 
 /// Subtitles that are text, written in the way another kind of file wants them.

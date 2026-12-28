@@ -12,6 +12,7 @@ struct PictureOptions {
   Look look; bool upright = false;                                       // also turned as only the file says: for what can not say it
   bool redrawn = false;                                                  // drawn again after that, by a network that would put something in the place of every mosaic: see stays()
   double ahead = 1e12;                                                   // seconds that the restoring may run ahead: less for what takes long, because its patches are kept
+  bool live = false; double reach = 0; int reserve = 0; std::function<bool()> busy; // for what is watched while it is made: as in PipelineOptions
 };
 
 /// What stops the making of something, from any thread.

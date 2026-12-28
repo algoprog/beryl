@@ -35,6 +35,8 @@ AVCodecContext* openEncoder(Backend& be, const std::string& codec, int bits, dou
 void giveRate(AVCodecContext* c, double quality);
 /// What a file says about the pictures an opened encoder makes.
 void encoderParameters(AVCodecParameters* p, const AVCodecContext* c);
+/// The kind of H.264 as web pages and playlists name it, "avc1.640028", from what an encoder made or a file says.
+std::string h264Name(const AVCodecParameters* p);
 /// Clockwise rotation in degrees a player should apply (0, 90, 180, 270).
 int rotationOf(const AVStream* s);
 /// The number of the video among a file's tracks, and not of a cover; below 0 when there is none.
