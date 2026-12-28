@@ -27,16 +27,16 @@ export class Jobs {
   busy() { return this.list.some((j) => OPEN.includes(j.state) && !idle(j)); }
 
   #free(dir, base, ext) { let f = path.join(dir, base + ext); for (let i = 2; existsSync(f) || this.list.some((j) => j.output === f && OPEN.includes(j.state)); i++) f = path.join(dir, `${base} ${i}${ext}`); return f; }
-  /** A free name next to the original or in the chosen folder. */
-  output(input, o) { return this.#free(o.folder || path.dirname(input), path.basename(input, path.extname(input)) + (o.suffix || ''), '.' + (o.format || 'mp4')); }
-  /** `files`: [{ path, duration, start, end, fields, look, sound, redraw }]. `redraw`: with FlashVSR, { longer, shorter: how long the sides can be, 0 for as they are, effort: how many times the work for 128 x 128 pixels that is }. */
+  /** A free name next to the original or in the chosen folder. `what`: which part of it that is. */
+  output(input, o, what = '') { return this.#free(o.folder || path.dirname(input), path.basename(input, path.extname(input)) + (what && ` ${what}`) + (o.suffix || ''), '.' + (o.format || 'mp4')); }
+  /** `files`: [{ path, duration, start, end, parts, what, label, fields, look, sound, redraw }]. `parts`: [[start, end], …], which become one; `what`: as in output(). `redraw`: with FlashVSR, { longer, shorter: how long the sides can be, 0 for as they are, effort: how many times the work for 128 x 128 pixels that is }. */
   add(files, o) {
     for (const f of files) {
-      const j = { id: String(this.next++), input: f.path, name: path.basename(f.path), output: this.output(f.path, o), codec: o.codec, quality: o.quality, format: o.format, restore: o.restore !== false, upscale: !!o.upscale && !f.redraw, smooth: !!o.smooth, fields: f.fields, look: f.look, sound: f.sound /* what was set for this video only, in the engine's words */, start: f.start || 0, end: f.end || 0, duration: f.duration || 0, state: 'waiting', done: 0, fps: 0, left: 0 };
+      const j = { id: String(this.next++), input: f.path, name: path.basename(f.path), label: f.label, output: this.output(f.path, o, f.what), codec: o.codec, quality: o.quality, format: o.format, restore: o.restore !== false, upscale: !!o.upscale && !f.redraw, smooth: !!o.smooth, fields: f.fields, look: f.look, sound: f.sound /* what was set for this video only, in the engine's words */, start: f.start || 0, end: f.end || 0, parts: f.parts, duration: f.duration || 0, state: 'waiting', done: 0, fps: 0, left: 0 };
       if (f.redraw) { Object.assign(j, { redraw: f.redraw, added: Date.now(), dir: path.join(this.dir, `${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`) }); this.#write(j); } this.list.push(j);
     } this.pump();
   }
-  /** A part of a video. `kind`: "cut", as it is, or "gif". `o`: { input, source: what the engine reads, name, label, output, start, end } and for a GIF { size, restore, fields, look }. Returns its number. */
+  /** A part of a video. `kind`: "cut", as it is, or "gif". `o`: { input, source: what the engine reads, name, label, output, start, end, parts } and for a GIF { size, restore, fields, look }. Returns its number. */
   take(kind, o) { if (this.list.some((j) => j.output === o.output && OPEN.includes(j.state))) throw new Error('This file is being saved already.'); const id = String(this.next++); this.list.push({ ...o, id, kind, state: 'waiting', done: 0, left: 0 }); this.pump(); return id; }
 
   // ---- with FlashVSR ----
@@ -67,9 +67,9 @@ export class Jobs {
   async #start(quick) {
     if (this.running(quick) || (this.held && !quick)) return; const j = this.list.find((x) => x.state === 'waiting' && !x.ending && !!x.kind === quick); if (!j) return; const turn = (j.turn || 0) + 1; Object.assign(j, { state: 'working', began: Date.now(), begun: false, turn, fresh: false, first: undefined }); this.changed(this.list);
     const on = () => j.turn === turn && (j.redraw ? j.state === 'working' : AT.includes(j.state)); /* somebody may have changed their mind */ try {
-      if (j.kind !== 'cut') await this.engine.ready(); const model = j.redraw && on() && await this.#network(j); if (model) await this.engine.ready(); if (!on()) return this.pump(); if (this.held && j.redraw) { j.state = 'waiting'; this.changed(this.list); return; } j.begun = true; const { id: job, output, start, end } = j;
+      if (j.kind !== 'cut') await this.engine.ready(); const model = j.redraw && on() && await this.#network(j); if (model) await this.engine.ready(); if (!on()) return this.pump(); if (this.held && j.redraw) { j.state = 'waiting'; this.changed(this.list); return; } j.begun = true; const { id: job, output, start, end, parts } = j;
       if (j.redraw) { j.resting = this.resting; this.engine.send('rest', { on: this.resting }); } const { longer, shorter, effort } = j.redraw || {}, redraw = model ? { model, folder: j.dir, longer, shorter, pace: this.network.pace * effort } : undefined;
-      if (j.kind === 'cut') await this.engine.request('cut', { job, input: j.source, output, start, end }); else await this.engine.request('convert', { job, input: j.source || j.input, output, start, end, codec: j.codec, quality: j.quality, size: j.size, restore: j.restore, upscale: j.upscale, smooth: j.smooth, fields: j.fields, look: j.look, sound: j.sound, redraw }); if (!j.redraw && (j.state === 'paused' || (this.held && !quick))) this.engine.send('pause', { job });
+      if (j.kind === 'cut') await this.engine.request('cut', { job, input: j.source, output, start, end, parts }); else await this.engine.request('convert', { job, input: j.source || j.input, output, start, end, parts, codec: j.codec, quality: j.quality, size: j.size, restore: j.restore, upscale: j.upscale, smooth: j.smooth, fields: j.fields, look: j.look, sound: j.sound, redraw }); if (!j.redraw && (j.state === 'paused' || (this.held && !quick))) this.engine.send('pause', { job });
     } catch (e) { if (!on()) return this.pump(); j.begun = false; j.state = 'failed'; j.error = e.message; if (j.redraw) { this.#write(j); this.finished(j); } this.pump(); }
   }
   event(m) {
@@ -78,7 +78,7 @@ export class Jobs {
     if (m.event === 'progress') { const t = Date.now(); if (j.last) { const v = (m.done - j.last.done) / Math.max(1, t - j.last.t); if (t - j.last.t > 900) { j.speed = j.speed ? j.speed * 0.7 + v * 0.3 : v; j.last = { t, done: m.done }; } } else j.last = { t, done: m.done }; j.done = m.done; j.fps = m.fps; j.scenes = m.scenes; j.left = j.speed > 0 ? (1 - m.done) / j.speed / 1000 : 0; this.changed(this.list); }
     if (m.event === 'converted') {
       const meant = j.ending || m.cancelled; j.ending = false; if (j.redraw && !m.ok) { if (meant) j.begun = false; /* `state` says what becomes of it */ else this.#fell(j, m.error); this.pump(); return; }
-      j.state = m.ok ? 'done' : m.cancelled ? 'cancelled' : 'failed'; j.error = m.cancelled ? '' : m.error; j.took = (Date.now() - j.began) / 1000; j.early = m.early || 0; if (m.ok) { j.done = 1; this.#drop(j); try { j.bytes = statSync(j.output).size; } catch { /* it was put elsewhere already */ } } this.finished(j); this.pump();
+      j.state = m.ok ? 'done' : m.cancelled ? 'cancelled' : 'failed'; j.error = m.cancelled ? '' : m.error; j.took = (Date.now() - j.began) / 1000; j.early = Math.max(0, ...(m.early || [])); if (m.ok) { j.done = 1; this.#drop(j); try { j.bytes = statSync(j.output).size; } catch { /* it was put elsewhere already */ } } this.finished(j); this.pump();
     }
   }
   act(id, what) {

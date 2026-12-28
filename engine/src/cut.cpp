@@ -123,7 +123,7 @@ bool cut(const CutOptions& o, const std::function<void(double)>& progress, const
     std::vector<AVPacket*> held; auto drop = [&] { for (auto* p : held) av_packet_free(&p); held.clear(); }; // pictures after the end: one before it may need them
     std::deque<std::pair<Source*, AVPacket*>> waits; bool fixed = false; // what is due after the end, as long as a picture may still move that
     auto over = [&] { for (auto& x : in) for (size_t i = 0; i < x->tracks.size(); i++) if (const auto type = x->f->streams[i]->codecpar->codec_type; x->tracks[i].out && !x->tracks[i].over && (type == AVMEDIA_TYPE_VIDEO || type == AVMEDIA_TYPE_AUDIO)) return false; return true; };
-    auto show = [&](Source& x, AVPacket* p, AVRational tb, Track& t) { last = std::max(last, x.shown(p)); put(p, tb, zero - at0 + x.base, t); };
+    auto show = [&](Source& x, AVPacket* p, AVRational tb, Track& t) { const double at = x.shown(p); last = std::max(last, at); if (at + (double)p->duration * x.unit(p) > to + usual) p->duration = std::llround(std::max(usual, to - at) / x.unit(p)); put(p, tb, zero - at0 + x.base, t); };
     auto take = [&](Source& x, AVPacket* p) {
       Track& t = x.tracks[(size_t)p->stream_index]; AVStream* s = x.f->streams[p->stream_index]; const double at = x.shown(p), lasts = (double)p->duration * x.unit(p), by = zero - at0 + x.base;
       switch (s->codecpar->codec_type) {

@@ -16,7 +16,7 @@ export function free(dir, base, ext) { let f = path.join(dir, `${base}.${ext}`);
 
 const MP4 = { video: ['h264', 'hevc', 'av1', 'vp9'], sounds: ['aac', 'ac3', 'eac3', 'mp3', 'alac', 'opus', 'flac'] };
 /** The kinds of files that a part of this video can become, the best one first: the same as the video, or for an old kind one that is usual today. An MKV holds everything. */
-function endings(video, { video: v, sounds }) {
+export function endings(video, { video: v, sounds }) {
   const own = isWeb(video) ? '' : path.extname(video).slice(1).toLowerCase().replace('m4v', 'mp4'), fits = MP4.video.includes(v) && sounds.every((s) => MP4.sounds.includes(s)); return [...new Set([['mp4', 'mov', 'mkv', 'webm'].includes(own) ? own : fits ? 'mp4' : 'mkv', 'mkv', ...(fits ? ['mp4'] : [])])];
 }
 

@@ -15,7 +15,7 @@ import { Link } from './link.js';
 import { Models } from './models.js';
 import { isWeb, Online } from './online.js';
 import { Network, Trial } from './redraw.js';
-import { Save } from './save.js';
+import { endings, Save } from './save.js';
 import { episodes, videosIn } from './series.js';
 import { Small } from './small.js';
 import { Speech } from './speech.js';
@@ -202,8 +202,10 @@ handle('saveMade', async (a) => {
   const r = await dialog.showSaveDialog(win, { defaultPath: file, filters: [{ name: 'Subtitles', extensions: ['srt'] }] }); if (r.canceled) return ''; await writeFile(r.filePath, text); return r.filePath;
 });
 handle('savePicture', (bytes, o) => saved.picture(bytes, o));
-/** A part of the open video, as a file of its own ("cut") or as a GIF. The person is asked where it goes. Returns its number in the list, or "". */
+/** A part of the open video, or with `parts` several of them as one, as a file of its own ("cut") or as a GIF. The person is asked where it goes. Returns its number in the list, or "". */
 handle('savePart', async (kind, { path: video, name, what, label, codecs, ...o }) => { const source = online.path(video), output = await saved.part(kind, { path: video, name, what, codecs }); return output ? jobs.take(kind === 'gif' ? 'gif' : 'cut', { ...o, input: video, source, name, label, output }) : ''; });
+/** How many seconds before its mark each of these parts begins when they are saved as they are. */
+handle('cutEarly', async (video, codecs, parts) => (await engine.request('cutEarly', { input: online.path(video), output: `x.${endings(video, codecs)[0]}`, parts })).early);
 handle('setSettings', set); handle('browserFolder', () => { const d = extension(true); link.start(); if (!process.env.LADA_HIDDEN) shell.showItemInFolder(d); }); handle('browserAddress', () => clipboard.writeText('chrome://extensions'));
 handle('episodes', (file) => isWeb(file) ? [] : episodes(file)); handle('videosIn', videosIn); handle('lengthOf', async (file) => isWeb(file) ? 0 : (await engine.request('probe', { path: file })).info.duration); handle('pictureAt', (url, page) => online.pictureAt(url, page)); handle('keepPlaylist', (l) => store.keep(l));
 handle('remember', (item) => { store.remember(item); return recent(); }); handle('forget', (p) => { store.forget(p); speech.forget(p); if (!p || isWeb(p)) online.forget(p); if (!p) app.clearRecentDocuments?.(); return recent(); });

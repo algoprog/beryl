@@ -30,6 +30,19 @@ export function nudge(label, [less, more], change) {
   return { el: h('div', { class: 'line wide' }, h('span', {}, label), h('div', { class: 'nudge' }, button('−', less, -1), value, button('+', more, 1))), set(text, moved) { value.textContent = text; value.disabled = !moved; } };
 }
 
+/** Rows of the list `ul` that are put into another order with the pointer: `grab(event, row)` when it goes down on one. `moved()`: they lie in a new order. `on`: one is being moved; `over`: that has just ended, so the click that comes with it is none. */
+export function dragging(ul, moved) {
+  const d = { on: false, over: false, grab(e, li) {
+    if (e.button || e.target.closest('.tool') || ul.children.length < 2) return; const from = e.clientY, box = ul.closest('.inside'); let y = from, timer = 0; d.on = d.over = false;
+    const step = () => {
+      const r = box.getBoundingClientRect(), by = y < r.top + 34 ? -9 : y > r.bottom - 44 ? 9 : 0; if (by) box.scrollTop += by; let to = null, below = false;
+      for (const o of ul.children) { if (o === li) { below = true; continue; } const b = o.getBoundingClientRect(), past = y > b.top + b.height / 2; if (!below && !past) { to = () => o.before(li); break; } if (below && past) to = () => o.after(li); } to?.();
+    };
+    const move = (m) => { y = m.clientY; if (!d.on && Math.abs(y - from) > 5) { d.on = true; li.setPointerCapture(e.pointerId); li.classList.add('held'); timer = setInterval(step, 30); } if (d.on) step(); };
+    const end = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); clearInterval(timer); li.classList.remove('held'); if (d.on) { d.on = false; d.over = true; setTimeout(() => { d.over = false; }); moved(); } }; addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  } }; return d;
+}
+
 export class Panel {
   /** `tabs`: [{ id, name, button, el, update(), closed() }]; `button`: what opens it, in the bar below the picture. `opened()`: called when the panel appears. */
   constructor(el, tabs, { opened }) {

@@ -2,6 +2,7 @@
 import { $, clock, errorText, h, icon, keyOn, lada, picture, setIcon } from './lib.js';
 import { Controls } from './controls.js';
 import { browserDialog, convertDialog, settingsDialog, shortcutsDialog } from './dialogs.js';
+import { Cuts, joinDialog } from './join.js';
 import { addressIn, linkDialog } from './links.js';
 import { mediaKeys } from './mediakeys.js';
 import { Own } from './own.js';
@@ -30,7 +31,7 @@ addEventListener('message', (e) => { if (e.source === window && e.data === 'lada
 const save = (s) => { Object.assign(settings, s); lada.setSettings(s); }, subs = player.subtitles = new Subtitles(player, $('#subs'), { save, say: toast, chosen: () => stamp(), offer: () => makeSubtitles() });
 const list = new Playlist((l) => { clearTimeout(list.timer); list.timer = setTimeout(() => lada.keepPlaylist(l), 400); });
 const controls = new Controls(player, subs, { list, go, leave, save, say: toast, small: () => small, saver: () => saver, tv: () => tv, convert: () => convertThis() });
-const sleep = new Sleep(player, { say: toast, stamp: () => stamp(), stop: () => tv.stop() }), saver = new Saver({ player, controls, say: toast, small: () => small, queue: () => queue, mark: () => panel.show('save') }), queue = new Queue({ play: (path) => { queue.toggle(false); play(path); }, add: pickToConvert, opened: () => panel.close() }), forSubtitles = subtitlesTab(subs, { button: $('#subsButton'), add: pickSubtitles, kept: () => settings.history }), tune = $('#tuneButton'), panel = new Panel($('#panel'), [forSubtitles, soundTab(player, { button: tune, controls }), pictureTab(player, { button: tune, controls }), playbackTab(player, list, { button: tune, part: (which) => controls.mark(which), sleep }), playlistTab(list, player, { button: $('#listButton'), add: pickToAdd, play: playOne, known: (x) => seen(x.path, x.web?.item) }), saveTab(player, { button: tune, part: (which) => controls.mark(which), saver, redraw: () => convertThis(player.part), small: () => memory < MEMORY })], { opened: () => { small.back(); queue.toggle(false); tv.toggle(false); } });
+const sleep = new Sleep(player, { say: toast, stamp: () => stamp(), stop: () => tv.stop() }), cuts = new Cuts(player), saver = new Saver({ cuts, player, controls, say: toast, small: () => small, queue: () => queue, mark: () => panel.show('save') }), queue = new Queue({ play: (path) => { queue.toggle(false); play(path); }, add: pickToConvert, opened: () => panel.close() }), forSubtitles = subtitlesTab(subs, { button: $('#subsButton'), add: pickSubtitles, kept: () => settings.history }), tune = $('#tuneButton'), panel = new Panel($('#panel'), [forSubtitles, soundTab(player, { button: tune, controls }), pictureTab(player, { button: tune, controls }), playbackTab(player, list, { button: tune, part: (which) => controls.mark(which), sleep }), playlistTab(list, player, { button: $('#listButton'), add: pickToAdd, play: playOne, known: (x) => seen(x.path, x.web?.item) }), saveTab(player, { button: tune, part: (which) => controls.mark(which), saver, cuts, join: joinParts, redraw: () => convertThis(player.part), small: () => memory < MEMORY })], { opened: () => { small.back(); queue.toggle(false); tv.toggle(false); } });
 const small = new Small({ player, controls, subs, say: toast, keys, before: () => { if (inDialog()) return false; if (player.tv) { toast('Not while the video is on a TV'); return false; } panel.close(); queue.toggle(false); if (player.split) controls.compare(false); }, shut: () => { player.pause(); stamp(); lada.close(); } });
 const tv = new Tv({ player, controls, subs, say: toast, before: () => { small.back(); panel.close(); queue.toggle(false); } });
 const tour = new Tour({ player, controls, panel, subs, play: (path, known) => play(path, undefined, known), leave, save, say: toast });
@@ -102,6 +103,11 @@ function convert(files, { at = -1, parts = settings.convertParts, redraw = false
 function convertThis(part) {
   const f = player.file; if (!f?.info) return; if (f.web) { openLink('', { found: f.web, quality: f.web.quality }); if (part) toast('Download this video first. FlashVSR can convert it then.', '', null, 9); return; } player.pause(); convert([{ path: f.path, duration: player.duration, own: own.kept, info: f.info, part: part && [player.since(part.from), player.since(Math.min(part.to, player.duration))] }], { at: player.time, parts: part ? { ...player.wants, upscale: true } : player.wants, redraw: !!part });
 }
+/** Asks how the parts in the list are to become one video. */
+function joinParts() {
+  const f = player.file; if (!f?.info || cuts.list.length < 2) return; player.pause(); const parts = cuts.list.map((c) => [c.start, c.end]);
+  joinDialog({ cuts, web: !!f.web, early: lada.cutEarly(f.path, saver.codecs, parts), same: () => saver.join(), exact: () => convert([{ path: f.path, duration: player.duration, own: own.kept, info: f.info, parts }], { parts: player.wants }) });
+}
 /** A video that plays comes first: while little of it is ready, FlashVSR leaves the graphics chip to it. */
 let spared = false; setInterval(() => { const on = !!player.file?.info && !player.error && player.ease < (spared ? 12 : 8) && queue.jobs.some((j) => j.redraw && j.state === 'working'); if (on !== spared) { spared = on; lada.engine('rest', { on }); } }, 700);
 async function pickToConvert() { const files = await lada.openDialog(true); if (files.length) toConvert(files); }
@@ -144,4 +150,4 @@ addEventListener('drop', (e) => { const it = toList(e); e.preventDefault(); dept
 
 wakeSound(); const first = await lada.start(); ({ settings, recent, version, browser } = first); list.restore(first.playlist); list.addEventListener('change', () => { player.repeat = list.repeat === 'one'; }); web(); player.memory = memory = first.memory; player.want({ restore: settings.restore, upscale: settings.upscale, smooth: settings.smooth }); player.video.volume = settings.volume; player.video.muted = settings.muted; subs.set({ subtitles: settings.subtitles, languages: first.languages }); engineState(first.engine); queue.set(first.jobs); news.set(first.update); refresh(); body.dataset.ready = '1'; lada.up();
 if (!settings.toured && location.hash !== '#test') setTimeout(() => { if (body.dataset.view === 'home' && !inDialog()) tour.welcome(); }, 600); // the first time, unless a video was opened with it: then the next time
-if (location.hash === '#test') Object.assign(window, { test: { tour, news, small, saver, sleep, tv, player, own, controls, queue, subs, panel, list, play, leave } }); // used by tests/
+if (location.hash === '#test') Object.assign(window, { test: { tour, news, small, saver, cuts, sleep, tv, player, own, controls, queue, subs, panel, list, play, leave } }); // used by tests/

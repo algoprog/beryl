@@ -15,8 +15,8 @@ export const LONGEST = 30;
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 
 export class Saver {
-  /** `small()`: the small player. `queue`: the list that parts are in while they are saved. `mark()`: shows where the marks of a part are set. */
-  constructor({ player, controls, say, small, queue, mark }) { Object.assign(this, { player, controls, say, small, queue, mark, busy: false, parts: new Set() }); }
+  /** `small()`: the small player. `queue`: the list that parts are in while they are saved. `mark()`: shows where the marks of a part are set. `cuts`: the parts that become one (join.js). */
+  constructor({ player, controls, say, small, queue, mark, cuts }) { Object.assign(this, { player, controls, say, small, queue, mark, cuts, busy: false, parts: new Set() }); }
 
   /** What is on the screen, as many pixels as the video has: with all that is improved and set, only what is seen of it, and without subtitles. */
   #take() {
@@ -39,11 +39,21 @@ export class Saver {
   /** The part that is marked: "cut", as it is in the file, or "gif", as it is seen here, its longer side `size` pixels. */
   async part(kind, { size = 480 } = {}) {
     const p = this.player, { file, part, own, duration } = p; if (!file?.info || p.error) return; if (!part) { this.mark(); return; } const gif = kind === 'gif', open = !Number.isFinite(part.to) || part.to >= duration, to = Math.min(part.to, duration), long = duration >= 3600; if (gif && to - part.from > LONGEST + 0.05) { this.say(`A GIF can have at most ${LONGEST} seconds. Mark a shorter part.`); return; }
-    const { videoCodec: video, audio } = file.info, span = [part.from, to].map((t) => clock(t, long)); try {
-      const id = await lada.savePart(kind, { path: file.path, name: file.name, what: span.join('-').replaceAll(':', '.'), label: `${gif ? 'GIF, ' : ''}${span.join(' to ')}`, codecs: { video, sounds: audio.map((a) => a.codec) }, start: p.since(part.from), end: open && !gif ? 0 : p.since(to), ...(gif && { size, restore: p.wants.restore && !p.engine.without, fields: own.picture.stripes, look: lookOf(own.picture) }) });
-      if (!id) return; this.parts.add(id); this.say(gif ? 'Making the GIF…' : 'Saving the part…', 'Show', () => { this.small().back(); this.queue().toggle(true); }); this.jobs(this.queue().jobs);
+    const span = [part.from, to].map((t) => clock(t, long)); try {
+      const id = await lada.savePart(kind, { path: file.path, name: file.name, what: span.join('-').replaceAll(':', '.'), label: `${gif ? 'GIF, ' : ''}${span.join(' to ')}`, codecs: this.codecs, start: p.since(part.from), end: open && !gif ? 0 : p.since(to), ...(gif && { size, restore: p.wants.restore && !p.engine.without, fields: own.picture.stripes, look: lookOf(own.picture) }) });
+      this.#under(id, gif ? 'Making the GIF…' : 'Saving the part…');
     } catch (e) { this.say(`Not saved: ${errorText(e)}`); }
   }
+  /** What the open video is made of: that decides which kinds of files can hold a part of it. */
+  get codecs() { const { videoCodec: video, audio } = this.player.file.info; return { video, sounds: audio.map((a) => a.codec) }; }
+  /** The parts in the list as one video, as they are in the file. */
+  async join() {
+    const { file } = this.player, { list, length } = this.cuts; try {
+      this.#under(await lada.savePart('cut', { path: file.path, name: file.name, what: `${list.length} parts`, label: `${list.length} parts, ${clock(length)}`, codecs: this.codecs, parts: list.map((c) => [c.start, c.end]) }), 'Joining the parts…');
+    } catch (e) { this.say(`Not saved: ${errorText(e)}`); }
+  }
+  /** It is being saved, with this number in the list. */
+  #under(id, text) { if (!id) return; this.parts.add(id); this.say(text, 'Show', () => { this.small().back(); this.queue().toggle(true); }); this.jobs(this.queue().jobs); }
   /** Tells what has become of them. `list`: everything that is being saved. */
   jobs(list) { for (const j of list) if (this.parts.has(j.id) && ['done', 'failed', 'cancelled'].includes(j.state)) { this.parts.delete(j.id); if (j.state === 'done') this.#told({ file: j.output }); else if (j.state === 'failed') this.say(`Not saved: ${j.error}`); } }
 
