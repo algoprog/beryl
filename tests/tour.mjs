@@ -17,7 +17,7 @@ const well = () => a.run(() => {
 const { without } = await a.until(() => ['ready', 'failed'].includes(test.player.engine.phase) && test.player.engine, 300000); if (process.env.WITHOUT) await a.run((without) => { test.player.engineState({ ...test.player.engine, without }); }, process.env.WITHOUT); const idle = process.env.WITHOUT || without; if (idle) console.log(`     (${idle})`);
 const before = await a.run(() => { test.player.want({ restore: false, upscale: true }); return { ...test.player.wants }; }), titles = [];
 
-await a.run(() => { test.tour.welcome(); }); await sleep(400); await shot('0 welcome'); check('it is offered', (await a.run(() => document.querySelector('dialog h1').textContent)) === 'Welcome to Beryl'); await a.run(() => { document.querySelector('dialog .primary').click(); });
+await a.run(() => { test.tour.welcome(); }); await sleep(400); await shot('0 welcome'); check('it is offered', (await a.run(() => document.querySelector('dialog[open] h1').textContent)) === 'Welcome to Beryl'); await a.run(() => { document.querySelector('dialog[open] .primary').click(); });
 const count = await a.until(() => test.tour.on && test.tour.stops?.length); check('and has all its stops', count === (idle ? 11 : 12), count);
 for (let n = 0; n < count; n++) {
   await at(n); const { title, film } = await a.run(() => ({ title: test.tour.title.textContent, film: test.player.file?.path || '' })), about = await a.run(() => test.tour.stop.at || ''); titles.push(title); const wrong = await well(); check(`${n + 1} ${title}`, !wrong && (n > 1) === /A balloon\.mp4$/.test(film), wrong);

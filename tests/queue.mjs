@@ -16,7 +16,7 @@ const part = async (name, fn) => { if (only && !only.includes(name)) return; try
 
 await a.until(() => test.player.engine.phase === 'ready', 60000);
 await part('dialog', async () => { // through the window, as a person would
-  await a.run((f) => { test.play(f); }, short); await a.until(() => test.player.playing && !test.player.video.paused); await a.run(() => document.querySelector('#convertThis').click()); await a.until(() => !!document.querySelector('dialog[open] [value=go]')); await a.run(() => document.querySelector('dialog [value=go]').click());
+  await a.run((f) => { test.play(f); }, short); await a.until(() => test.player.playing && !test.player.video.paused); await a.run(() => document.querySelector('#convertThis').click()); await a.until(() => !!document.querySelector('dialog[open] [value=go]')); await a.run(() => document.querySelector('dialog[open] [value=go]').click());
   const j = await state('done'), out = path.join(dir, 'Short clip (restored).mp4'); check('converted from the player', j.output === out && existsSync(out), `${j.took.toFixed(1)} s, ${j.scenes} scenes, ${(statSync(out).size / 1e6).toFixed(1)} MB`); await a.run(() => test.leave());
   await button('Play Short clip'); await a.until(() => test.player.file?.path.endsWith('(restored).mp4') && !test.player.video.paused && test.player.shown > 0.3); check('the new file plays', !(await a.run(() => test.player.error))); await a.run(() => test.leave());
 });
