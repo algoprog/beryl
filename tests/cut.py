@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Parts of a video as files of their own (engine/src/cut.cpp) and as moving pictures (gif.cpp): do they begin and end where they should,
-with every picture at its time and the sound that belongs to it?
+with every picture at its time and the sound that belongs to it? And when several parts become one video, as they are or converted?
 
   python3 tests/cut.py ENGINE CLIPS OUT        cuts parts out of CLIPS/formats/* (see clips.py) and makes GIFs of some of them
 """
@@ -34,6 +34,52 @@ def cut(engine, source, out, ext, a, start, end):
     if a["clicks"] and end - start != 0 and any(abs(s) > 12 for s in sound): bad.append(f"sound off by {max(sound, key=abs):+.1f} ms")
     if b["kinds"][0] != a["kinds"][0] or b["about"] != a["about"]: bad.append(f"{a['kinds']} {a['about']} became {b['kinds']} {b['about']}")
     print("BAD " if bad else "ok  ", name.ljust(22), f"{len(got)} pictures, begins {early:.2f} s sooner, {more} more at the end, sound {f'{max(sound, key=abs):+.1f} ms' if sound else 'none'}, {' '.join(b['kinds'])}", "; ".join(bad)); return not bad
+
+
+def joined(engine, source, out, ext, a, parts, *how):
+    """Several parts that become one video, as they are or, with `how` ("--restore", 0 and more), converted, which goes exactly by the marks."""
+    name = f"{os.path.basename(source)}.{'joined' if not how else 'smooth' if '--smooth' in how else 'new'}.{ext}"; path = os.path.join(out, name); bad = []
+    code, said = run(engine, "convert" if how else "cut", source, path, "--parts", ",".join(f"{x}-{y}" for x, y in parts), *how)
+    if code: print("BAD ", name, said); return False
+    early = [0.0] * len(parts) if how else [float(x) for x in re.search(r"begins ([\d., ]+) s", said)[1].split(",")]; b = read(path); numbers, times = a["numbers"], [t - a["zero"] for t in a["times"]]; usual = times[1] - times[0]; smooth = "--smooth" in how
+    i, at, spans, off, most = 0, 0.0, [], [], 0  # `spans`: from where to where in the video, and where that is in the new one
+    for k, (start, end) in enumerate(parts):
+        first = max((j for j, t in enumerate(times) if t <= start + 1e-4), default=0); last = min((j for j, t in enumerate(times) if t >= end - 1e-4), default=len(times)); lead = min(range(first + 1), key=lambda j: abs(times[first] - times[j] - early[k]))
+        if abs(times[first] - times[lead] - early[k]) > 0.002: bad.append(f"says that part {k + 1} begins {early[k]:.3f} s sooner")
+        if smooth: ends = last
+        else:
+            want = numbers[lead:last]; got = b["numbers"][i:i + len(want)]
+            if got != want: bad.append(f"part {k + 1}: pictures {got[:3]} to {got[-3:]} instead of {want[:3]} to {want[-3:]}"); break
+            ends = last; i += len(want)
+            while not how and i < len(b["numbers"]) and ends < len(numbers) and b["numbers"][i] == numbers[ends]: ends += 1; i += 1
+            most = max(most, ends - last); off += [b["times"][i - len(numbers[lead:ends]) + j] - at - times[lead + j] + times[lead] for j in range(ends - lead)]
+        upto = times[ends] if ends < len(times) else times[-1] + usual; spans.append((times[lead], upto, at)); at += upto - times[lead]
+    if smooth:
+        far = [q - p for p, q in zip(b["times"], b["times"][1:])]; off = [b["times"][0]]
+        if max(far) - min(far) > 0.0015: bad.append(f"a new picture after {min(far) * 1000:.1f} to {max(far) * 1000:.1f} ms")
+        if abs(b["times"][-1] + far[0] - at) > 0.02: bad.append(f"{b['times'][-1] + far[0]:.3f} s long instead of {at:.3f}")
+        for (_, y, _), (x, _, z) in zip(spans, spans[1:]):  # no picture is made up between two parts
+            j = min(range(len(b["times"])), key=lambda j: abs(b["times"][j] - z)); have = b["numbers"][j - 1:j + 1]; want = [max(n for n, t in zip(numbers, times) if t < y - 1e-4), min(n for n, t in zip(numbers, times) if t > x - 1e-4)]
+            if have != want: bad.append(f"at {z:.2f} s picture {want[0]} is followed by {want[1]}, but here {have}")
+    elif i != len(b["numbers"]): bad.append(f"{len(b['numbers']) - i} pictures too many")
+    if most > 5: bad.append(f"{most} pictures too many at the end of a part")
+    if off and max(map(abs, off)) > 0.0035: bad.append(f"pictures up to {max(map(abs, off)) * 1000:.1f} ms off")
+    clicks = [t - a["zero"] for t in a["clicks"]]; due = [(z + c - x, min(c - x, y - c)) for x, y, z in spans for c in clicks if x - 0.03 <= c <= y + 0.03]; exact = how and a["kinds"][1:2] != b["kinds"][1:2]
+    sound = [min((c - d for d, _ in due), key=abs, default=9) * 1000 for c in b["clicks"] if not any(z - 0.03 < c < z + 0.06 for _, _, z in spans)]; missing = [d for d, inside in due if inside > 0.06 and not any(abs(c - d) < 0.05 for c in b["clicks"]) and not any(0 < d - e < 0.3 for e, _ in due)]
+    if any(abs(x) > (4 if exact else 24) for x in sound): bad.append(f"sound off by {max(sound, key=abs):+.1f} ms")
+    if missing: bad.append(f"no sound at {missing}")
+    if a["chapters"]:
+        want = []; starts = [t for _, t in a["chapters"]] + [1e9]
+        for x, y, z in spans:
+            for j, (title, t) in enumerate(a["chapters"]):
+                if min(y, starts[j + 1]) - max(x, t) > 0.05 and not (want and want[-1][0] == title): want.append((title, round(z + max(x, t) - x, 2)))
+        if len(b["chapters"]) != len(want) or any(p[0] != q[0] or abs(p[1] - q[1]) > 0.02 for p, q in zip(b["chapters"], want)): bad.append(f"chapters {b['chapters']} instead of {want}")
+    if a["lines"]:
+        want = [(z + max(p, x) - x, z + min(q, y) - x, t, p >= x) for x, y, z in spans for p, q, t in lines(source) if q > x and p < y]; got = lines(path)
+        same = lambda g, w: g[2] == w[2] and abs(g[0] - w[0]) < 0.02 and abs(g[1] - w[1]) < 0.02
+        if any(not any(same(g, w) for w in want) for g in got) or any(w[3] and not any(same(g, w) for g in got) for w in want): bad.append(f"subtitles {got} instead of {want}")
+    if not how and (b["kinds"][0] != a["kinds"][0] or b["about"] != a["about"]): bad.append(f"{a['kinds']} {a['about']} became {b['kinds']} {b['about']}")
+    print("BAD " if bad else "ok  ", name.ljust(22), f"{len(b['numbers'])} pictures, parts begin {', '.join(f'{x:.2f}' for x in early)} s sooner, sound {f'{max(sound, key=abs):+.1f} ms' if sound else 'none'}, {' '.join(b['kinds'])}", "; ".join(bad)); return not bad
 
 
 def gif(engine, source, out, a, start, end, size):
@@ -76,7 +122,8 @@ def main():
         source = os.path.join(folder, name); a = read(source)
         with av.open(source) as c: a["zero"] = (c.start_time or 0) / 1e6; length = c.duration / 1e6
         ext = name.rsplit(".", 1)[1]; own = ext if ext in SAME else OWN.get(name, "mp4"); parts = [(0.4 * length, 0.75 * length), (0, 0.3 * length), (0.62 * length, 0)]
-        good = [cut(engine, source, out, e, a, *p) for e in dict.fromkeys((own, "mkv")) for p in parts]; return good + ([gif(engine, source, out, a, 0.2 * length, 0.7 * length, 480)] if name in ("f5994.mp4", "h264.ts", "hi10.mkv", "vfr.mp4") else [])
+        good = [cut(engine, source, out, e, a, *p) for e in dict.fromkeys((own, "mkv")) for p in parts]; several = [(round(x * length, 3), round(y * length, 3)) for x, y in ((0.55, 0.8), (0.1, 0.35), (0.7, 0.95))]
+        good += [joined(engine, source, out, e, a, several) for e in dict.fromkeys((own, "mkv"))] + [joined(engine, source, out, "mkv" if own == "mkv" else "mp4", a, several, "--restore", 0)] + ([joined(engine, source, out, "mp4", a, several, "--restore", 0, "--smooth", 1)] if name in ("h264.ts", "hi10.mkv", "vfr.mp4") else []); return good + ([gif(engine, source, out, a, 0.2 * length, 0.7 * length, 480)] if name in ("f5994.mp4", "h264.ts", "hi10.mkv", "vfr.mp4") else [])
     with ThreadPoolExecutor(4) as pool: good = [g for l in pool.map(one, sorted(n for n in os.listdir(folder) if not n.endswith((".json", ".yuv")))) for g in l] + [texts(engine, os.path.join(folder, "rich.mkv"), out)]
     print(f"{sum(good)} of {len(good)} parts are right"); sys.exit(0 if all(good) else 1)
 

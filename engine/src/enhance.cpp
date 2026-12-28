@@ -37,8 +37,8 @@ bool Enhancer::push(const FramePtr& f) {
 }
 
 /// Everything shown from `a` until `b` takes over (locked).
-void Enhancer::between(const std::shared_ptr<Source>& a, const std::shared_ptr<Source>& b) {
-  const double from = a->f->time, d = b ? b->f->time - from : 1 / fps_, to = (from + d * (b ? 1 - kSame : 1)) * Target::kClock; if (d <= 0) return; auto g = std::make_shared<Gap>(); g->a = a; g->b = b; bool held = false;
+void Enhancer::between(const std::shared_ptr<Source>& a, const std::shared_ptr<Source>& b, double until) {
+  const double from = a->f->time, d = b ? b->f->time - from : until > from ? until - from : 1 / fps_, to = (from + d * (b ? 1 - kSame : 1)) * Target::kClock; if (d <= 0) return; auto g = std::make_shared<Gap>(); g->a = a; g->b = b; bool held = false;
   for (; (double)next_ < to - (b ? 0 : t_.step * 0.5); next_ += t_.step) if (!held) { want(*g, next_, (float)clampv(((double)next_ / Target::kClock - from) / d, 0.0, 1.0)); held = d > kHold; }
   if (g->wants.empty()) return; if (a->e && (!b || b->e)) launch(g); else gaps_.push_back(g);
 }
@@ -62,8 +62,8 @@ void Enhancer::deliver() {
   { std::lock_guard<std::mutex> l(m_); stop_ = true; } work_.notify_all(); room_.notify_all(); front_.notify_all();
 }
 
-bool Enhancer::finish() {
-  { std::lock_guard<std::mutex> l(m_); if (t_.smooth && last_ && !stop_) between(last_, nullptr); last_.reset(); ended_ = true; } front_.notify_all();
+bool Enhancer::finish(double until) {
+  { std::lock_guard<std::mutex> l(m_); if (t_.smooth && last_ && !stop_) between(last_, nullptr, until); last_.reset(); ended_ = true; } front_.notify_all();
   { std::unique_lock<std::mutex> l(m_); room_.wait(l, [&] { return stop_; }); } stop(); return !failed_;
 }
 

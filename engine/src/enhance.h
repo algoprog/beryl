@@ -28,8 +28,8 @@ class Enhancer {
   void goOn(int64_t next) { next_ = next; }
   /// Takes restored pictures in the order they are shown; waits while enough is under way. False when it has stopped.
   bool push(const FramePtr& f);
-  /// After the last picture: waits until everything went out. False when something failed.
-  bool finish();
+  /// After the last picture: waits until everything went out. False when something failed. `until`: from when on that one is no longer shown (seconds, 0: not known).
+  bool finish(double until = 0);
   void stop();
  private:
   struct Slot { FramePtr f; int64_t pts = 0; bool done = false; };
@@ -39,7 +39,7 @@ class Enhancer {
   std::mutex m_; std::condition_variable work_, room_, front_; std::multimap<int64_t, std::function<void()>> jobs_; std::deque<std::shared_ptr<Slot>> line_; std::vector<std::shared_ptr<Gap>> gaps_; /* waiting for a picture to be prepared */ std::shared_ptr<Source> last_; int64_t count_ = 0, next_ = INT64_MIN; int raw_ = 0; bool stop_ = false, ended_ = false, failed_ = false;
   void add(int64_t order, std::function<void()> f) { jobs_.emplace(order, std::move(f)); work_.notify_one(); }
   void want(Gap& g, int64_t pts, float t) { auto s = std::make_shared<Slot>(); s->pts = pts; line_.push_back(s); g.wants.push_back({s, t}); }
-  void between(const std::shared_ptr<Source>& a, const std::shared_ptr<Source>& b); void launch(const std::shared_ptr<Gap>& g); void fill(const std::vector<std::shared_ptr<Slot>>& s, const FramePtr& f); void deliver();
+  void between(const std::shared_ptr<Source>& a, const std::shared_ptr<Source>& b, double until = 0); void launch(const std::shared_ptr<Gap>& g); void fill(const std::vector<std::shared_ptr<Slot>>& s, const FramePtr& f); void deliver();
 };
 
 }  // namespace lp

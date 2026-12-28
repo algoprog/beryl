@@ -51,6 +51,43 @@ int videoStream(AVFormatContext* f);
 void seekToKey(AVFormatContext* f, int stream, double t);
 /// Everything the app needs to know about a file. An empty `err` means success. `keep`: it will be watched next, so leave it open for that.
 Json probe(const std::string& path, std::string& err, bool keep = false);
+/// A part of a video, in seconds from its beginning. `end` 0: up to its end.
+struct Span { double start = 0, end = 0; };
+/// What becomes of it in a file that is put together from parts: what lies from `from` to `to` begins there at `at`.
+struct Placed { double from = 0, to = 0, at = 0; };
+/// The chapters of the video in such a file. `base`: what the video's clock says at its beginning.
+void placeChapters(const AVFormatContext* in, double base, const std::vector<Placed>& parts, AVFormatContext* out);
+/// What a program noted about the whole file does not hold for a part of it.
+void forgetSizes(AVDictionary** d);
+/// Moves a packet by so many seconds.
+void later(AVPacket* p, AVRational tb, double s);
+/// Takes away what a subtitle has outside of `from` and `to`, in seconds of its own clock. False when nothing is left.
+bool trim(AVPacket* p, AVRational tb, double from, double to);
+
+/// Sound comes in packets that can't be divided. Where two parts meet, one that would begin more than half of itself too early is left out, and the
+/// ones after it come the little bit later that is missing then.
+class Joint {
+ public:
+  double late = 0; // seconds, for every packet of this part
+  /// The next part begins at `at` in the new file.
+  void part(double at) { from_ = at; first_ = true; }
+  /// Whether a packet that would come at `at` is taken.
+  bool takes(double at, double lasts) { if (first_) { if (at < std::max(from_, ends_) - lasts / 2 - 1e-6) return false; late = std::max(0., ends_ - at); first_ = false; } ends_ = at + late + lasts; return true; }
+ private:
+  double from_ = -1e18, ends_ = -1e18; bool first_ = true;
+};
+
+/// The subtitles of a Blu-ray are pictures that stay until the next one comes, and that can lie in a part that is left out. This knows whether one is on
+/// the screen, and makes the packet that takes it away.
+class Wiper {
+ public:
+  void saw(const AVPacket* p);
+  /// Null when there is nothing to take away. Its times are not set.
+  AVPacket* wipe();
+ private:
+  uint8_t size_[5] = {}; /* of the picture they lie on */ bool on_ = false;
+};
+
 /// Opens a file a second time, so that the next jump in it does not have to wait for that.
 void keepSpare(const std::string& path);
 /// Closes the files that were left open for the next jump.

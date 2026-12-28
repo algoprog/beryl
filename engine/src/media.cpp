@@ -239,6 +239,26 @@ void seekToKey(AVFormatContext* f, int vs, double t) {
   if ((f->iformat->flags & AVFMT_NO_BYTE_SEEK) || av_seek_frame(f, -1, 0, AVSEEK_FLAG_BYTE) < 0) avformat_seek_file(f, vs, INT64_MIN, (int64_t)(first / tb), INT64_MAX, 0);
 }
 
+void placeChapters(const AVFormatContext* in, double base, const std::vector<Placed>& parts, AVFormatContext* out) {
+  if (in->nb_chapters < 2) return; std::vector<std::pair<unsigned, std::pair<double, double>>> l; // (one alone is the whole video)
+  for (auto& p : parts) for (unsigned i = 0; i < in->nb_chapters; i++) {
+    const AVChapter* a = in->chapters[i]; const double tb = av_q2d(a->time_base), b = std::max((double)a->start * tb - base, p.from), e = std::min((double)a->end * tb - base, p.to); if (e < b + 0.05) continue; const double x = b - p.from + p.at, y = e - p.from + p.at;
+    if (!l.empty() && l.back().first == i && x - l.back().second.second < 0.05) l.back().second.second = y; /* it goes on in the next part */ else l.push_back({i, {x, y}});
+  }
+  if (l.empty()) return; out->chapters = (AVChapter**)av_calloc(l.size(), sizeof(AVChapter*)); if (!out->chapters) return;
+  for (size_t k = 0; k < l.size(); k++) { auto* c = (AVChapter*)av_mallocz(sizeof(AVChapter)); c->id = (int64_t)k + 1; c->time_base = {1, 1000}; c->start = std::llround(l[k].second.first * 1000); c->end = std::llround(l[k].second.second * 1000); av_dict_copy(&c->metadata, in->chapters[l[k].first]->metadata, 0); out->chapters[out->nb_chapters++] = c; }
+}
+void forgetSizes(AVDictionary** d) {
+  const AVDictionaryEntry* e = nullptr; std::vector<std::string> gone; while ((e = av_dict_iterate(*d, e))) for (const char* k : {"timecode", "DURATION", "NUMBER_OF_", "BPS", "_STATISTICS", "major_brand", "minor_version", "compatible_brands"}) if (!strncmp(e->key, k, strlen(k))) gone.push_back(e->key); for (auto& k : gone) av_dict_set(d, k.c_str(), nullptr, 0);
+}
+void later(AVPacket* p, AVRational tb, double s) { if (s == 0) return; const int64_t d = std::llround(s / av_q2d(tb)); if (p->pts != AV_NOPTS_VALUE) p->pts += d; if (p->dts != AV_NOPTS_VALUE) p->dts += d; }
+bool trim(AVPacket* p, AVRational tb, double from, double to) {
+  const double unit = av_q2d(tb), at = (double)(p->pts != AV_NOPTS_VALUE ? p->pts : p->dts) * unit, lasts = (double)p->duration * unit; if (at >= to || (at < from && at + lasts <= from)) return false;
+  if (at < from) { p->duration -= std::llround((from - at) / unit); p->pts = p->dts = std::llround(from / unit); } if (lasts > 0 && at + lasts > to) p->duration = std::max<int64_t>(1, std::llround((to - std::max(at, from)) / unit)); return true;
+}
+void Wiper::saw(const AVPacket* p) { for (int i = 0; i + 3 <= p->size;) { const uint8_t* d = p->data + i; const int n = d[1] << 8 | d[2]; if (d[0] == 0x16 && n >= 11 && i + 3 + n <= p->size) { memcpy(size_, d + 3, 5); on_ = d[13] > 0; } i += 3 + n; } } // what is shown, and how many pieces of it
+AVPacket* Wiper::wipe() { if (!on_) return nullptr; on_ = false; const uint8_t b[] = {0x16, 0, 11, size_[0], size_[1], size_[2], size_[3], size_[4], 0, 0, 0, 0, 0, 0, 0x80, 0, 0}; AVPacket* p = av_packet_alloc(); if (av_new_packet(p, sizeof b) < 0) { av_packet_free(&p); return nullptr; } memcpy(p->data, b, sizeof b); return p; }
+
 void Reader::seek(double t, double early) {
   const bool parts = feed_ && !feed_->file(); const double first = fmt_->start_time != AV_NOPTS_VALUE ? fmt_->start_time / (double)AV_TIME_BASE : 0; if (!parts) t -= (double)shift_ * av_q2d(video()->time_base);
   if (!parts && t <= first + 1e-6 && fresh_) { from_ = -1e18; return; } // nothing to skip

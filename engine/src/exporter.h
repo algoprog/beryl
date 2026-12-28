@@ -20,6 +20,7 @@ struct Redraw {
 };
 
 struct ExportOptions : PictureOptions {
+  std::vector<Span> parts;              // several parts, which become one video in this order, instead of `start` and `end`. Not for a GIF, and not with FlashVSR+
   std::string output;                   // the container follows its extension: mp4, mov or mkv; gif: only the pictures (gif.h); png: with FlashVSR+, the one picture that is shown at `start`
   std::string codec = "hevc";           // hevc, h264 or prores
   double quality = 0.65;                // 0..1, constant quality
@@ -60,6 +61,10 @@ class AudioTranscoder {
   void steady(int64_t first, double late) { steady_ = fresh_ = true; next_ = first; late_ = late; }
   /// In that case: nothing more comes for the time before `t` (seconds, with `late`).
   void upTo(double t, const std::function<void(AVPacket*)>& out);
+  /// What comes next is from another place of the file, and goes exactly where its time says.
+  void again() { avcodec_flush_buffers(dec_); if (next_ != AV_NOPTS_VALUE) steady_ = fresh_ = true; }
+  /// Sound from `t` on (seconds) is left out.
+  void until(double t) { until_ = t > 1e12 ? INT64_MAX : (int64_t)std::llround(t * enc_->sample_rate); }
   /// And how far it has got.
   double heard() const { return (double)due() / enc_->sample_rate; }
   /// Feed a packet (null = end); finished packets go to `out`, in the encoder's time base.
@@ -67,7 +72,7 @@ class AudioTranscoder {
   AVCodecContext* encoder() const { return enc_; }
  private:
   AVCodecContext *dec_ = nullptr, *enc_ = nullptr; SwrContext* swr_ = nullptr; AVFrame* frm_ = nullptr; AVPacket* pkt_ = nullptr; std::vector<std::vector<float>> fifo_; int64_t next_ = AV_NOPTS_VALUE; AVRational tb_{1, 1}; std::unique_ptr<SoundShaper> shaper_; size_t skip_ = 0; // samples that it gives before the first ones
-  bool steady_ = false, fresh_ = false; double late_ = 0;
+  bool steady_ = false, fresh_ = false; double late_ = 0; int64_t until_ = INT64_MAX;
   /// When the next sample is heard that comes in.
   int64_t due() const { return next_ + (int64_t)fifo_[0].size() + (shaper_ ? shaper_->held() - (int64_t)skip_ : 0); }
   void quiet(int64_t n, const std::function<void(AVPacket*)>& out); void add(std::vector<std::vector<float>>& v, size_t n); void drain(bool flush, const std::function<void(AVPacket*)>& out);

@@ -23,13 +23,16 @@ int Server::run() {
   std::thread bg([this] { std::function<void()> f; while (background_.pop(f)) f(); }), pics([this] { std::function<void()> f; while (pictures_.pop(f)) f(); }), stills([this] { std::function<void()> f; while (stills_.pop(f)) f(); });
   std::string text;
   while (readLine(text)) { if (text.empty()) continue; Json j; if (!Json::parse(text, j)) { say(Json::object({{"event", "log"}, {"text", "bad request"}})); continue; } const std::string c = j["cmd"].str(); if (c == "quit") break; if (c == "feed") { feed(j); continue; }
-    std::lock_guard<std::mutex> l(handleM_); static const std::vector<std::string> soon{"probe", "thumb", "subtitles", "subtitlesStop", "attachment", "fonts", "join", "joinStop", "cut", "cutStop"}; if (!loaded_ && (std::find(soon.begin(), soon.end(), c) == soon.end() || j["restore"].boolean())) early_.push_back(std::move(j)); else handle(j); }
+    std::lock_guard<std::mutex> l(handleM_); static const std::vector<std::string> soon{"probe", "thumb", "subtitles", "subtitlesStop", "attachment", "fonts", "join", "joinStop", "cut", "cutEarly", "cutStop"}; if (!loaded_ && (std::find(soon.begin(), soon.end(), c) == soon.end() || j["restore"].boolean())) early_.push_back(std::move(j)); else handle(j); }
   std::unique_lock<std::mutex> hl(handleM_); gen_ = 0; while (!tasks_.empty()) endTask(tasks_.begin()->first); if (live_) live_->cancel(); for (auto& s : media_) s.second->cancel(); if (tv_) tv_->cancel(); media_.clear(); tv_.reset(); live_.reset(); { std::lock_guard<std::mutex> l(m_); for (auto& p : jobs_) p.second.ex->cancel(); } for (auto& p : jobs_) if (p.second.th.joinable()) p.second.th.join(); background_.close(); pictures_.close(); hold_.set(hold_.cancel); stills_.abort(); bg.join(); pics.join(); stills.join(); return 0;
 }
 
 void Server::loaded() { std::lock_guard<std::mutex> l(handleM_); loaded_ = true; for (auto& j : early_) handle(j); early_.clear(); }
 
 /// What the person switched on, as the app says it. `width` and `height`: the screen's.
+/// Parts of a video: [[start, end], ...]
+static std::vector<Span> partsOf(const Json& j) { std::vector<Span> l; for (auto& p : j["parts"].items()) if (p.items().size() == 2) l.push_back({p.items()[0].num(), p.items()[1].num()}); return l; }
+static Json listOf(const std::vector<double>& v) { Json l = Json::array(); for (double x : v) l.push(x); return l; }
 static Extras extrasOf(const Json& j) { Extras x; x.upscale = j["upscale"].boolean(); x.smooth = j["smooth"].boolean(); x.maxWidth = j["width"].integer(); x.maxHeight = j["height"].integer(); x.fit = true; return x; }
 
 void Server::handle(const Json& j) {
@@ -64,9 +67,10 @@ void Server::handle(const Json& j) {
     task("join " + name, [=, this](const std::atomic<bool>& stop) mutable { std::string err; const bool ok = join(o, [&](double done) { say(Json::object({{"event", "joining"}, {"download", name}, {"done", done}})); }, stop, err); reply(ok ? Json::object({{"ok", true}, {"output", o.output}}) : Json::object({{"ok", false}, {"error", err}})); });
   }
   else if (cmd == "cut") {
-    const CutOptions o{j["input"].str(), j["output"].str(), j["start"].num(), j["end"].num()}; const std::string job = j["job"].str(); reply(Json::object({{"ok", true}}));
-    task("cut", [=, this](const std::atomic<bool>& stop) { std::string err; double early = 0; const bool ok = cut(o, [&](double done) { say(Json::object({{"event", "progress"}, {"job", job}, {"done", done}})); }, stop, early, err); say(Json::object({{"event", "converted"}, {"job", job}, {"ok", ok}, {"cancelled", !ok && stop}, {"error", err}, {"early", early}})); });
+    CutOptions o{j["input"].str(), j["output"].str(), partsOf(j)}; if (o.parts.empty()) o.parts.push_back({j["start"].num(), j["end"].num()}); const std::string job = j["job"].str(); reply(Json::object({{"ok", true}}));
+    task("cut", [=, this](const std::atomic<bool>& stop) { std::string err; std::vector<double> early; const bool ok = cut(o, [&](double done) { say(Json::object({{"event", "progress"}, {"job", job}, {"done", done}})); }, stop, early, err); say(Json::object({{"event", "converted"}, {"job", job}, {"ok", ok}, {"cancelled", !ok && stop}, {"error", err}, {"early", listOf(early)}})); });
   }
+  else if (cmd == "cutEarly") { const CutOptions o{j["input"].str(), j["output"].str(), partsOf(j)}; task("cutEarly", [=](const std::atomic<bool>& stop) { std::string err; std::vector<double> early; const bool ok = cutEarly(o, stop, early, err); reply(ok ? Json::object({{"ok", true}, {"early", listOf(early)}}) : Json::object({{"ok", false}, {"error", err}})); }); }
   else if (cmd == "cutStop") { if (auto it = tasks_.find("cut"); it != tasks_.end()) it->second->stop = true; reply(Json::object({{"ok", true}})); }
   else if (cmd == "joinStop") { endTask("join " + j["job"].str()); reply(Json::object({{"ok", true}})); }
   else if (cmd == "streamStop") { endStream(j["place"].str()); reply(Json::object({{"ok", true}})); }
@@ -132,7 +136,7 @@ void Server::feed(const Json& j) {
 }
 
 void Server::convert(const Json& j) {
-  const std::string id = j["job"].str(); ExportOptions o; o.input = j["input"].str(); o.output = j["output"].str(); o.codec = j["codec"].str("hevc"); o.quality = j["quality"].num(0.65); o.size = clampv(j["size"].integer(480), 16, 1280); o.start = j["start"].num(); o.end = j["end"].num(); o.stride = stride_; o.restore = j["restore"].boolean(true); o.fields = fieldsOf(j["fields"].str("auto")); o.look = Look::of(j["look"]); o.sound = SoundLook::of(j["sound"]); o.extras = extrasOf(j); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; o.extras.fit = false;
+  const std::string id = j["job"].str(); ExportOptions o; o.input = j["input"].str(); o.output = j["output"].str(); o.codec = j["codec"].str("hevc"); o.quality = j["quality"].num(0.65); o.size = clampv(j["size"].integer(480), 16, 1280); o.start = j["start"].num(); o.end = j["end"].num(); o.parts = partsOf(j); o.stride = stride_; o.restore = j["restore"].boolean(true); o.fields = fieldsOf(j["fields"].str("auto")); o.look = Look::of(j["look"]); o.sound = SoundLook::of(j["sound"]); o.extras = extrasOf(j); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; o.extras.fit = false;
   if (auto& r = j["redraw"]; r.type() == Json::Obj) { o.redraw.model = r["model"].str(); o.redraw.folder = r["folder"].str(); o.redraw.longer = clampv(r["longer"].integer(), 0, 8192); o.redraw.shorter = clampv(r["shorter"].integer(), 0, 8192); o.redraw.pace = r["pace"].num(); o.redraw.compare = r["compare"].boolean(); } // FlashVSR+
   std::lock_guard<std::mutex> l(m_); if (auto it = jobs_.find(id); it != jobs_.end()) { if (it->second.th.joinable()) it->second.th.join(); jobs_.erase(it); } auto ex = std::make_shared<Exporter>(be_, pool_); Job& job = jobs_[id]; job.id = id; job.ex = ex; job.patient = !o.redraw.folder.empty(); if (job.patient) ex->rest(resting_); // for a sample or a single picture somebody waits
   job.th = std::thread([this, id, o, ex] {

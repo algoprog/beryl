@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
+#include "cut.h"
 #include "exporter.h"
 #include "gif.h"
 #include "pieces.h"
@@ -8,7 +9,7 @@
 namespace lp {
 
 namespace {
-struct Track { AVStream* out = nullptr; std::unique_ptr<AudioTranscoder> audio; std::unique_ptr<TextTranscoder> text; };
+struct Track { AVStream* out = nullptr; std::unique_ptr<AudioTranscoder> audio; std::unique_ptr<TextTranscoder> text; Joint joint; Wiper wiper; bool fresh = true; /* nothing of this part has come yet */ };
 bool copies(const std::string& ext, AVCodecID id) { // sound that players expect in this container
   if (ext == "mkv") return true;
   switch (id) {
@@ -30,10 +31,11 @@ AVCodecContext* videoEncoder(Backend& be, Reader& rd, const ExportOptions& o, co
   }, err);
 }
 
-/// The output file: one encoded video stream, everything else copied or converted when the container asks for it.
+/// The output file: one encoded video stream, everything else copied or converted when the container asks for it. `several`: `from` and `to` are the first
+/// of several parts, and next() goes on to each of the others.
 class Muxer {
  public:
-  Muxer(Backend& be, Reader& rd, const ExportOptions& o, const Looker& look, std::string ext, std::string path, double from, double to, double base) : be_(be), rd_(rd), o_(o), look_(look), ext_(std::move(ext)), path_(std::move(path)), from_(from), to_(to), base_(base) { pkt_ = av_packet_alloc(); if (from >= 0) shift_ = (int64_t)(from * AV_TIME_BASE); }
+  Muxer(Backend& be, Reader& rd, const ExportOptions& o, const Looker& look, std::string ext, std::string path, double from, double to, double base, bool several = false) : be_(be), rd_(&rd), o_(o), look_(look), ext_(std::move(ext)), path_(std::move(path)), from_(from), to_(to), base_(base), zero_(from >= 0 ? from : base), several_(several), more_(several) { pkt_ = av_packet_alloc(); }
   ~Muxer() { for (auto* p : held_) av_packet_free(&p); av_packet_free(&pkt_); avcodec_free_context(&enc_); if (out_) { if (out_->pb) avio_closep(&out_->pb); avformat_free_context(out_); } }
   std::string err;
   int bits() const { return bits_; }
@@ -41,19 +43,27 @@ class Muxer {
   /// Size, depth and colours come from the first picture. `extra`: when the pictures were encoded before (pieces.h), what their encoder said about them.
   bool open(const Frame& f, const Target& t, const std::vector<uint8_t>* extra = nullptr) {
     int r = avformat_alloc_output_context2(&out_, nullptr, ext_ == "mkv" ? "matroska" : ext_ == "mov" ? "mov" : "mp4", path_.c_str()); if (r < 0) return fail("Can't make this kind of file", r);
-    AVFormatContext* in = rd_.format(); vin_ = rd_.video(); const bool global = out_->oformat->flags & AVFMT_GLOBALHEADER;
-    bits_ = depthOf(o_, f); enc_ = videoEncoder(be_, rd_, o_, look_, f, t, global, err); if (!enc_) return false; fps_ = av_q2d(enc_->framerate);
-    vout_ = avformat_new_stream(out_, nullptr); encoderParameters(vout_->codecpar, enc_, extra); vout_->time_base = enc_->time_base; const bool own = t.smooth || rd_.halved(); vout_->avg_frame_rate = own ? enc_->framerate : vin_->avg_frame_rate; vout_->r_frame_rate = own ? enc_->framerate : vin_->r_frame_rate; vout_->sample_aspect_ratio = enc_->sample_aspect_ratio; vout_->disposition = vin_->disposition;
+    AVFormatContext* in = rd_->format(); vin_ = rd_->video(); const bool global = out_->oformat->flags & AVFMT_GLOBALHEADER;
+    bits_ = depthOf(o_, f); enc_ = videoEncoder(be_, *rd_, o_, look_, f, t, global, err); if (!enc_) return false; fps_ = av_q2d(enc_->framerate);
+    vout_ = avformat_new_stream(out_, nullptr); encoderParameters(vout_->codecpar, enc_, extra); vout_->time_base = enc_->time_base; const bool own = t.smooth || rd_->halved(); vout_->avg_frame_rate = own ? enc_->framerate : vin_->avg_frame_rate; vout_->r_frame_rate = own ? enc_->framerate : vin_->r_frame_rate; vout_->sample_aspect_ratio = enc_->sample_aspect_ratio; vout_->disposition = vin_->disposition;
     av_dict_copy(&vout_->metadata, vin_->metadata, 0); av_dict_set(&vout_->metadata, "encoder", nullptr, 0); av_dict_set(&vout_->metadata, "rotate", nullptr, 0);
     for (auto t : {AV_PKT_DATA_DISPLAYMATRIX, AV_PKT_DATA_MASTERING_DISPLAY_METADATA, AV_PKT_DATA_CONTENT_LIGHT_LEVEL, AV_PKT_DATA_STEREO3D, AV_PKT_DATA_SPHERICAL})
       if (auto* sd = t == AV_PKT_DATA_DISPLAYMATRIX && look_.turned() ? nullptr : av_packet_side_data_get(vin_->codecpar->coded_side_data, vin_->codecpar->nb_coded_side_data, t)) { if (av_packet_side_data_get(vout_->codecpar->coded_side_data, vout_->codecpar->nb_coded_side_data, t)) continue; if (auto* n = av_packet_side_data_new(&vout_->codecpar->coded_side_data, &vout_->codecpar->nb_coded_side_data, t, sd->size, 0)) memcpy(n->data, sd->data, sd->size); }
     tracks_.resize(in->nb_streams); for (unsigned i = 0; i < in->nb_streams && !o_.redraw.compare; i++) if (in->streams[i] != vin_) addTrack(i, global);
-    av_dict_copy(&out_->metadata, in->metadata, 0);
-    if (from_ < 0 && to_ <= 0 && in->nb_chapters) { out_->chapters = (AVChapter**)av_calloc(in->nb_chapters, sizeof(AVChapter*)); for (unsigned i = 0; i < in->nb_chapters; i++) { auto* a = in->chapters[i]; auto* b = (AVChapter*)av_mallocz(sizeof(AVChapter)); b->id = a->id; b->time_base = a->time_base; b->start = a->start; b->end = a->end; av_dict_copy(&b->metadata, a->metadata, 0); out_->chapters[out_->nb_chapters++] = b; } }
+    av_dict_copy(&out_->metadata, in->metadata, 0); if (from_ >= 0 || to_ > 0) { forgetSizes(&out_->metadata); for (unsigned i = 0; i < out_->nb_streams; i++) forgetSizes(&out_->streams[i]->metadata); }
+    if (from_ < 0 && to_ <= 0) { if (in->nb_chapters) { out_->chapters = (AVChapter**)av_calloc(in->nb_chapters, sizeof(AVChapter*)); for (unsigned i = 0; i < in->nb_chapters; i++) { auto* a = in->chapters[i]; auto* b = (AVChapter*)av_mallocz(sizeof(AVChapter)); b->id = a->id; b->time_base = a->time_base; const int64_t z = std::llround(base_ / av_q2d(a->time_base)); b->start = std::max<int64_t>(0, a->start - z); b->end = std::max(b->start, a->end - z); av_dict_copy(&b->metadata, a->metadata, 0); out_->chapters[out_->nb_chapters++] = b; } } }
+    else if (!several_) placeChapters(in, base_, {{zero_ - (from_ < 0 ? 0 : base_), to_ > 0 ? to_ - base_ : 1e18, 0}}, out_);
     if ((r = avio_open(&out_->pb, path_.c_str(), AVIO_FLAG_WRITE)) < 0) return fail("Can't create the file", r);
     AVDictionary* mo = nullptr; if (ext_ != "mkv") av_dict_set(&mo, "movflags", "+faststart", 0); r = avformat_write_header(out_, &mo); av_dict_free(&mo); if (r < 0) return fail("This container can't hold these streams", r);
     header_ = true; for (auto*& p : held_) { other(p); av_packet_free(&p); } held_.clear(); return err.empty();
   }
+  /// The next part, from `from` to `to` in the file (0: to its end), comes `by` seconds later than there, as the first one counts. `last`: no other follows.
+  void next(Reader& rd, double from, double to, double by, bool last) {
+    rd_ = &rd; from_ = from; to_ = to; by_ = by; more_ = !last; later_ = true; const double at = std::max(from, base_) + by - zero_;
+    for (auto& t : tracks_) if (t.out) { t.joint.part(at); t.fresh = true; if (AVPacket* p = t.wiper.wipe()) { p->pts = p->dts = std::llround((at + zero_) / av_q2d(t.out->time_base)); write(p, t.out->time_base, t.out); av_packet_free(&p); } }
+  }
+  /// Those of several parts, when all of them are there.
+  void chapters(const std::vector<Placed>& parts) { placeChapters(rd_->format(), base_, parts, out_); }
   bool encode(const Frame& f, int64_t pts) { encoded_ = true; AVFrame* a = be_.toEncoder(f, enc_); a->pts = pts; shown_.push_back(pts); int r = avcodec_send_frame(enc_, a); av_frame_free(&a); return r < 0 ? fail("Encoding failed", r) : collect(); }
   /// Pictures that were encoded before: first when all of a piece are shown, then one after the other in the order they are decoded.
   void coming(const Piece& p) { const size_t n = shown_.size(); for (auto& k : p.packets) shown_.push_back(k.pts); std::sort(shown_.begin() + (long)n, shown_.end()); }
@@ -62,24 +72,30 @@ class Muxer {
   /// Sound and subtitle packets, in file order.
   void other(AVPacket* p) {
     if (!header_) { held_.push_back(av_packet_clone(p)); return; } if ((size_t)p->stream_index >= tracks_.size()) return;
-    Track& t = tracks_[(size_t)p->stream_index]; if (!t.out) return; AVStream* s = rd_.format()->streams[p->stream_index]; const double late = lateness(t); const int64_t ts = p->pts != AV_NOPTS_VALUE ? p->pts : p->dts; const double at = ts == AV_NOPTS_VALUE ? from_ : ts * av_q2d(s->time_base) + late; if (at < (late < 0 && from_ < 0 ? base_ : from_) - 0.001 || (to_ > 0 && at >= to_)) return;
-    if (t.audio) { hear(t, p); return; }
-    AVPacket* q = t.text ? t.text->make(p) : av_packet_clone(p); if (!q) return; later(q, s->time_base, late); write(q, s->time_base, t.out); av_packet_free(&q);
+    Track& t = tracks_[(size_t)p->stream_index]; if (!t.out) return; AVStream* s = rd_->format()->streams[p->stream_index]; const AVRational tb = s->time_base; const double late = lateness(t); const int64_t ts = p->pts != AV_NOPTS_VALUE ? p->pts : p->dts; if (ts == AV_NOPTS_VALUE) return; const double at = (double)ts * av_q2d(tb) + late, lasts = (double)p->duration * av_q2d(tb);
+    struct Copy { AVPacket* p; ~Copy() { av_packet_free(&p); } } q{nullptr};
+    if (s->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE) {
+      q.p = av_packet_clone(p); if (!q.p || ((from_ >= 0 || to_ > 0) && !trim(q.p, tb, from_, to_ > 0 ? to_ : 1e18))) return; if (s->codecpar->codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE) t.wiper.saw(q.p);
+      if (t.text) { AVPacket* made = t.text->make(q.p); av_packet_free(&q.p); q.p = made; if (!made) return; } later(q.p, tb, by_); write(q.p, tb, t.out); return;
+    }
+    if (to_ > 0 && at >= to_) return; if (t.audio) { // to the sample
+      if (later_ ? at + lasts <= from_ : at < (late < 0 && from_ < 0 ? base_ : from_) - 0.001) return; if (t.fresh && several_) { if (later_) t.audio->again(); t.audio->until(more_ && to_ > 0 ? to_ - late + by_ : 1e18); } t.fresh = false; if (by_ == 0) { hear(t, p); return; } q.p = av_packet_clone(p); if (q.p) { later(q.p, tb, by_); hear(t, q.p); } return;
+    }
+    if (!later_ && at < (late < 0 && from_ < 0 ? base_ : from_) - 0.001) return; if (several_ && ((more_ && to_ > 0 && at >= to_ - lasts / 2) || !t.joint.takes(at + by_ - zero_, lasts))) return;
+    q.p = av_packet_clone(p); if (q.p) { later(q.p, tb, late + by_ + t.joint.late); write(q.p, tb, t.out); }
   }
   bool finish() {
     if (encoded_) { avcodec_send_frame(enc_, nullptr); if (!collect()) return false; } for (auto& t : tracks_) if (t.audio && t.out) hear(t, nullptr);
     int r = av_write_trailer(out_); if (r < 0) return fail("Can't finish the file", r); return err.empty();
   }
  private:
-  Backend& be_; Reader& rd_; const ExportOptions& o_; const Looker& look_; std::string ext_, path_; double from_, to_, base_; int64_t shift_ = 0; AVFormatContext* out_ = nullptr; AVCodecContext* enc_ = nullptr; AVStream *vin_ = nullptr, *vout_ = nullptr; std::vector<Track> tracks_; std::vector<AVPacket*> held_; int bits_ = 8; AVPacket* pkt_ = nullptr; bool header_ = false, encoded_ = false; std::vector<int64_t> shown_; size_t packets_ = 0, depth_ = 0; double fps_ = 30;
+  Backend& be_; Reader* rd_; const ExportOptions& o_; const Looker& look_; /* only for open() */ std::string ext_, path_; double from_, to_, base_, zero_ /* what the new file's clock counts from */, by_ = 0; const bool several_; bool more_ /* another part follows */, later_ = false /* it is not the first */; AVFormatContext* out_ = nullptr; AVCodecContext* enc_ = nullptr; AVStream *vin_ = nullptr, *vout_ = nullptr; std::vector<Track> tracks_; std::vector<AVPacket*> held_; int bits_ = 8; AVPacket* pkt_ = nullptr; bool header_ = false, encoded_ = false; std::vector<int64_t> shown_; size_t packets_ = 0, depth_ = 0; double fps_ = 30;
   /// Seconds that a track comes later than in the file.
   double lateness(const Track& t) const { return t.out->codecpar->codec_type == AVMEDIA_TYPE_AUDIO ? o_.sound.delay : 0; }
-  static void later(AVPacket* p, AVRational tb, double s) { if (s == 0) return; const int64_t d = std::llround(s / av_q2d(tb)); if (p->pts != AV_NOPTS_VALUE) p->pts += d; if (p->dts != AV_NOPTS_VALUE) p->dts += d; }
   void hear(Track& t, const AVPacket* p) { const AVRational tb = t.audio->encoder()->time_base; t.audio->feed(p, [&](AVPacket* q) { later(q, tb, lateness(t)); write(q, tb, t.out); }); }
   bool fail(const char* what, int r) { if (err.empty()) err = std::string(what) + ": " + avErr(r); return false; }
   bool write(AVPacket* p, AVRational tb, AVStream* s) {
-    if (shift_) { const int64_t d = av_rescale_q(shift_, AV_TIME_BASE_Q, tb); if (p->pts != AV_NOPTS_VALUE) p->pts -= d; if (p->dts != AV_NOPTS_VALUE) p->dts -= d; }
-    av_packet_rescale_ts(p, tb, s->time_base); p->stream_index = s->index; p->pos = -1; int r = av_interleaved_write_frame(out_, p); return r < 0 ? fail("Can't write the file", r) : true;
+    later(p, tb, -zero_); av_packet_rescale_ts(p, tb, s->time_base); p->stream_index = s->index; p->pos = -1; int r = av_interleaved_write_frame(out_, p); return r < 0 ? fail("Can't write the file", r) : true;
   }
   /// The encoder's own decoding times only suit an even frame rate; with others a picture could be due before it is decoded. So
   /// picture n is decoded when the one `depth_` places before it is shown (as many as the encoder looks ahead).
@@ -92,7 +108,7 @@ class Muxer {
   }
   bool pass() { pkt_->dts = decodeTime(); if (pkt_->duration <= 0) pkt_->duration = std::max<int64_t>(1, (int64_t)std::llround(1 / (fps_ * av_q2d(enc_->time_base)))); const bool ok = write(pkt_, enc_->time_base, vout_); av_packet_unref(pkt_); return ok; }
   void addTrack(unsigned i, bool global) {
-    AVStream* s = rd_.format()->streams[i]; Track& t = tracks_[i]; const auto type = s->codecpar->codec_type; const AVCodecID id = s->codecpar->codec_id; if (type != AVMEDIA_TYPE_AUDIO && type != AVMEDIA_TYPE_SUBTITLE) return;
+    AVStream* s = rd_->format()->streams[i]; Track& t = tracks_[i]; const auto type = s->codecpar->codec_type; const AVCodecID id = s->codecpar->codec_id; if (type != AVMEDIA_TYPE_AUDIO && type != AVMEDIA_TYPE_SUBTITLE) return;
     if (type == AVMEDIA_TYPE_AUDIO && (!copies(ext_, id) || o_.sound.shapes())) { t.audio = std::make_unique<AudioTranscoder>(); std::string e; if (!t.audio->open(s, global, e, &o_.sound)) { logf("sound track %u left out: %s", i, e.c_str()); t.audio.reset(); return; } }
     if (type == AVMEDIA_TYPE_SUBTITLE && (ext_ == "mkv" ? !avformat_query_codec(out_->oformat, id, FF_COMPLIANCE_EXPERIMENTAL) : id != AV_CODEC_ID_MOV_TEXT)) {
       t.text = std::make_unique<TextTranscoder>(); if (!t.text->open(s, ext_ == "mkv" ? AV_CODEC_ID_SUBRIP : AV_CODEC_ID_MOV_TEXT)) { t.text.reset(); logf("subtitle track %u left out: it does not fit in %s", i, ext_.c_str()); return; }
@@ -119,30 +135,45 @@ constexpr double kLook = 0.7; // how much of the work for a GIF is getting its p
 constexpr const char* kNoName = "The finished file can't get its name. Is the old one open somewhere?";
 
 bool Exporter::run(const ExportOptions& given, const Progress& progress, std::string& err) {
-  if (!given.redraw.model.empty()) { ExportOptions o = given; o.redrawn = true; return extension(o.output) == "png" ? picture(o, progress, err) : o.redraw.compare ? sample(o, progress, err) : redraw(o, progress, err); }
-  auto awake = stayAwake("Converting a video"); ExportOptions o = given; const std::string ext = extension(o.output); const bool gif = o.upright = ext == "gif"; const double early = std::max(0., o.sound.delay); // sound that comes later begins further back in the file
+  ExportOptions o = given; std::vector<Span> parts = std::move(o.parts); o.parts.clear(); if (parts.size() == 1) { o.start = parts[0].start; o.end = parts[0].end; } const bool several = parts.size() > 1; const std::string ext = extension(o.output);
+  if (!o.redraw.model.empty()) { if (several) { err = "FlashVSR+ draws one part at a time."; return false; } o.redrawn = true; return ext == "png" ? picture(o, progress, err) : o.redraw.compare ? sample(o, progress, err) : redraw(o, progress, err); }
+  auto awake = stayAwake("Converting a video"); const bool gif = o.upright = ext == "gif"; const double early = std::max(0., o.sound.delay); // sound that comes later begins further back in the file
+  std::vector<Shot> shots; if (!several) shots = {{o.start, o.start, o.end}}; else if (gif) { err = "A moving picture is made of one part."; return false; } else if (!toPictures(o.input, parts, shots, [this] { return hold_.cancel.load(); }, err)) return false;
   const std::string part = o.output + ".part." + ext; bool ok = false; ExportProgress pr; const double t0 = now(); double lastSay = 0;
   {
-    Pictures in(be_, pool_, o, hold_); if (!in.open(early)) { err = in.err; return false; } Reader& rd = in.rd; const double from = in.from, to = in.to, whole = rd.format()->duration > 0 ? rd.format()->duration / (double)AV_TIME_BASE : 0, total = std::max(0.1, (o.end > 0 ? o.end : whole) - std::max(0.0, o.start));
-    std::unique_ptr<Gif> moving; double due = -1e18, last = 0; // for a GIF
-    Muxer mux(be_, rd, o, *in.look, ext, part, from, to, in.base); std::mutex outM; // guards mux
-    if (!gif) rd.onPacket = [&](AVPacket* p) { std::lock_guard<std::mutex> l(outM); mux.other(p); };
+    PictureOptions of = o; std::unique_ptr<Pictures> in; std::unique_ptr<Gif> moving; double due = -1e18, last = 0; // the last three for a GIF
+    std::unique_ptr<Muxer> mux; std::mutex outM; /* guards mux */ Target target; double zero = 0, at = 0, total = 0.1; std::vector<Placed> placed; int64_t shown = INT64_MIN; int scenes = 0;
     // Encoding has a thread of its own, so the next frames can be decoded and composited meanwhile.
     struct Made { FramePtr f; int64_t pts; }; Queue<Made> queue(6); std::atomic<bool>& bad = hold_.bad; bool first = true;
-    std::thread encoder([&] { Made k; while (queue.pop(k)) { std::lock_guard<std::mutex> l(outM); if (!mux.encode(*k.f, k.pts)) { hold_.set(bad); queue.abort(); break; } } });
-    const Target target = targetFor(o.extras, in.look->width, in.look->height, rd.fps(), in.look->turned() ? 0 : rotationOf(rd.video())); std::unique_ptr<Enhancer> more; if (target.any()) { more = std::make_unique<Enhancer>(be_, target, rd.fps(), [&](const FramePtr& f, int64_t pts) { return queue.push({f, pts}); }); if (!more->start(err)) bad = true; }
-    while (!hold_.cancel && !bad) {
-      FramePtr f = in.next(); if (!f) { if (hold_.cancel || bad) break; if (!in.err.empty()) { err = in.err; bad = true; break; } if (in.over) rd.rest(to + 0.5 - std::min(0., o.sound.delay)); ok = !first; if (first) err = "No pictures could be read from this file."; break; }
-      if (first) { std::lock_guard<std::mutex> l(outM); if (!gif && !mux.open(*f, target)) { bad = true; break; } first = false; }
-      if (last = f->time; !gif || last >= due) { // the pictures of a GIF are further apart
-        FramePtr c = in.finish(f, gif ? f->color.bits : mux.bits()); if (!c) { err = in.err; bad = true; break; }
-        if (gif) { due = last + 1 / Gif::kMost; const auto* v = rd.decoder(); if (!moving) { const AVRational a = av_guess_sample_aspect_ratio(rd.format(), rd.video(), nullptr); moving = std::make_unique<Gif>(in.look->width, in.look->height, in.look->pixel(a.num > 0 && a.den > 0 ? av_q2d(a) : 1), o.size); } if (!moving->add(be_.pixels(*c, false), c->color, v->color_trc, v->color_primaries, last)) { err = "A picture could not be made smaller."; bad = true; break; } }
-        else if (more ? !more->push(c) : !queue.push({c, f->pts})) break;
+    std::thread encoder([&] { Made k; while (queue.pop(k)) { std::lock_guard<std::mutex> l(outM); if (!mux->encode(*k.f, k.pts)) { hold_.set(bad); queue.abort(); break; } } });
+    for (size_t k = 0; k < shots.size() && !hold_.cancel && !bad; k++) {
+      // Every part has a reader, a restorer and an enhancer of its own: nothing is made up between pictures that do not belong together.
+      ok = false; in.reset(); const Shot& s = shots[k]; of.start = s.picture; of.end = s.end - (several && s.end > 0 ? 1e-4 : 0); in = std::make_unique<Pictures>(be_, pool_, of, hold_); if (!in->open(early)) { err = in->err; bad = true; break; } Reader& rd = in->rd;
+      const double base = in->base, from = s.start > 0 ? base + s.start : -1, to = s.end > 0 ? base + s.end : 0, begins = base + s.start; if (!k) zero = begins; const double by = at + zero - begins; // seconds that it comes later in the new file
+      if (!k) {
+        const double whole = rd.format()->duration > 0 ? rd.format()->duration / (double)AV_TIME_BASE : 0; total = 0; for (auto& p : shots) total += (p.end > 0 ? p.end : whole) - p.start; total = std::max(0.1, total);
+        mux = std::make_unique<Muxer>(be_, rd, o, *in->look, ext, part, from, to, base, several); target = targetFor(o.extras, in->look->width, in->look->height, rd.fps(), in->look->turned() ? 0 : rotationOf(rd.video()));
+      } else { std::lock_guard<std::mutex> l(outM); mux->next(rd, from, to, by, k + 1 == shots.size()); }
+      if (!gif) rd.onPacket = [&](AVPacket* p) { std::lock_guard<std::mutex> l(outM); mux->other(p); };
+      const int64_t later = std::llround(by / (target.smooth ? 1. / Target::kClock : av_q2d(rd.unit()))); bool none = true; double ends = begins;
+      auto put = [&](const FramePtr& f, int64_t pts) { pts += later; if (target.smooth && shown != INT64_MIN) pts = shown + target.step * std::max<int64_t>(1, std::llround((double)(pts - shown) / target.step)); /* evenly apart also where parts meet */ shown = pts; return queue.push({f, pts}); };
+      std::unique_ptr<Enhancer> more; if (target.any()) { more = std::make_unique<Enhancer>(be_, target, rd.fps(), put); if (!more->start(err)) bad = true; }
+      while (!hold_.cancel && !bad) {
+        FramePtr f = in->next(); if (!f) { if (hold_.cancel || bad) break; if (!in->err.empty()) { err = in->err; bad = true; break; } if (in->over) rd.rest(to + 0.5 - std::min(0., o.sound.delay)); ok = !none; if (none) err = several ? "No pictures could be read from one of the parts." : "No pictures could be read from this file."; break; }
+        if (none && several && f->time < begins - 1e-6) { f->time = begins; f->pts = std::llround(begins / av_q2d(rd.unit())); } /* it stands there since before that */ none = false; ends = f->time + 1 / rd.fps(); if (first) { std::lock_guard<std::mutex> l(outM); if (!gif && !mux->open(*f, target)) { bad = true; break; } first = false; }
+        if (last = f->time; !gif || last >= due) { // the pictures of a GIF are further apart
+          FramePtr c = in->finish(f, gif ? f->color.bits : mux->bits()); if (!c) { err = in->err; bad = true; break; }
+          if (gif) { due = last + 1 / Gif::kMost; const auto* v = rd.decoder(); if (!moving) { const AVRational a = av_guess_sample_aspect_ratio(rd.format(), rd.video(), nullptr); moving = std::make_unique<Gif>(in->look->width, in->look->height, in->look->pixel(a.num > 0 && a.den > 0 ? av_q2d(a) : 1), o.size); } if (!moving->add(be_.pixels(*c, false), c->color, v->color_trc, v->color_primaries, last)) { err = "A picture could not be made smaller."; bad = true; break; } }
+          else if (more ? !more->push(c) : !put(c, f->pts)) break;
+        }
+        pr.frames++; pr.time = at + f->time - begins; if (now() - lastSay > 0.1) { lastSay = now(); pr.done = clampv(pr.time / total * (gif ? kLook : 1), 0.0, 0.999); pr.fps = pr.frames / (now() - t0); pr.scenes = scenes + in->scenes(); progress(pr); }
       }
-      pr.frames++; pr.time = f->time - (from >= 0 ? from : in.base); if (now() - lastSay > 0.1) { lastSay = now(); pr.done = clampv(pr.time / total * (gif ? kLook : 1), 0.0, 0.999); pr.fps = pr.frames / (now() - t0); pr.scenes = in.scenes(); progress(pr); }
+      if (more) { if (ok && !hold_.cancel && !bad && !more->finish(several ? to : 0)) { ok = false; if (err.empty()) err = "The pictures could not be made larger or smoother."; } if (!ok || hold_.cancel || bad) queue.abort(); more.reset(); }
+      if (!ok) break; scenes += in->scenes(); if (to > 0) ends = to; due = ends; placed.push_back({begins - base, to > 0 ? to - base : 1e18, at}); at += ends - begins;
     }
-    if (more) { if (ok && !hold_.cancel && !bad && !more->finish()) { ok = false; if (err.empty()) err = "The pictures could not be made larger or smoother."; } if (!ok || hold_.cancel || bad) queue.abort(); more.reset(); }
-    ok = ok && !hold_.cancel && !bad; if (ok) queue.close(); else queue.abort(); encoder.join(); if (gif) ok = ok && !bad && moving && moving->write(part, to > 0 ? to : last + 1 / rd.fps(), [&](double d) { if (now() - lastSay > 0.1) { lastSay = now(); pr.done = kLook + (1 - kLook) * d; progress(pr); } }, hold_.cancel, err); else ok = ok && !bad && mux.finish(); if (err.empty()) err = mux.err; pr.scenes = in.scenes();
+    ok = ok && !hold_.cancel && !bad; if (ok) queue.close(); else queue.abort(); encoder.join(); ok = ok && !bad;
+    if (gif) ok = ok && moving && moving->write(part, due, [&](double d) { if (now() - lastSay > 0.1) { lastSay = now(); pr.done = kLook + (1 - kLook) * d; progress(pr); } }, hold_.cancel, err); else if (ok) { if (several) mux->chapters(placed); ok = mux->finish(); }
+    if (err.empty() && mux) err = mux->err; pr.scenes = scenes;
   }
   if (ok && !replaceFile(part, o.output)) { ok = false; err = kNoName; } if (!ok) removeFile(part);
   if (ok) { pr.done = 1; pr.fps = pr.frames / (now() - t0); progress(pr); } return ok;

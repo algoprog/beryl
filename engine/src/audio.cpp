@@ -52,7 +52,7 @@ bool AudioTranscoder::feed(const AVPacket* p, const std::function<void(AVPacket*
     else if (next_ == AV_NOPTS_VALUE) next_ = t == AV_NOPTS_VALUE ? 0 : t;
     else if (t != AV_NOPTS_VALUE) { const int64_t gap = t - due(); if (gap > enc_->sample_rate / 10 && gap < (int64_t)enc_->sample_rate * 60) { std::vector<std::vector<float>> none((size_t)ch, std::vector<float>((size_t)gap, 0.f)); add(none, (size_t)gap); } } // holes in the sound stay, as silence
     const int cap = swr_get_out_samples(swr_, frm_->nb_samples); std::vector<std::vector<float>> o((size_t)ch, std::vector<float>((size_t)std::max(1, cap))); uint8_t* ptr[8] = {}; for (int c = 0; c < ch; c++) ptr[c] = (uint8_t*)o[(size_t)c].data();
-    const int got = swr_convert(swr_, ptr, cap, (const uint8_t**)frm_->extended_data, frm_->nb_samples); if (cut && got > (int)cut) { for (auto& v : o) v.erase(v.begin(), v.begin() + (long)cut); fresh_ = false; } if (got > (int)cut) add(o, (size_t)got - cut); av_frame_unref(frm_);
+    const int got = swr_convert(swr_, ptr, cap, (const uint8_t**)frm_->extended_data, frm_->nb_samples); if (cut && got > (int)cut) { for (auto& v : o) v.erase(v.begin(), v.begin() + (long)cut); fresh_ = false; } int64_t n = std::max(0, got - (int)cut); if (until_ != INT64_MAX) n = clampv<int64_t>(until_ - due(), 0, n); if (n) add(o, (size_t)n); av_frame_unref(frm_);
   }
   if (!p && shaper_) { std::vector<std::vector<float>> none((size_t)ch, std::vector<float>((size_t)shaper_->held(), 0.f)); add(none, none[0].size()); }
   if (!fifo_[0].empty() || !p) drain(p == nullptr, out); return true;
