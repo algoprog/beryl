@@ -13,6 +13,8 @@ The player has a button for downloading, too, for a video you are watching from 
 
 **A whole list:** the address of a playlist, a channel or a page with several videos shows all of them (up to 500). Choose one, or take them all: **Play All** makes them your playlist, and **Download All** fetches them one after the other, up to the quality you choose, or only their sound. "Cancel waiting" in the list of downloads stops what has not begun.
 
+Without the window it goes with [`beryl download`](command-line.md#downloads) in a terminal.
+
 ## Which websites
 
 YouTube and most others with videos. The work is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp), a free program that knows well over a thousand of them. Beryl downloads it the first time (55 MB) and brings it up to date by itself, because websites change often. Only what its makers have signed is used.

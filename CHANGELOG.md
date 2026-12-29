@@ -2,6 +2,18 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.16.0 · 29 December 2026
+
+Photos and other pictures, and Beryl in a terminal. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
+
+- **Photos get better, too:** drop one on the window, or press "Enhance Pictures…". What is pixelated in it is restored, it becomes up to four times as wide and high, and noise and blocks go. The networks are the same as for videos, FlashVSR on Macs with Apple chips included.
+- **Before and after:** a line follows the mouse, and a click takes you close. Then save the picture next to the original, in Pictures or anywhere else, or copy it.
+- **Several pictures, or a whole folder,** go through the list of conversions, all with the same choices.
+- **The rest of a picture stays as it was:** its colours, what the camera has written into it, what is transparent. The original is never changed.
+- **In a terminal:** "beryl convert Film.mp4", "beryl enhance Photo.jpg" and "beryl download" with a link do their work without the window, also in scripts and on a Linux without a screen. "beryl help" says what else there is.
+- **How to get the command:** on Windows and with the .deb it is there at once. On a Mac, and for the AppImage, press "Set Up…" beside "Terminal" in the settings.
+- **Mended:** comparing right at the beginning of a paused video could show the improved picture on both sides.
+
 ## 1.15.0 · 28 December 2026
 
 Old videos and small files look better. [Which file is the right one](https://github.com/algoprog/beryl#get-it)

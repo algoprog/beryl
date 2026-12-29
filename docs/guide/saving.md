@@ -1,6 +1,6 @@
 # Saving, cutting and converting
 
-[Guide](../README.md) · before: [On your TV, and your phone as the remote](tv-and-phone.md) · next: [FlashVSR](flashvsr.md)
+[Guide](../README.md) · before: [On your TV, and your phone as the remote](tv-and-phone.md) · next: [Photos and other pictures](pictures.md)
 
 | You want | Use |
 |---|---|
@@ -8,6 +8,8 @@
 | A part of the video, a GIF, several parts as one video, an overview | The tab **Save** (`⌘⇧S`), behind the button with the sliders |
 | A copy of the whole video, restored, sharper, smoother or in another format | The button for converting at the bottom right, or drop several videos at once |
 | Copies of all videos in a folder | Drop the folder on the window, or File › Convert Folder |
+| Photos and other pictures made better | Drop them on the window: [Photos and other pictures](pictures.md) |
+| Any of it from a script | [`beryl convert`](command-line.md#videos) in a terminal |
 
 ## A picture, a part or a GIF
 

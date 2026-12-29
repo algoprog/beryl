@@ -1,6 +1,6 @@
 # FlashVSR
 
-[Guide](../README.md) · before: [Saving, cutting and converting](saving.md) · next: [Good to know](good-to-know.md)
+[Guide](../README.md) · before: [Photos and other pictures](pictures.md) · next: [In a terminal](command-line.md)
 
 Super-resolution makes a picture sharper while you watch, and keeps to what is there. [FlashVSR](https://github.com/OpenImagingLab/FlashVSR_Plus) goes further: it draws every picture again and adds details that fit, such as the threads of a cloth or the leaves of a tree. That is far too much work for watching, even for a fast Mac. So it is for converting.
 
@@ -8,7 +8,9 @@ Super-resolution makes a picture sharper while you watch, and keeps to what is t
 |---|---|
 | A whole clip | Convert, then Super-resolution, then "FlashVSR" beside "Method" |
 | A marked part | The tab Save, below "A part of the video" |
-| A single picture | The tab Save, beside "Save Picture…" |
+| A single picture of a video | The tab Save, beside "Save Picture…" |
+| A photo or another picture | Drop it on the window, then "FlashVSR" beside "Size" |
+| Any of them from a script | `--flashvsr hd` [in a terminal](command-line.md) |
 
 **It needs** a Mac with an Apple chip and 16 GB of memory. The first time it downloads its model (1.9 GB). After that no internet is needed, and nothing is uploaded. It can't make pictures larger than Full HD.
 

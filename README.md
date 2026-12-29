@@ -71,6 +71,10 @@
   </tr>
 </table>
 
+**Photos get better, too:** drop one on the window, and it is restored, up to four times as large and without noise, [shown before and after](docs/guide/pictures.md).
+
+**It works in a terminal as well:** [`beryl convert`, `beryl enhance` and `beryl download`](docs/guide/command-line.md) do the same without the window, one file or a whole folder.
+
 **And all that a good player needs:** it plays nearly every format, finds the next episode, knows chapters, goes from 0.25× to 4× speed, makes quiet videos louder and voices clearer, has a [small player](docs/guide/watching.md#the-small-player) that stays in front and a sleep timer, and hides at once when you press <kbd>Q</kbd>.
 
 ## Get it

@@ -30,7 +30,7 @@ To improve pictures while you watch, it needs a fast graphics chip, like those i
 
 Beryl looks for a new version by itself and fetches it. It goes in when you quit, and is there the next time you open it. If you don't want to wait: "Update Ready" on the first page shows what is new and has a button "Restart Now", which also opens again the video you were watching. In the settings you can switch this off, or look for a new version at once. What is new in each version is on the [releases page](https://github.com/algoprog/beryl/releases).
 
-- **It does not get in your way.** Nothing is replaced while a video is open, while something is downloaded or converted, or when the computer is being shut down.
+- **It does not get in your way.** Nothing is replaced while a video is open, while something is downloaded or converted (also [in a terminal](command-line.md)), or when the computer is being shut down.
 - **Only what was published here is used.** Its size and checksum have to be right. On a Mac it also has to be signed by the same people as the version you have.
 - **If the new version does not start, the one before comes back** by itself. On Windows its installer does the work; if that fails, you keep the version you have.
 - **Installed from the .deb,** it asks for your password, like everything that changes the system. So nothing happens there before you press "Install…".

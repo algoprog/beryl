@@ -1,11 +1,11 @@
 # Good to know
 
-[Guide](../README.md) · before: [FlashVSR](flashvsr.md) · next: [How fast it is](speed.md)
+[Guide](../README.md) · before: [In a terminal](command-line.md) · next: [How fast it is](speed.md)
 
 ## Where Beryl guesses
 
 - **A restored area is a guess.** Pixelation removes detail for good. The network fills in something plausible that fits the pictures around it; it does not bring back what was there. Never use the result to identify a person or to read something.
-- **Faces are left pixelated, on purpose.** What the detector takes for a mosaic over a face or head is not restored: in the player, in converted files, in Chrome, on a TV, and FlashVSR leaves it as it is, too. The detector can be wrong in both directions.
+- **Faces are left pixelated, on purpose.** What the detector takes for a mosaic over a face or head is not restored: in the player, in converted files, in pictures, in Chrome, on a TV, and FlashVSR leaves it as it is, too. The detector can be wrong in both directions.
 - **Super-resolution and 60 fps guess, too,** but far less. Super-resolution keeps to what is in the picture and was chosen to look natural, not over-sharpened. In very fast movement the added pictures can smear at edges. Nothing is added across a cut.
 - **[FlashVSR](flashvsr.md) guesses much more.** Small writing and small faces can come out as others.
 - **[Made subtitles](subtitles.md#making-them) have mistakes.** Do not rely on them where a wrong word does harm.

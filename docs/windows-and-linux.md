@@ -16,6 +16,7 @@ The app, the extension, the protocol and most of the engine are the same on ever
 | The lock around the engine for Chrome | Seatbelt | Landlock and seccomp on Linux, an AppContainer on Windows |
 | On a TV | AirPlay and Chromecast | Chromecast. The firewall of Windows asks the first time, because the TV fetches the video from this computer |
 | A new version | A script swaps the app | The same script for an AppImage, the installer on Windows, the system's package manager for the .deb |
+| [The command `beryl`](guide/command-line.md) | A small script in the app. The settings put a link to it into `/usr/local/bin` | The installer on Windows and the .deb do that by themselves, the settings of the AppImage put a link into `~/.local/bin`. On Windows it is a small program of its own ([below](#the-command)) |
 | Without a window | Beryl stays in the Dock while videos in Chrome are on | On Windows an icon next to the clock (`corner()` in `main.js`); on Linux, where not every desktop has a place for one, closing the window ends Beryl |
 | Text in old encodings, the language of a text, installed fonts | macOS | iconv or Windows; a short list of common words for each language; Fontconfig or Windows' list of fonts |
 
@@ -50,6 +51,14 @@ To build it on a Mac with an Apple chip, use a copy of the project of its own, P
 - **Not too long at once.** Windows takes a chip that works on one thing for two seconds for one that is stuck, and starts it anew. The network for fine lines gets no larger squares than the chip does in 0.7 seconds, and a chip that needs 1.5 for the smallest does without (`look` in `finer.cpp`, `loadFiner` in `enhancer.cpp`).
 - **A test at every start.** Drivers can calculate wrongly. So the first thing the engine does is a picture it can work out: waves, with a coarse square in them. The detector has to find the square where it is, and the restoration has to bring back the waves (`right()` in `backend.cpp`; super-resolution, 60 fps and fine lines have theirs in `enhancer.cpp`). If that fails, it is tried again with 32 bits, and if that fails too, the app says that the driver has to be renewed.
 - **A driver can also take the engine down with it.** When the engine stops while it starts, the app starts it once more with `BERYL_GPU=none` (`careful` in `app/main/engine.js`). It then leaves the graphics chip alone, the app says why, and everything else works.
+
+## The command
+
+A terminal finds `beryl` in different ways, and what it starts is always the app itself, with `--` in front of what was typed (`app/main/command.js`).
+
+- **Windows** gives a program either a window or a terminal, not both, and the app has a window. So `resources\bin\beryl.exe` (`engine/src/terminal/windows.cpp`) starts it, hands on what it says and what is typed, tells it how wide the terminal is, and passes `Ctrl+C` on by closing what it reads from. The installer calls the same program to put its folder into the person's `Path`, and to take it out again.
+- **Linux without a screen:** Chromium comes up only when it is told so. The script in the app always does that, since a command shows no window.
+- **In the .deb** `/usr/bin/beryl` leads to that script. With no command after it, it opens the window, as before.
 
 ## Encoders
 

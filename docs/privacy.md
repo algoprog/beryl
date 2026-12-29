@@ -9,7 +9,7 @@ Beryl improves pictures, makes subtitles and converts on your own computer. No v
 | When | To whom | What they get to know |
 |---|---|---|
 | While Beryl is open, every four hours | GitHub | That somebody at your internet address asks for Beryl's newest version. You can switch this off in the settings |
-| When you open a link | The website | That somebody at your internet address watches the video, as with any browser |
+| When you open a link, or give one to `beryl download` | The website | That somebody at your internet address watches the video, as with any browser |
 | When you first open a link; from then on once a day, or when a website does not work | GitHub | That somebody asks for the newest version of [yt-dlp](https://github.com/yt-dlp/yt-dlp), the program that finds videos on websites |
 | When you first make subtitles | [Hugging Face](https://huggingface.co/algoprog/subtitle-models) | That somebody downloads the models for them. Later no internet is needed |
 | When you first use FlashVSR | [Hugging Face](https://huggingface.co/algoprog/FlashVSR-Plus-Turbo-MLX) | The same, for its model |

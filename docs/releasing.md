@@ -31,9 +31,10 @@ The pictures are in `docs/pictures`. They show the app with a film drawn for the
 
 ```sh
 APP="$PWD/dist/Beryl.app/Contents/MacOS/Beryl" node tests/packed.mjs
+COMMAND="$PWD/dist/Beryl.app/Contents/Resources/bin/beryl" node tests/command.mjs
 ENGINE="$PWD/dist/Beryl.app/Contents/Resources/engine" node tests/locked.mjs
 (cd app && npm run next -- --mac zip)
 APP="$PWD/dist/Beryl.app/Contents/MacOS/Beryl" NEXT="$PWD/build/next" node tests/update.mjs
 ```
 
-The first opens the app with a profile of its own and lets it play a short film with subtitles, improve it, convert it, find and download it from a small website, and start each of its small programs. The second sees whether the engine for videos from web pages is locked in. The last one makes the same app once more as version 99.0.0, publishes it on a server of its own, and lets a copy of the app replace itself; then it does so with a version that does not start. GitHub does the same with every app it builds, and on Windows and Linux once more after installing it. Its Macs with Apple chips have no Neural Engine and only a small graphics chip, the other computers have none at all, so this says what works there, not how fast it is.
+The first opens the app with a profile of its own and lets it play a short film with subtitles, improve it, convert it, find and download it from a small website, enhance a picture, and start each of its small programs. The second does the same work with the command `beryl`, also in a real terminal, and stops it in the middle. The third sees whether the engine for videos from web pages is locked in. The last one makes the same app once more as version 99.0.0, publishes it on a server of its own, and lets a copy of the app replace itself; then it does so with a version that does not start. GitHub does the same with every app it builds, and on Windows and Linux once more after installing it. Its Macs with Apple chips have no Neural Engine and only a small graphics chip, the other computers have none at all, so this says what works there, not how fast it is.

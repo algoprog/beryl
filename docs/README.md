@@ -13,7 +13,9 @@
 7. **[Videos in Chrome](guide/chrome.md):** better pictures right on websites, and a button to download
 8. **[On your TV, and your phone as the remote](guide/tv-and-phone.md):** AirPlay, Chromecast, and the remote in your phone's browser
 9. **[Saving, cutting and converting](guide/saving.md):** pictures, parts, GIFs, several parts as one video, converted copies, whole folders
-10. **[FlashVSR](guide/flashvsr.md):** clips and pictures drawn again with far more details
+10. **[Photos and other pictures](guide/pictures.md):** restored, larger and without noise, one by one or a whole folder
+11. **[FlashVSR](guide/flashvsr.md):** clips and pictures drawn again with far more details
+12. **[In a terminal](guide/command-line.md):** converting, enhancing and downloading without the window, also from scripts
 
 ## Before you rely on it
 

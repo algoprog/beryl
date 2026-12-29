@@ -8,7 +8,7 @@ This page describes the Mac with an Apple chip, for which it was written and on 
 
 | Folder | What it is |
 |---|---|
-| `app/main` | The program's outer shell (Electron): window, menus, files, conversion queue, starting the engine and starting it again after a crash; the link to the extension (`link.js`); making subtitles (`speech.js`); whole folders (`folders.js`); videos from websites (`online.js`); videos on a TV (`tv.js`); a phone as the remote (`phone.js`) |
+| `app/main` | The program's outer shell (Electron): window, menus, files, conversion queue, starting the engine and starting it again after a crash; the link to the extension (`link.js`); making subtitles (`speech.js`); whole folders (`folders.js`); videos from websites (`online.js`); videos on a TV (`tv.js`); a phone as the remote (`phone.js`); the command `beryl` for a terminal (`command.js`) |
 | `app/phone` | The page that a phone shows as the remote |
 | `app/ui` | The page in the window: player, controls, subtitles, the panel on the right, dialogs, drawing (WebGL) |
 | `extension` | The extension for Chrome: finds the video in a page, shows the improved picture over it, and has the button for downloading |
@@ -19,6 +19,7 @@ This page describes the Mac with an Apple chip, for which it was written and on 
 | `engine/src/speech` | Two small programs of their own: `beryl-listen` writes down what is said, `beryl-translate` translates |
 | `engine/src/script` | A third one, `beryl-script`: runs the JavaScript some websites ask for, locked in |
 | `engine/src/redraw` | A fourth, `beryl-redraw`, only for Macs with Apple chips: draws pictures again with FlashVSR |
+| `engine/src/terminal` | A small one, only for Windows: what a terminal starts there as `beryl` |
 | `engine/resources` | The converted models, and on a Mac the compiled Metal code |
 | `engine/models` | The scripts that converted the models |
 
@@ -126,6 +127,20 @@ Noise, blocks and what tapes do are taken out by the processor, alike on every c
 - **10 bits.** A clean sky has more steps than 8 bits can hold. So copies with HEVC and ProRes get 10. Elsewhere a fixed pattern is added before rounding (`kGrain`), which is too fine to be seen.
 - **What is pixelated stays so.** Squares are no noise, and the network takes them for a drawing with sharp edges. `tests/clean.py` holds it to that, with everything switched on: what is behind them stays as hidden as before.
 - **When a computer is too slow:** `keepsUp` says beforehand whether a video of that size can be cleaned while it plays (`can.clean` in what `probe` says). If the chip can't draw fine lines fast enough, or gets the network wrong, more of the blocks is taken out instead, and the tab says so (`streamWithout`).
+
+## Photos and other pictures
+
+`engine/src/photo.cpp`, and `photos.js` in `app/ui`. The networks are those for videos: to them a picture is a video that stands still.
+
+- **It keeps all of its colours.** Networks for videos take brightness, and colours at half the size. A photo that is turned into that and back is not the same any more. So it stays in memory as red, green and blue with 16 bits each, and only the difference between what a network was given and what it made of it goes in. Where there is no difference, every pixel stays as it was.
+- **Restoring.** The detector looks at it once, at no more than 1920 pixels along a side: it sees no more than that, and fine lines would turn into patterns. The tracker then gets it five times in a row, with the rule about faces that all videos have, and the network for restoring makes the third of these five.
+- **Larger:** in blocks of 1280×720, each with 16 pixels of what lies around it, so that no chip is busy with one for too long. The network draws the brightness, the colours are enlarged along a curve. At most 100 megapixels come out, so a photo with twelve gets twice as wide and high, not four times.
+- **Noise** in a video is what neighbouring pictures don't agree on. A single picture has no neighbours. `Cleaner::alone` takes the quietest of its squares of 8×8 instead: what is left in them is noise. They also say how much of it is in long waves and how much in short ones, because a camera smooths what it saves. Without that, too little of the noise of real cameras went.
+- **Blocks.** A JPEG says at its beginning in what steps each wave was stored. Up to 0.4 of a step is taken for an error; more takes fine lines along.
+- **What is in the file besides** is read and put back: the colour profile, what can be seen through, and the camera's notes, but for which way it was held (the picture is upright now) and the small preview of the old one. FFmpeg writes no notes into a JPEG, so `writePhoto` puts them in.
+- **PNG** is packed on all processors at once: rows in pieces, each knowing the end of the one before it, so that they join to one stream.
+
+On an M2 Pro a photo with 12 megapixels becomes one with 49 in 1.8 seconds as a JPEG, and in 3.9 as a PNG. In `tests/photos.py`, made smaller first and then enlarged again, twice as large is 45.6 dB from the original (44.8 without a network) and four times 35.5 (35.0). With more fine detail in it the gain is larger: 40.7 (39.1) and 32.9 (31.4). Restored areas come 1.4 dB closer on average, noise goes from 28.2 to 35.6 dB.
 
 ## FlashVSR
 
@@ -294,6 +309,17 @@ A page's video is not a file the app could open. The extension hands over the sa
 - **The sign-in** (`signIn` in `worker.js`) is read only after such a click, and only when a try without it failed for a reason a sign-in could change. It holds the cookies Chrome itself would send from that page, goes to yt-dlp in a file that is deleted as soon as it has been read, and is forgotten after 15 minutes.
 - **New versions.** The app copies the extension into its own folder in the library at each start. The extension notices another version number and loads itself again.
 
+## The command `beryl`
+
+`app/main/begin.js` is the first file that runs. When words follow the program's name that are a command, it loads `command.js` instead of the window; `words.js` reads what was typed and has all the help texts.
+
+- **It is the same program,** with the same parts: `jobs.js` for converting and pictures, `online.js` for downloads, and an engine of its own. So whatever the window learns, the command can do as well.
+- **What a terminal starts** is a small script in the app (`app/assets/terminal/beryl`), which finds the app it lies in, also through links. On Windows it is a program: [why](windows-and-linux.md#the-command).
+- **Its folder.** Every command has one of its own for what is not finished, and a note in `commands`, in the folder with the settings, that it is at work (`atwork.js`). The app looks there before it puts a new version in its place. What a command that was killed has left there goes with the next one.
+- **`Ctrl+C`** reaches everything that runs in a terminal at once. The engine and yt-dlp get a session of their own (`apart`), so that the command can tell them to end and take away what is half finished. `Ctrl+Z` lets the engine rest first.
+- **macOS takes a command for the app.** Whoever opens Beryl while one is at work would only wake that up, and see nothing. So the command opens the app beside it (`alone()` in `command.js`).
+- **Settings and history of the window are not touched,** and it asks the network for nothing but the video, yt-dlp and FlashVSR's model.
+
 ## New versions
 
 `app/main/updates.js` looks for them, fetches them and has them put in place; `app/ui/updates.js` says so in the window. Each release has a small file, `beryl.json`, written by `app/list.mjs`: the version, what is new, and every file with its size and SHA-256. The app reads the one of the newest release a minute after it was opened, and then every four hours.
@@ -351,6 +377,7 @@ In: one JSON object per line. Out: messages of `u32 length | u8 kind | payload`,
 | `fonts` | `name` | the files of a font on this computer |
 | `join`, `joinStop` | `job`, `inputs`, `output`, `title`, `sound` | put the streams of several files into one, unchanged. `sound`: only the best sound of the first one; the answer says which ending `output` got |
 | `convert` | `job`, `input`, `output`, `codec`, `quality`, `start`, `end`, `parts`, `only`, `restore`, `upscale`, `smooth`, `fields`, `look`, `sound`, `size` | `look` and `sound`: what somebody has set for this video (`look.h`, `sound.h`). An `output` that ends in `.gif` becomes a GIF, its longer side `size`. `parts`: instead of `start` and `end`, `[[from, to], …]`, which become one video. `only`: look through the video first, and make no copy when nothing would be restored (`looking` in `progress`, `nothing` in `converted`) |
+| | `times` | for a picture that is no video, together with `upscale`: 2 or 4 times as wide and high. `output` ends in `.png` or `.jpg` then |
 | | `redraw` | with FlashVSR: `model`, `folder` (for the pieces), `longer` and `shorter` (how long the sides can be; 0 for as they are), `pace` (how many seconds are expected for 16 pictures). `compare`: a sample of two seconds, twice as high, above as super-resolution makes it. An `output` that ends in `.png` is one picture |
 | `rest` | `on` | FlashVSR lets others have the graphics chip |
 | `cut`, `cutStop` | `job`, `input`, `output`, `start`, `end`, `parts` | a part of a video as it is, or several as one. Works before the models are loaded |
@@ -510,6 +537,8 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 - **ggml usually carries the source of its graphics code and compiles it at the first start.** After every update that took 17 seconds for listening and 27 for translating. `build.sh` compiles it ahead (`GGML_METAL_EMBED_LIBRARY=OFF`), and `default.metallib` lies beside each program; now it is two seconds, plus a few for the first piece.
 - **macOS runs JavaScript four times slower without `com.apple.security.cs.allow-jit`,** also in a program that is only signed for this computer. Signing again without `--entitlements` takes the permission away.
 - **What is kept of a look-up must not hold on to its `signal`.** It belonged to a dialog that was closed long ago; the next look-up with it ended at once.
+- **A `<video>` that begins at 0 has nowhere to go to,** so it never says `seeked`, and the callback for its first picture does not always come while it is paused. Comparing then showed the improved picture on both sides. `beside.js` looks at `loadeddata` as well.
+- **A program out of an app's folder is that app to macOS,** whatever it does there: also a command in a terminal, which then gets the double click on the app.
 - **A signal that a script ignores is ignored by everything it starts.** With `trap ''` in `put.sh`, a new version, and the file server inside an AppImage, no longer ended when they were asked to. What is caught with `trap :` is as usual again in what the script starts.
 - **Chromium writes over the command line and the environment of its processes** on Linux. Running copies are therefore found by their program (`/proc/PID/exe`). For an AppImage that is its little file server, which is there as long as the app is.
 - **When a start was cut off, macOS can ask at the next one whether to open the app's windows again,** and the app does not come up until somebody has answered. A new version would then seem not to work. With `ApplePersistenceIgnoreState` (in `main.js`) macOS does not look at what it kept from before.
@@ -547,6 +576,7 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `convert` | Does a converted file have every picture at its time, the same colours, sound, subtitles and chapters? How close is the restored area to the truth? |
 | `cut` | Does a part that is cut out begin and end with the right picture, with its sound and its subtitles? Are the right pictures in a GIF, at the right times? |
 | `clean` | Do cleaned pictures come nearer to the original, while what is pixelated stays as hidden as before? Is it as set in the tab, while watching and in a copy, and do faded colours come back? |
+| `photos` | Are pictures of all kinds read and written as they are, upright, with their colours and notes? Do they come nearer to the original where they are restored, enlarged and cleaned, and stay the same everywhere else? Does the window show and save them, one or many? |
 | `formats` | Does every format play, with each patch on the picture it was made for, in the right colours? Does HDR look as the browser itself would show it? Is the same picture drawn without WebGL? |
 | `seek` | Does a jump land on the right picture? Do single steps, the end and starting over work? |
 | `watch` | How long does a jump take? Is any picture missed, does playback have to wait? |
@@ -560,11 +590,12 @@ QuickSRNet runs best on the Neural Engine, because it is nothing but plain convo
 | `redraw` | Does FlashVSR draw a picture, a sample and a marked part, make way for what is more urgent, and go on where it was after a pause and when the app was killed? |
 | `stays` | Is what stays pixelated as it was after FlashVSR, also in a picture that was turned? (With the real engine.) |
 | `links` | Are videos on a website found, played, downloaded and opened again, alone, all at once or only their sound, also when their addresses run out or the website stops? |
+| `command` | Does the command `beryl` do what it says, for pictures, videos and links, also in a real terminal? Does it say what is wrong, end with the right number, and leave nothing behind when it is stopped? |
 | `tv` | Is a Chromecast found, does it get the right video, in the best way it can show, do jumps, speed, volume and subtitles work, and what happens when something goes wrong? (Without the window; needs the internet for Google's page.) |
 | `remote` | Is the window the remote of a TV: does the video go on there from where it is, do buttons, keys, settings, subtitles and the next video go along, is it here again afterwards? |
 | `phone` | Does the lock work as it is meant to? Is a phone let in only with its code, does everything on it do what it says, also for a TV, and does it find its way back after it was asleep? |
 | `browser` | Does the improved picture lie over a page's video in Chrome, in step with it, also after a pause and a jump? Is the video shown as it was set in the extension's window, and is it as before afterwards? Does the button on it save the sound, and open the video in the app where it was? |
 
-Four more run on every system, and on GitHub's computers with each app that is built there: `tests/packed.mjs` (is everything in a packed app, and does it run?), `tests/tour.mjs` (does the tour point at the right things, and is all as before when it is over?), `tests/locked.mjs` (is the engine for web video locked in, and does it work there?) and `tests/update.mjs` (does the app put a new version in its place, and keep the old one when that does not work?).
+Four more, and `tests/command.mjs`, run on every system, and on GitHub's computers with each app that is built there: `tests/packed.mjs` (is everything in a packed app, and does it run?), `tests/tour.mjs` (does the tour point at the right things, and is all as before when it is over?), `tests/locked.mjs` (is the engine for web video locked in, and does it work there?) and `tests/update.mjs` (does the app put a new version in its place, and keep the old one when that does not work?).
 
 Neutral footage is mostly taken for class 1 by the detector. The test build of the engine (`engine/build.sh --test`) therefore restores both classes; the app never contains it.
