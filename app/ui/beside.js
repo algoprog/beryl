@@ -7,7 +7,7 @@ import { StreamSource } from './stream.js';
 const FRONT = 0.09, KEEP = 8; // seconds in front; pictures kept
 export class Beside {
   /** `changed`: another picture is there. */
-  constructor(video, changed) { this.video = video; this.changed = changed; this.pictures = []; this.on = false; video.addEventListener('seeking', () => this.#drop()); video.addEventListener('seeked', () => this.#take()); video.addEventListener('error', () => { if (this.on && !this.stream) { const o = this.opened; this.close(); this.open(o[0], false, o[2], this.main); } }); }
+  constructor(video, changed) { this.video = video; this.changed = changed; this.pictures = []; this.on = false; video.addEventListener('seeking', () => this.#drop()); video.addEventListener('seeked', () => this.#take()); video.addEventListener('loadeddata', () => { if (!video.seeking) this.#take(); /* at the very beginning it has nowhere to go to */ }); video.addEventListener('error', () => { if (this.on && !this.stream) { const o = this.opened; this.close(); this.open(o[0], false, o[2], this.main); } }); }
   open(file, playable, offset, main) {
     if (this.on) return; const v = this.video; this.on = true; this.main = main; this.opened = [file, playable, offset]; v.muted = true; const t = main.currentTime;
     if (playable) v.src = file.url; else { this.stream = new StreamSource(v, { engine: lada.engine, path: file.path, offset, duration: file.info.duration, place: 'beside' }, { failed: () => this.close() }); this.stream.start(t); }
