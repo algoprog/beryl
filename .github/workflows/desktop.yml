@@ -141,7 +141,7 @@ jobs:
       - name: The engine on Windows, and a terminal to try the command in
         if: runner.os == 'Windows'
         shell: msys2 {0}
-        run: engine/build.sh && clang++ -std=c++20 -O2 -static tests/console.cpp -o build/console.exe
+        run: engine/build.sh && mkdir -p build && clang++ -std=c++20 -O2 -static tests/console.cpp -o build/console.exe
       - run: npm ci
         working-directory: app
       - name: Pack (the Mac app signed, and looked at by Apple, when the secrets are there)
