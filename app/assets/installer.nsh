@@ -1,6 +1,7 @@
 ; SPDX-License-Identifier: AGPL-3.0
 ; What Windows has to know about Beryl: which files it opens, and that beryl:// is for it (so that the extension can start it). Beryl is only
 ; offered under "Open with" and in the list of default apps; what opens a video by a double click stays as the person has it.
+; And that a terminal finds the command `beryl` (engine/src/terminal), which looks after that itself.
 !include "${PROJECT_DIR}\..\build\bundle\types.nsh" ; berylTypes, from main/files.js
 
 !macro offerType type
@@ -22,6 +23,8 @@
   WriteRegStr HKCU "Software\Beryl\Capabilities" "ApplicationDescription" "Plays videos, restored, sharper and smoother"
   !insertmacro berylTypes offerType
   WriteRegStr HKCU "Software\RegisteredApplications" "Beryl" "Software\Beryl\Capabilities"
+  nsExec::Exec '"$INSTDIR\resources\bin\beryl.exe" --path add'
+  Pop $0
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 !macroend
 
@@ -33,6 +36,8 @@
     DeleteRegKey HKCU "Software\Classes\beryl"
     DeleteRegKey HKCU "Software\Beryl"
     DeleteRegValue HKCU "Software\RegisteredApplications" "Beryl"
+    nsExec::Exec '"$INSTDIR\resources\bin\beryl.exe" --path remove'
+    Pop $0
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
   ${endIf}
 !macroend

@@ -6,7 +6,7 @@ import { lookOf } from './own.js';
 import { pictureDialog } from './redraw.js';
 import { tone } from './tone.js';
 
-const PLACES = [['copy', 'copy', 'Copy'], ['pictures', 'image', 'In Pictures'], ['beside', 'folder', 'Next to the Video'], ['choose', 'more', 'Choose…']];
+export const PLACES = [['copy', 'copy', 'Copy'], ['pictures', 'image', 'In Pictures'], ['beside', 'folder', 'Next to the Video'], ['choose', 'more', 'Choose…']];
 /** 62.5 as "1.02": file names can have no colon. */
 export const dotted = (t, long) => clock(t, long).replaceAll(':', '.');
 

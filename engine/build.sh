@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0
-# Builds the engine and its small programs (two make subtitles; on a Mac a third one runs JavaScript, and a part for the app is for AirPlay) into
-# engine/dist, for the processor of this computer.   engine/build.sh [--clean] [--test]
+# Builds the engine and its small programs (two make subtitles; on a Mac a third one runs JavaScript, and a part for the app is for AirPlay; on Windows
+# one is the command `beryl` for a terminal) into engine/dist, for the processor of this computer.   engine/build.sh [--clean] [--test]
 #   There are two halves for pictures: src/apple for Apple's own chips, and src/vulkan for all other computers, Macs with Intel chips included.
 #   (To build that one on a Mac with an Apple chip: arch -x86_64 /bin/bash engine/build.sh, in a copy of the project of its own.)
 #   --test makes engine/dist-test instead: it restores every mosaic the detector finds, because neutral test footage is
@@ -48,4 +48,5 @@ if [ $sys = mac ]; then # it is four times slower without what that file allows
   p=$O/airplay/beryl-airplay.node; if old "$p" src/airplay/airplay.mm; then mkdir -p "$O/airplay"; "$CXX" "${CF[@]}" -bundle -undefined dynamic_lookup src/airplay/airplay.mm -o "$p" -framework AVFoundation -framework AVKit -framework AppKit -framework CoreMedia -Wl,-dead_strip; strip -x "$p" 2>/dev/null; codesign --force --sign - "$p" 2>/dev/null; fi # the app loads it into itself
   if [ -n "$test" ] && [ -z "$vulkan" ]; then rest=(); for o in "${objs[@]}"; do [ "$o" = "$B/main.cpp.o" ] || rest+=("$o"); done; for t in ../tests/*.mm; do "$CXX" "${CF[@]}" "$t" "${rest[@]}" -o "$O/$(basename "$t" .mm)" "${LF[@]}"; done; fi
 fi
-for f in "$main" "$O"/*/beryl-*; do printf '%s  %.1f MB\n' "$f" "$(awk "BEGIN { print $(wc -c <"$f") / 1048576 }")"; done
+if [ $sys = windows ]; then p=$O/terminal/beryl.exe; mkdir -p "$O/terminal"; if old "$p" src/terminal/windows.cpp; then "$CXX" "${CF[@]}" src/terminal/windows.cpp "$B/windows.o" -o "$p" -static -luser32 -ladvapi32; thin "$p"; fi; fi # the command `beryl`. Elsewhere a few lines for the shell are enough (app/assets/terminal)
+for f in "$main" "$O"/*/beryl{-*,.exe}; do printf '%s  %.1f MB\n' "$f" "$(awk "BEGIN { print $(wc -c <"$f") / 1048576 }")"; done

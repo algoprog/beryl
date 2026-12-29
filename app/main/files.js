@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0
 // app://lada/...        the interface
-// app://lada/media/ID   a video the person opened, with byte ranges so the player can seek
+// app://lada/media/ID   a video or picture the person opened, with byte ranges so the player can seek
 import { createReadStream } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.webm': 'video/webm' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.bmp': 'image/bmp' };
 export const videoExtensions = ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'wmv', 'asf', 'flv', 'ts', 'm2ts', 'mts', 'mpg', 'mpeg', 'vob', 'ogv', '3gp', 'mxf', 'divx', 'rmvb', 'f4v'];
+export const pictureExtensions = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'avif', 'tif', 'tiff', 'bmp'];
+/** What the copy of a picture becomes: that of a photo a JPEG, as most of them are, and all others a PNG, which loses nothing. */
+export const kindFor = (file) => /\.(jpe?g|hei[cf])$/i.test(file) ? 'jpg' : 'png';
 export const subtitleExtensions = ['srt', 'ass', 'ssa', 'vtt', 'sub', 'idx', 'sup', 'smi', 'sami'];
 const extension = (f) => path.extname(f).slice(1).toLowerCase();
 

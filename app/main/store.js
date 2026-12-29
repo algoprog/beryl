@@ -3,7 +3,7 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 const defaults = {
-  settings: { restore: true, upscale: false, smooth: false, convertParts: { restore: true, upscale: false, smooth: false }, detector: 'fast', browser: false, browserSet: false, cornerTold: false, history: true, update: true, toured: false, volume: 1, muted: false, linkQuality: 1080, format: 'mp4', codec: 'hevc', quality: 0.65, folder: '', folders: { to: 'beside', copies: true, nothing: true } /* whole folders: where their copies go, what is left out */, suffix: ' (restored)', subtitles: {} /* see app/ui/subtitles.js */ },
+  settings: { restore: true, upscale: false, smooth: false, convertParts: { restore: true, upscale: false, smooth: false }, detector: 'fast', browser: false, browserSet: false, cornerTold: false, history: true, update: true, toured: false, volume: 1, muted: false, linkQuality: 1080, format: 'mp4', codec: 'hevc', quality: 0.65, folder: '', folders: { to: 'beside', copies: true, nothing: true } /* whole folders: where their copies go, what is left out */, suffix: ' (restored)', photos: { restore: true, times: 2, noise: '', blocks: '', format: '', folder: '' } /* pictures that are no videos */, subtitles: {} /* see app/ui/subtitles.js */ },
   recent: [], playlist: null /* one that the person has put together: { items, at, shuffle, repeat } */, window: { width: 1180, height: 760 }, phones: { port: 0, known: [] } /* that may be the remote: see phone.js */, small: null, pace: 0, // small: { x, y, width, height } of the small player; pace: how fast FlashVSR was here (see redraw.js)
 };
 

@@ -12,6 +12,8 @@ import { Program } from './program.js';
 import { Web } from './web.js';
 
 export const isWeb = (p) => /^https?:\/\//i.test(p);
+/** What Electron says of itself to websites, as a browser says it: without the name of this app. */
+export const asBrowser = (agent) => agent.replace(/ (?!AppleWebKit|Chrome|Safari)[\w.-]+\/[\d.]+/g, '');
 const nameOf = (address) => createHash('sha256').update(address).digest('hex').slice(0, 32), unquoted = (v) => /^".*"$/.test(v) ? v.slice(1, -1).replace(/\\([0-7]{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8))).replace(/\\(.)/g, '$1') : v;
 /** The cookies of a version, as yt-dlp writes them: "name=value; Domain=.x.org; Path=/; Secure; Expires=1; other=..." */
 function cookiesOf(text) {
@@ -22,11 +24,11 @@ export class Online {
   #session = null; #sent = new Map(); #next = 1; #opening = null; #looking = null;
   /**
    * `engine`: the one that plays. `own(name)`: a place in the app's folder; `temp`: a folder that may go at any time; `folder()`: for downloads.
-   * `kept()`: whether there is a history. `changed()`, `finished(download)`: see downloads.js; `fetching(state)`: see program.js; `lost(error)`: the website of the open video sends no more.
+   * `kept()`: whether there is a history. `changed()`, `finished(download)`: see downloads.js; `fetching(state)`: see program.js; `lost(error)`: the website of the open video sends no more. `apart`: see engine.js.
    */
-  constructor({ engine, own, temp, folder, kept, changed, finished, fetching, lost }) {
+  constructor({ engine, own, temp, folder, kept, changed, finished, fetching, lost, apart }) {
     Object.assign(this, { engine, temp, kept, now: null, pictures: own('pictures') }); const request = (url, o) => this.#request(url, o);
-    this.program = new Program(process.env.BERYL_PROGRAM || own('yt-dlp'), { fetch: (url, o) => net.fetch(url, o), script: path.join(engine.dir, 'script', 'beryl-script') }); this.program.on('state', fetching); this.look = new Look({ program: this.program, request, folder: path.join(temp, 'private') }); this.web = new Web({ request, folder: path.join(temp, 'pieces') }); this.web.on('trouble', ({ id, error }) => { if (this.now?.video === id) lost(error); });
+    this.program = new Program(process.env.BERYL_PROGRAM || own('yt-dlp'), { fetch: (url, o) => net.fetch(url, o), script: path.join(engine.dir, 'script', 'beryl-script'), apart }); this.program.on('state', fetching); this.look = new Look({ program: this.program, request, folder: path.join(temp, 'private') }); this.web = new Web({ request, folder: path.join(temp, 'pieces') }); this.web.on('trouble', ({ id, error }) => { if (this.now?.video === id) lost(error); });
     this.downloads = new Downloads({ program: this.program, look: this.look, engine, folder, temp: path.join(temp, 'parts'), changed, finished });
   }
 
@@ -117,5 +119,5 @@ export class Online {
   }
   forget(address) { return rm(address ? path.join(this.pictures, nameOf(address)) : this.pictures, { recursive: true, force: true }).catch(() => {}); }
 
-  stop() { this.giveUp(); this.leave(); this.downloads.stop(); try { rmSync(this.temp, { recursive: true, force: true }); } catch { /* the system empties it some day */ } }
+  stop() { this.giveUp(); this.leave(); this.downloads.stop(); this.program.stop(); try { rmSync(this.temp, { recursive: true, force: true }); } catch { /* the system empties it some day */ } }
 }

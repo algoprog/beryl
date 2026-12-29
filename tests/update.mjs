@@ -63,6 +63,7 @@ if (kind !== 'deb') await part('when it is quit', async (tell) => { // the syste
 
 await part('with “Restart Now”', async (tell) => {
   const app = settle('two'), profile = home || profileOf('two'); if (home) rmSync(home, { recursive: true, force: true }); tell(profile); const mine = { LADA_PROFILE: home ? '' : profile }; let a = await open(app, mine); const old = (await a.run(() => lada.start())).version; await has(a, GOOD);
+  const note = path.join(profile, 'commands', String(process.pid)); mkdirSync(path.dirname(note), { recursive: true }); writeFileSync(note, ''); const no = await a.run((f) => lada.update('install', f).then(() => 'it went in', (e) => e.message), film); check('not while a command is at work in a terminal', /still at work in a terminal/.test(no), no); rmSync(note);
   a.run((f) => { lada.update('install', f); }, film).catch(() => {}); await a.closed; await until('the new version', () => up(profile) === GOOD, 240); await until('the film', () => remembered(profile).some((r) => r.path === film), 60); check('“Restart Now” brings the new version, and the film that was open', true, `${old} → ${GOOD}`); await end(app);
 
   // one that does not work

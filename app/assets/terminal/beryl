@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0
+# The command `beryl` on a Mac and on Linux. The app itself does the work (app/main/command.js). What is none of its commands opens the app, as usual.
+at=$0; while [ -h "$at" ]; do to=$(readlink "$at"); case $to in /*) at=$to ;; *) at=$(dirname "$at")/$to ;; esac; done
+in=$(cd "$(dirname "$at")/../.." && pwd -P) # "Contents" of the app on a Mac, else its folder
+case $1 in convert | enhance | download | help | version | -h | --help | -v | --version) work=1 ;; *) work= ;; esac
+
+# The words come after "--", or Electron would take some of them for its own.
+if [ -x "$in/MacOS/Beryl" ]; then [ -z "$work" ] || exec "$in/MacOS/Beryl" -- "$@"; exec /usr/bin/open -a "${in%/Contents}" "$@"; fi
+[ -n "$work" ] || exec "$in/beryl" "$@"
+# It needs no screen, and Chromium shall only say what ends it. For root it does not start with its sandbox, which is for pages: there are none here.
+sandbox=; [ "$(id -u)" != 0 ] || sandbox=--no-sandbox
+exec "$in/beryl" $sandbox --ozone-platform=headless --log-level=3 -- "$@"

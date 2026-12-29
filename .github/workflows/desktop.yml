@@ -10,8 +10,9 @@
 # Run it by hand (Actions → Desktop apps → Run workflow) to build without publishing, for all systems or for some: the
 # apps are kept with the run for two days. Each app is opened on its own system before it is kept, and has to play a film
 # with its subtitles, improve it, convert it, find and download one from a website, and start all of its small programs: as
-# it was packed, and also as it is installed (from the Windows installer, the AppImage and the .deb). Then it has to put a
-# made-up next version in its own place, and to stay as it was when that one does not work. GitHub's computers
+# it was packed, and also as it is installed (from the Windows installer, the AppImage and the .deb). The command `beryl` has
+# to do its work in a terminal, on Linux without a screen. Then the app has to put a made-up next version in its own place,
+# and to stay as it was when that one does not work. GitHub's computers
 # with Windows, Linux and Intel chips have no graphics chip of use. There the app has to say so and do the rest, and the
 # networks run in a program that does the work of such a chip, for a few pictures. The same is done for a pull request.
 #
@@ -137,10 +138,10 @@ jobs:
       - name: The engine
         if: runner.os != 'Windows'
         run: engine/build.sh
-      - name: The engine on Windows
+      - name: The engine on Windows, and a terminal to try the command in
         if: runner.os == 'Windows'
         shell: msys2 {0}
-        run: engine/build.sh
+        run: engine/build.sh && clang++ -std=c++20 -O2 -static tests/console.cpp -o build/console.exe
       - run: npm ci
         working-directory: app
       - name: Pack (the Mac app signed, and looked at by Apple, when the secrets are there)
@@ -184,6 +185,18 @@ jobs:
         env:
           APP: ${{ github.workspace }}/dist/${{ matrix.program }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node tests/tour.mjs
+      # with no screen on Linux: it has none on a server either
+      - name: The command does its work in a terminal
+        timeout-minutes: 20
+        env:
+          TERMINAL: ${{ runner.os == 'Windows' && format('{0}/build/console.exe', github.workspace) || '' }}
+        run: |
+          case ${{ matrix.name }} in
+            mac-*) export COMMAND="$(echo "$PWD"/dist/mac*/Beryl.app/Contents/Resources/bin/beryl)" ;;
+            linux-*) export COMMAND="$(echo "$PWD"/dist/linux*unpacked/resources/bin/beryl)" ;;
+            windows-*) export COMMAND="$(cygpath -m "$PWD/dist/win-unpacked/resources/bin/beryl.exe")" ;;
+          esac
+          node tests/command.mjs
       - name: The engine for videos from web pages is locked in, and all networks give the right pictures
         timeout-minutes: 45
         run: |
@@ -214,14 +227,22 @@ jobs:
         run: node tests/update.mjs
       - name: The AppImage does all this, and so does what the .deb installs; then it is removed
         if: runner.os == 'Linux'
-        timeout-minutes: 30
+        timeout-minutes: 40
         run: |
           export APP="$(echo "$PWD"/dist/*.AppImage)"
           ENGINE="$(echo "$PWD"/dist/linux*unpacked/resources/engine)" xvfb-run -a node tests/packed.mjs
+          COMMAND="$APP" ENGINE="$(echo "$PWD"/dist/linux*unpacked/resources/engine)" node tests/command.mjs
+          COMMAND="$APP" ENGINE="$(echo "$PWD"/dist/linux*unpacked/resources/engine)" xvfb-run -a node tests/command.mjs words,videos,terminal
           xvfb-run -a node tests/update.mjs
           sudo apt-get install -y -qq ./dist/*.deb
-          export APP="$(command -v beryl)"
+          export APP=/opt/Beryl/beryl
           xvfb-run -a node tests/packed.mjs
+          COMMAND="$(command -v beryl)" node tests/command.mjs
+          # the same command opens the app, and it does its work for root too
+          xvfb-run -a env LADA_PROFILE="$RUNNER_TEMP/window" timeout --preserve-status 30 beryl --remote-debugging-port=0 > "$RUNNER_TEMP/window.log" 2>&1 || true
+          grep 'DevTools listening' "$RUNNER_TEMP/window.log"
+          sudo beryl convert tests/sample.mp4 --no-restore --codec h264 --end 2 -o "$RUNNER_TEMP/root.mp4"
+          test -s "$RUNNER_TEMP/root.mp4"
           test "$(xdg-mime query default x-scheme-handler/beryl)" = com.hydor.beryl.desktop
           # the system asks for a password before it installs something, which nobody could give here
           mkdir "$RUNNER_TEMP/bin"
@@ -232,9 +253,11 @@ jobs:
           ! command -v beryl
       - name: So does the app once installed with its installer; then it is removed
         if: runner.os == 'Windows'
-        timeout-minutes: 30
+        timeout-minutes: 40
         shell: pwsh
         run: |
+          function Folders { (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
+          $before = Folders
           $setup = Get-ChildItem dist/Beryl-*.exe | Select-Object -First 1
           Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
           $installed = Join-Path $env:LOCALAPPDATA 'Programs\Beryl'
@@ -246,16 +269,26 @@ jobs:
           # Windows knows which files it opens, and that beryl:// is for it, until it is removed
           function Knows { (Test-Path 'HKCU:\Software\Classes\beryl\shell\open\command') -and ($null -ne (Get-ItemProperty 'HKCU:\Software\Classes\.mkv\OpenWithProgids' -ErrorAction SilentlyContinue).'Beryl.Video') }
           if (-not (Knows)) { Write-Error 'The installer did not tell Windows what Beryl opens'; exit 1 }
+          # a terminal finds the command, until the app is removed
+          $bin = Join-Path $installed 'resources\bin'
+          function Finds { @((Folders) -split ';' | Where-Object { [Environment]::ExpandEnvironmentVariables($_) -eq $bin }).Count }
+          if ((Finds) -ne 1) { Write-Error "A terminal does not find the command: $(Folders)"; exit 1 }
+          $env:COMMAND = Join-Path $bin 'beryl.exe'
+          $env:TERMINAL = Join-Path $PWD 'build\console.exe'
+          node tests/command.mjs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           $env:SETUP = $setup.FullName
           node tests/update.mjs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Knows)) { Write-Error 'After an update Windows does not know any more what Beryl opens'; exit 1 }
+          if ((Finds) -ne 1) { Write-Error "After an update a terminal finds the command $(Finds) times: $(Folders)"; exit 1 }
           # the uninstaller hands over to a copy of itself: it is done when the app's file is gone
           Start-Process -FilePath (Join-Path $installed 'Uninstall Beryl.exe') -ArgumentList '/S' -Wait
           for ($i = 0; $i -lt 60 -and (Test-Path $env:APP); $i++) { Start-Sleep -Seconds 1 }
           if (Test-Path $env:APP) { Write-Error 'The uninstaller left the app'; exit 1 }
           for ($i = 0; $i -lt 20 -and (Knows); $i++) { Start-Sleep -Seconds 1 }
           if ((Test-Path 'HKCU:\Software\Classes\beryl') -or (Get-ItemProperty 'HKCU:\Software\Classes\.mkv\OpenWithProgids' -ErrorAction SilentlyContinue).'Beryl.Video') { Write-Error 'The uninstaller left entries of Beryl'; exit 1 }
+          if ((Folders) -cne $before) { Write-Error "The uninstaller did not leave the folders with programs as they were: $(Folders), not $before"; exit 1 }
       # also when a test has failed, to look into it
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

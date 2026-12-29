@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 // FlashVSR, which draws the pictures of a video again (engine/src/redraw). Here: its network, a large file that is fetched when it is first
-// needed, how fast it is on this computer, and what somebody tries with it before the long work, or wants of a single picture.
+// needed, how fast it is on this computer, and what somebody tries with it before the long work, or wants of a single picture. A photo is
+// tried in the same way, with FlashVSR or without.
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
@@ -27,22 +28,28 @@ export class Trial {
   #now = null; #n = 0;
   /** `dir`: a folder of its own for what was made. */
   constructor({ engine, network, jobs, dir }) {
-    Object.assign(this, { engine, network, jobs, dir }); engine.on('crash', () => this.#now?.over?.(new Error('The engine stopped. Try it again.')));
-    engine.on('event', (m) => { const t = this.#now; if (!t?.over || m.job !== t.job) return; if (m.event === 'progress') { if (m.pace > 0) network.took(t.effort, m.pace); t.told({ done: m.done, left: m.left }); } if (m.event === 'converted') t.over(m.ok ? null : new Error(m.error || 'It was stopped.')); });
+    Object.assign(this, { engine, network, jobs, dir }); engine.on('crash', () => this.#now?.over?.({ error: 'The engine stopped. Try it again.' }));
+    engine.on('event', (m) => { const t = this.#now; if (!t?.over || m.job !== t.job) return; if (m.event === 'progress') { if (m.pace > 0) network.took(t.effort, m.pace); t.told({ done: m.done, left: m.left }); } if (m.event === 'converted') t.over(m); });
   }
   /**
    * `kind`: "sample", about two seconds from `start`, twice as high as they are: above as the quick super-resolution makes them, below as FlashVSR does; or "picture",
-   * the one that is shown at `start`. `redraw`: see Jobs.add. `told`: { got, all } in bytes while the network is fetched, then { done, left }. Gives the file, which is
-   * there until stop() or the next one.
+   * the one that is shown at `start`; or "photo", for a picture that is no video: the file for it ends in `ext`. `redraw`: see Jobs.add; only a photo can do without.
+   * `told`: { got, all } in bytes while the network is fetched, then { done, left }. Gives { file, width, height, restored, nothing }, all but the first as the engine
+   * says it of a photo. The file is there until stop() or the next one.
    */
-  async make(kind, o, told) { while (this.#now) await this.stop(); const t = this.#now = { job: `try ${++this.#n}`, stop: new AbortController(), told, effort: o.redraw.effort, over: null }; t.work = this.#make(kind, o, t); return t.work; }
-  async #make(kind, { input, start, restore, fields, look, redraw: { longer, shorter, effort } }, t) {
+  async make(kind, o, told) { while (this.#now) await this.stop(); const t = this.#now = { job: `try ${++this.#n}`, stop: new AbortController(), told, effort: o.redraw?.effort, over: null }; t.work = this.#make(kind, o, t); return t.work; }
+  async #make(kind, { input, start, restore, fields, look, redraw, upscale, times, ext }, t) {
     const { signal } = t.stop; let held = false; try {
-      const model = await this.network.file((got, all) => t.told({ got, all }), signal); await this.engine.ready(); signal.throwIfAborted(); this.jobs.hold(held = true); mkdirSync(this.dir, { recursive: true, mode: 0o700 }); const output = path.join(this.dir, `${this.#n}.${kind === 'picture' ? 'png' : 'mp4'}`), over = new Promise((done) => { t.over = done; });
-      await this.engine.request('convert', { job: t.job, input, output, start, end: 0, codec: 'h264', quality: 0.85, restore, fields, look, redraw: { model, longer, shorter, pace: this.network.pace * effort, compare: kind === 'sample' } }); const wrong = await over; signal.throwIfAborted(); if (wrong) throw wrong; return output;
-    } finally { t.over = null; if (held) this.jobs.hold(false); }
+      const model = redraw && await this.network.file((got, all) => t.told({ got, all }), signal), { longer, shorter, effort } = redraw || {}; await this.engine.ready(); signal.throwIfAborted(); this.jobs.hold(held = true); mkdirSync(this.dir, { recursive: true, mode: 0o700 }); const file = path.join(this.dir, `${this.#n}.${ext || (kind === 'picture' ? 'png' : 'mp4')}`);
+      const { width, height, restored, nothing } = await this.#ask(t, { input, output: file, start, end: 0, codec: 'h264', restore, fields, look, upscale, times, redraw: model ? { model, longer, shorter, pace: this.network.pace * effort, compare: kind === 'sample' } : undefined }); signal.throwIfAborted(); t.file = file; return { file, width, height, restored, nothing };
+    } finally { if (held) this.jobs.hold(false); }
   }
+  async #ask(t, o) { const over = new Promise((done) => { t.over = done; }); try { await this.engine.request('convert', { job: t.job, quality: 0.85, ...o }); const m = await over; if (!m.ok) throw new Error(m.error || 'It was stopped.'); return m; } finally { t.over = null; } }
+  /** The file that was made. */
+  get file() { const f = this.#now?.file; if (!f) throw new Error('It isn’t there any more.'); return f; }
+  /** Puts a photo that was made into a file of another kind. */
+  async as(to) { await this.#ask(this.#now, { input: this.file, output: to, restore: false }); }
   /** Ends it, and takes away what it has made. */
-  async stop() { const t = this.#now; if (!t) return; t.stop.abort(); if (t.over) this.engine.send('cancel', { job: t.job }); const late = setTimeout(() => t.over?.(new Error('It was stopped.')), 4000); await t.work.catch(() => {}); clearTimeout(late); if (this.#now === t) this.#now = null; this.clear(); }
+  async stop() { const t = this.#now; if (!t) return; t.stop.abort(); if (t.over) this.engine.send('cancel', { job: t.job }); const late = setTimeout(() => t.over?.({}), 4000); await t.work.catch(() => {}); clearTimeout(late); if (this.#now === t) this.#now = null; this.clear(); }
   clear() { try { rmSync(this.dir, { recursive: true, force: true }); } catch { /* it goes at the next start */ } }
 }

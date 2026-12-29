@@ -26,16 +26,17 @@ export class Save {
 
   /**
    * Puts a picture somewhere. `o`: { path, name } of the video, `what` it is ("at 1.23"), `where`: "copy", "pictures", "beside" (the video), "choose", or
-   * "ask", a menu where the mouse is. `bytes`: PNG or JPEG. Returns { copied }, { file }, or null when the person did not want it after all.
+   * "ask", a menu where the mouse is. `bytes`: PNG or JPEG. `as(file)`: writes it as the other of the two, when that is chosen; without it that is done here, which
+   * can lose the picture's own kind of colours. Returns { copied }, { file }, or null when the person did not want it after all.
    */
-  async picture(bytes, { path: video, name, what, where }) {
+  async picture(bytes, { path: video, name, what, where, as }) {
     const b = Buffer.from(bytes), web = isWeb(video), base = `${baseOf(video, name)} ${what}`, ext = b[0] === 0x89 ? 'png' : 'jpg'; if (where === 'ask') where = await this.#ask(web); if (!where) return null;
     if (where === 'copy') { clipboard.writeImage(nativeImage.createFromBuffer(b)); return { copied: true }; }
     if (where !== 'choose' && !(where === 'beside' && web)) try {
       const dir = where === 'beside' ? path.dirname(video) : path.join(this.folder('pictures'), 'Beryl'); if (where !== 'beside') await mkdir(dir, { recursive: true }); const file = free(dir, base, ext); await writeFile(file, b, { flag: 'wx' }); return { file };
     } catch (e) { if (!/^(EACCES|EPERM|EROFS)$/.test(e.code)) throw e; } // a folder that nothing can be put into: then another one
     const kinds = [{ name: 'PNG', extensions: ['png'] }, { name: 'JPEG', extensions: ['jpg', 'jpeg'] }], file = await this.where({ base, ext, video, kinds: ext === 'png' ? kinds : kinds.reverse() }); if (!file) return null;
-    const to = /\.jpe?g$/i.test(file) ? 'jpg' : /\.png$/i.test(file) ? 'png' : ext; await writeFile(file, to === ext ? b : to === 'jpg' ? nativeImage.createFromBuffer(b).toJPEG(94) : nativeImage.createFromBuffer(b).toPNG()); return { file };
+    const to = /\.jpe?g$/i.test(file) ? 'jpg' : /\.png$/i.test(file) ? 'png' : ext; if (as && to !== ext) await as(file); else await writeFile(file, to === ext ? b : to === 'jpg' ? nativeImage.createFromBuffer(b).toJPEG(94) : nativeImage.createFromBuffer(b).toPNG()); return { file };
   }
   /** Asks for a file with the panel of the system. Returns "" when the person did not want it after all. */
   async where({ base, ext, video, kinds }) {

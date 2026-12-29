@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0
-// What is made of videos. Conversions go one at a time, so each gets the whole machine. Parts that are cut out or become a GIF take
-// seconds: they go beside those, one at a time as well. With FlashVSR a conversion can take hours. What is finished of it is kept in a
+// What is made of videos. Conversions go one at a time, so each gets the whole machine. Parts that are cut out or become a GIF, and
+// pictures, take seconds: they go beside those, one at a time as well. With FlashVSR a conversion can take hours. What is finished of it is kept in a
 // folder of its own, and it goes on from there: after a pause, after something went wrong, and the next time Beryl is open. The videos of
 // a whole folder (folders.js) are in the list one by one. The window sees them as one.
 import { randomBytes } from 'node:crypto';
@@ -23,7 +23,7 @@ export class Jobs {
       for (const j of this.list.filter((x) => x.begun && (x.ending || AT.includes(x.state)))) if (j.ending) j.ending = j.begun = false; else if (j.redraw) this.#fell(j, 'The engine stopped while converting.'); else { rmSync(`${j.output}.part${path.extname(j.output)}`, { force: true }); j.state = 'failed'; j.error = `The engine stopped while ${j.kind ? 'saving it' : 'converting'}.`; this.#over(j); } this.pump();
     });
   }
-  /** The conversion that is at work, or with `quick` the part of a video. */
+  /** The conversion that is at work, or with `quick` the part of a video, or the picture. */
   running(quick = false) { return this.list.find((j) => AT.includes(j.state) && !idle(j) && !!j.kind === quick); }
   /** Whether there is still something to do. */
   busy() { return this.list.some((j) => OPEN.includes(j.state) && !idle(j)); }
@@ -36,14 +36,14 @@ export class Jobs {
   #free(dir, base, ext) { let f = path.join(dir, base + ext); for (let i = 2; existsSync(f) || this.list.some((j) => j.output === f && OPEN.includes(j.state)); i++) f = path.join(dir, `${base} ${i}${ext}`); return f; }
   /** A free name next to the original or in the chosen folder. `what`: which part of it that is. */
   output(input, o, what = '') { return this.#free(o.folder || path.dirname(input), path.basename(input, path.extname(input)) + (what && ` ${what}`) + (o.suffix || ''), '.' + (o.format || 'mp4')); }
-  /** `files`: [{ path, duration, start, end, parts, what, label, fields, look, sound, redraw }]. `parts`: [[start, end], …], which become one; `what`: as in output(). `redraw`: with FlashVSR, { longer, shorter: how long the sides can be, 0 for as they are, effort: how many times the work for 128 x 128 pixels that is }. */
+  /** `files`: [{ path, duration, start, end, parts, what, label, fields, look, sound, redraw }], or for pictures [{ path, kind: "photo", format }] with `o.times`, how many times as large they get. `parts`: [[start, end], …], which become one; `what`: as in output(); `output`: the file itself, if it is not to have such a name; `only`: as in addFolder(). `redraw`: with FlashVSR, { longer, shorter: how long the sides can be, 0 for as they are, effort: how many times the work for 128 x 128 pixels that is }. */
   add(files, o) {
     for (const f of files) {
-      const j = { ...this.#new(f, o), output: this.output(f.path, o, f.what) };
+      const j = { ...this.#new(f, o), only: !!f.only, output: f.output || this.output(f.path, { ...o, format: f.format || o.format }, f.what) };
       if (f.redraw) { Object.assign(j, { redraw: f.redraw, added: Date.now(), dir: path.join(this.dir, `${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`) }); this.#write(j); } this.list.push(j);
     } this.pump();
   }
-  #new(f, o) { return { id: String(this.next++), input: f.path, name: path.basename(f.path), label: f.label, codec: o.codec, quality: o.quality, format: o.format, suffix: o.suffix, restore: o.restore !== false, upscale: !!o.upscale && !f.redraw, smooth: !!o.smooth, fields: f.fields, look: f.look, sound: f.sound /* what was set for this video only, in the engine's words */, start: f.start || 0, end: f.end || 0, parts: f.parts, duration: f.duration || 0, state: 'waiting', done: 0, fps: 0, left: 0 }; }
+  #new(f, o) { return { id: String(this.next++), input: f.path, name: path.basename(f.path), label: f.label, kind: f.kind, codec: o.codec, quality: o.quality, format: f.format || o.format, suffix: o.suffix, times: o.times, restore: o.restore !== false, upscale: !!o.upscale && !f.redraw, smooth: !!o.smooth, fields: f.fields, look: f.look, sound: f.sound /* what was set for this video only, in the engine's words */, start: f.start || 0, end: f.end || 0, parts: f.parts, duration: f.duration || 0, state: 'waiting', done: 0, fps: 0, left: 0 }; }
   /** A whole folder. `f`: { name, path, dir, had }, see Folder. `videos`: [{ path, to: the folder that its copy goes into, root, size, fields, look, sound }]. `o`: as in add(), and `only`: of those with nothing pixelated in them no copy is made. */
   addFolder(f, videos, o) { this.#folder({ ...f, options: o, added: Date.now(), kept: path.join(this.dir, `${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`) }, videos.map((v) => ({ ...this.#new(v, o), to: v.to, root: v.root, size: v.size, only: !!o.only && !v.look && !v.sound }))).note(); this.pump(); }
   #folder(f, jobs) { const folder = new Folder({ ...f, id: `f${this.next++}`, jobs }); for (const j of jobs) j.folder = folder; this.list.push(...jobs); folder.measure(async (file) => { await this.engine.ready(); return (await this.engine.request('probe', { path: file })).info; }).then(() => this.changed(this.list)); return folder; }
@@ -81,7 +81,7 @@ export class Jobs {
       if (j.kind !== 'cut') await this.engine.ready(); const model = j.redraw && on() && await this.#network(j); if (model) await this.engine.ready(); if (!on()) return this.pump(); if (this.held && j.redraw) { j.state = 'waiting'; this.changed(this.list); return; }
       if (j.folder) { const why = await j.folder.ready(j); if (!on()) return this.pump(); if (why) return this.#still(j, why); j.output = ''; j.output = this.#free(j.to, path.basename(j.input, path.extname(j.input)) + (j.suffix || ''), `.${j.format || 'mp4'}`); j.tick = Date.now(); } j.begun = true; const { id: job, output, start, end, parts } = j;
       if (j.redraw) { j.resting = this.resting; this.engine.send('rest', { on: this.resting }); } const { longer, shorter, effort } = j.redraw || {}, redraw = model ? { model, folder: j.dir, longer, shorter, pace: this.network.pace * effort } : undefined;
-      if (j.kind === 'cut') await this.engine.request('cut', { job, input: j.source, output, start, end, parts }); else await this.engine.request('convert', { job, input: j.source || j.input, output, start, end, parts, codec: j.codec, quality: j.quality, size: j.size, restore: j.restore, upscale: j.upscale, smooth: j.smooth, fields: j.fields, look: j.look, sound: j.sound, only: j.only, redraw }); if (!j.redraw && (j.state === 'paused' || (this.held && !quick))) this.engine.send('pause', { job });
+      if (j.kind === 'cut') await this.engine.request('cut', { job, input: j.source, output, start, end, parts }); else await this.engine.request('convert', { job, input: j.source || j.input, output, start, end, parts, codec: j.codec, quality: j.quality, size: j.size, times: j.times, restore: j.restore, upscale: j.upscale, smooth: j.smooth, fields: j.fields, look: j.look, sound: j.sound, only: j.only, redraw }); if (!j.redraw && (j.state === 'paused' || (this.held && !quick))) this.engine.send('pause', { job });
     } catch (e) { if (!on()) return this.pump(); j.begun = false; if (j.folder && this.engine.state.phase === 'failed') return this.#still(j, e.message); j.state = 'failed'; j.error = e.message; if (j.redraw) { this.#write(j); this.finished(j); } else if (j.folder) this.#over(j); this.pump(); }
   }
   /** Something is in the way of a whole folder: it stands still instead of failing with one video after the other, until somebody has it go on. */
@@ -92,7 +92,7 @@ export class Jobs {
     if (m.event === 'progress') { j.folder?.tick(j); if (!!m.looking !== !!j.looking) Object.assign(j, { looking: !!m.looking, last: null, speed: 0 }); const t = Date.now(); if (j.last) { const v = (m.done - j.last.done) / Math.max(1, t - j.last.t); if (t - j.last.t > 900) { j.speed = j.speed ? j.speed * 0.7 + v * 0.3 : v; j.last = { t, done: m.done }; } } else j.last = { t, done: m.done }; j.done = m.done; j.fps = m.fps; j.scenes = m.scenes; j.left = j.speed > 0 ? (1 - m.done) / j.speed / 1000 : 0; this.changed(this.list); }
     if (m.event === 'converted') {
       const meant = j.ending || m.cancelled; j.ending = false; if (j.redraw && !m.ok) { if (meant) j.begun = false; /* `state` says what becomes of it */ else this.#fell(j, m.error); this.pump(); return; }
-      j.state = m.nothing ? 'skipped' : m.ok ? 'done' : m.cancelled ? 'cancelled' : 'failed'; j.nothing = !!m.nothing; j.looking = false; j.error = m.cancelled ? '' : m.error; j.took = (Date.now() - j.began) / 1000; j.early = Math.max(0, ...(m.early || [])); if (m.ok && !m.nothing) { j.done = 1; this.#drop(j); try { j.bytes = statSync(j.output).size; } catch { /* it was put elsewhere already */ } } this.#over(j); this.pump();
+      j.state = m.nothing ? 'skipped' : m.ok ? 'done' : m.cancelled ? 'cancelled' : 'failed'; j.nothing = !!m.nothing; j.looking = false; j.error = m.cancelled ? '' : m.error; j.took = (Date.now() - j.began) / 1000; j.early = Math.max(0, ...(m.early || [])); if (m.width) Object.assign(j, { width: m.width, height: m.height }); if (m.ok && !m.nothing) { j.done = 1; this.#drop(j); try { j.bytes = statSync(j.output).size; } catch { /* it was put elsewhere already */ } } this.#over(j); this.pump();
     }
   }
   act(id, what) {

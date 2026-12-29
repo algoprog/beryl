@@ -23,14 +23,14 @@ export class Downloads {
   busy() { return this.list.some((d) => OPEN.includes(d.state)); }
   working() { return this.list.filter((d) => d.state === 'working'); }
 
-  /** `id`, `quality`: what look.js found; "sound" is only its sound. Returns the new entry. */
-  add(id, quality) {
+  /** `id`, `quality`: what look.js found; "sound" is only its sound. `as`: what the file is to be called, if not like the video. Returns the new entry. */
+  add(id, quality, as = '') {
     const f = this.look.get(id), q = quality === 'sound' ? f.sound : f.qualities.find((x) => x.id === quality); if (!q) throw new Error('This quality is not there.'); const again = this.list.find((d) => d.address === f.address && d.item === (f.info.id || '') && d.quality === q.id && OPEN.includes(d.state)); if (again) return again;
-    const d = this.#entry(f.info.title || 'Video'); this.#choose(d, f, q); this.#pump(); return d;
+    const d = this.#entry(f.info.title || 'Video'); d.as = as; this.#choose(d, f, q); this.#pump(); return d;
   }
-  /** All of a list, each in the best quality up to `step`, or only the sound. What each of them is made of is looked up when it is its turn. */
-  addAll(id, { step, sound }) { for (const x of this.look.all(id)) { const d = this.#entry(x.title); d.label = sound ? 'Sound' : ''; d.later = { ...x, pick: (f) => sound ? f.sound : f.qualities.find((q) => q.step && q.step <= step) || f.qualities.at(-1) }; } this.#pump(); }
-  #entry(name) { const d = { id: `d${this.#next++}`, kind: 'download', name, address: '', item: '', quality: '', label: '', output: '', state: 'waiting', done: 0, bytes: 0, left: 0, speed: 0, error: '' }; for (const k of ['of', 'later']) Object.defineProperty(d, k, { value: null, writable: true }); /* these two are not for the window */ this.list.push(d); return d; }
+  /** All of a list, each in the best quality up to `step`, or only the sound. What each of them is made of is looked up when it is its turn. `only`: the numbers of those that are wanted, from 0. */
+  addAll(id, { step, sound, only }) { for (const [n, x] of this.look.all(id).entries()) { if (only && !only.includes(n)) continue; const d = this.#entry(x.title); d.label = sound ? 'Sound' : ''; d.later = { ...x, pick: (f) => sound ? f.sound : f.qualities.find((q) => q.step && q.step <= step) || f.qualities.at(-1) }; } this.#pump(); }
+  #entry(name) { const d = { id: `d${this.#next++}`, kind: 'download', name, address: '', item: '', quality: '', label: '', output: '', state: 'waiting', done: 0, bytes: 0, left: 0, speed: 0, error: '' }; for (const k of ['of', 'later', 'as']) Object.defineProperty(d, k, { value: null, writable: true }); /* these are not for the window */ this.list.push(d); return d; }
   #choose(d, f, q) { Object.assign(d, { name: f.info.title || d.name, address: f.address, item: f.info.id || '', quality: q.id, label: q.label, bytes: q.bytes }); d.of = { found: f, q, at: Date.now() }; }
   #pump() { while (this.#running.size < AT_ONCE) { const d = this.list.find((x) => x.state === 'waiting'); if (!d) break; this.#start(d); } this.changed(); }
   #say(d, now = false) { const t = Date.now(); if (now || t - (this.said || 0) > 200) { this.said = t; this.changed(); } }
@@ -46,7 +46,7 @@ export class Downloads {
     } catch (e) { d.speed = d.left = 0; if (stop.signal.aborted) { d.state = stop.signal.reason === 'pause' ? 'paused' : 'cancelled'; if (d.state === 'paused') d.done = Math.max(from, d.done); else { d.done = 0; await rm(dir, { recursive: true, force: true }).catch(() => {}); } } else Object.assign(d, { state: 'failed', error: e.said === undefined ? e.message : explain(e.said).message }); }
     this.#running.delete(d.id); if (d.state === 'done' || d.state === 'failed') this.finished(d); this.#pump();
   }
-  async #move(d, file, to, ext) { d.output = this.#free(to, d.name, ext); await rename(file, d.output).catch(async (e) => { if (e.code !== 'EXDEV') throw e; await copyFile(file, d.output); }); }
+  async #move(d, file, to, ext) { d.output = this.#free(to, d.as || d.name, ext); await rename(file, d.output).catch(async (e) => { if (e.code !== 'EXDEV') throw e; await copyFile(file, d.output); }); }
   /** One file with everything in it stays as the website has it. */
   #alone(q) { return !q.sound && PLAIN.test(q.picture.protocol || 'https') && !q.picture.fragments; }
   async #fetch(d, dir, parts, signal) {
@@ -68,7 +68,7 @@ export class Downloads {
     if (this.engine.state.phase === 'off') this.engine.start(this.engine.detector); d.joining = true; this.#say(d, true); const quit = () => this.engine.send('joinStop', { job: d.id }); signal.addEventListener('abort', quit, { once: true });
     try { await run((more) => this.engine.request('join', { title: d.name, job: d.id, ...more })); } finally { signal.removeEventListener('abort', quit); }
   }
-  #join(d, inputs, to, ext, signal) { return this.#engine(d, signal, async (join) => { for (const e of [...new Set([ext, 'mkv'])]) { d.output = this.#free(to, d.name, e); try { await join({ inputs, output: d.output }); return; } catch (x) { signal.throwIfAborted(); if (e === 'mkv') throw x; } } }); }
+  #join(d, inputs, to, ext, signal) { return this.#engine(d, signal, async (join) => { for (const e of [...new Set([ext, 'mkv'])]) { d.output = this.#free(to, d.as || d.name, e); try { await join({ inputs, output: d.output }); return; } catch (x) { signal.throwIfAborted(); if (e === 'mkv') throw x; } } }); }
   /** A sound file that plays everywhere: .m4a, or .mp3 where the website has that. */
   #sound(d, input, dir, to, signal) { return this.#engine(d, signal, async (join) => { const { output } = await join({ inputs: [input], output: path.join(dir, 'only the sound'), sound: true }); await this.#move(d, output, to, path.extname(output).slice(1)); }); }
   #free(dir, title, ext) { const base = nameOf(title); let f = path.join(dir, `${base}.${ext}`); for (let i = 2; existsSync(f) || this.list.some((x) => x.output === f && x.state === 'working' && x.joining); i++) f = path.join(dir, `${base} ${i}.${ext}`); return f; }

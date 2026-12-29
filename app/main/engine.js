@@ -8,14 +8,14 @@ import path from 'node:path';
 const STOPPED = process.platform === 'darwin' ? 'Beryl’s engine stopped when it wanted to use this Mac’s graphics chip.' : 'Beryl’s engine stopped when it wanted to use the graphics chip. Installing the newest driver of the graphics card usually helps.';
 
 export class Engine extends EventEmitter {
-  /** `extra`: more arguments for it. */
-  constructor(dir, extra = []) { super(); this.dir = dir; this.extra = extra; this.next = 1; this.waiting = new Map(); this.state = { phase: 'off', done: 0 }; this.crashes = 0; this.careful = false /* it runs without the graphics chip, because it did not run with it */; this.whole = true /* as far as is known, it comes up here with all that it can do: a newer version has to, too */; }
+  /** `extra`: more arguments for it. `apart`: Ctrl+C in a terminal, and closing that, are not for the engine: it has a session of its own there. */
+  constructor(dir, extra = [], { apart = false } = {}) { super(); this.dir = dir; this.extra = extra; this.apart = apart && process.platform !== 'win32' /* there it has none of the terminal anyway */; this.next = 1; this.waiting = new Map(); this.state = { phase: 'off', done: 0 }; this.crashes = 0; this.careful = false /* it runs without the graphics chip, because it did not run with it */; this.whole = true /* as far as is known, it comes up here with all that it can do: a newer version has to, too */; }
   get binary() { return path.join(this.dir, process.platform === 'win32' ? 'lada-engine.exe' : 'lada-engine'); }
 
   start(detector = 'fast') {
     this.detector = detector; this.stopping = false; this.set({ phase: 'loading', done: 0 });
     if (!existsSync(this.binary)) { this.set({ phase: 'failed', error: 'The restoration engine is missing from this copy of the app.' }); return; }
-    const p = this.proc = spawn(this.binary, ['serve', '--detector', detector, '--resources', path.join(this.dir, 'resources'), ...this.extra], { stdio: ['pipe', 'pipe', 'pipe'], cwd: this.dir, windowsHide: true, env: this.careful ? { ...process.env, BERYL_GPU: 'none' } : process.env });
+    const p = this.proc = spawn(this.binary, ['serve', '--detector', detector, '--resources', path.join(this.dir, 'resources'), ...this.extra], { stdio: ['pipe', 'pipe', 'pipe'], cwd: this.dir, windowsHide: true, detached: this.apart, env: this.careful ? { ...process.env, BERYL_GPU: 'none' } : process.env });
     let head = Buffer.alloc(5), headFill = 0, body = null, fill = 0, kind = 0;
     p.stdout.on('data', (chunk) => { // u32 length | u8 kind | payload
       let i = 0;

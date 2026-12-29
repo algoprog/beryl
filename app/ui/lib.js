@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 // Small helpers shared by the interface.
+export { bytes, clock, lasts, parseClock, rough } from './numbers.js';
 export const lada = window.lada;
 export const $ = (s, root = document) => root.querySelector(s);
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -19,20 +20,6 @@ export function h(tag, props = {}, ...kids) {
 /** One of a few, side by side: items [[value, text]]. */
 export function choice(name, items, value, change) { return h('div', { class: 'choice', role: 'radiogroup', 'aria-label': name }, items.map(([v, t]) => h('label', {}, h('input', { type: 'radio', name, value: String(v), checked: v === value, onchange: () => change(v) }), t))); }
 
-/** 75 -> 1:15, 3675 -> 1:01:15 */
-export function clock(s, long = false) {
-  s = Math.max(0, Math.floor(Number.isFinite(s) ? s : 0)); const p = (n) => String(n).padStart(2, '0'), hr = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
-  return hr || long ? `${hr}:${p(m)}:${p(s % 60)}` : `${m}:${p(s % 60)}`;
-}
-/** "1:15", "75" or "1:01:15.5" -> seconds; NaN when it is not a time. */
-export function parseClock(text) {
-  const parts = text.trim().split(':'); if (!text.trim() || parts.length > 3 || parts.some((p) => !/^\d*\.?\d*$/.test(p) || p === '' || p === '.')) return NaN;
-  return parts.reduce((a, p) => a * 60 + Number(p), 0);
-}
-export function rough(s) { s = Math.round(s); return s < 60 ? `${Math.max(1, s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`; }
-/** How long something is that can be short: "4.2 s", "1:12". */
-export const lasts = (s) => (s < 59.95 ? `${+s.toFixed(s < 9.95 ? 1 : 0)} s` : clock(Math.round(s)));
-export const bytes = (b) => (b >= 9.95e8 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
 export const errorText = (e) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 export const fileName = (p) => p.split(/[\\/]/).pop();
 

@@ -15,9 +15,9 @@ const base = (f) => path.basename(f, path.extname(f)), plain = (s) => s.normaliz
 /**
  * The videos in folders and in the folders inside those: { videos: [{ path, size, root }], roots: [{ path, place }], folders: in how many they are, made: how many
  * more there are that Beryl made itself, more: whether there are more than it takes }. `place`: where a new folder for the copies goes, unless somebody says where.
- * Single files among `paths` count as well. Null when there is no folder among them.
+ * Single files among `paths` count as well. Null when there is no folder among them. `fits`: what counts as a video; isPicture has it look for pictures instead.
  */
-export async function walk(paths) {
+export async function walk(paths, fits = isVideo) {
   const kinds = await Promise.all(paths.map((p) => stat(p).catch(() => null))); if (!kinds.some((s) => s?.isDirectory())) return null;
   const found = { videos: [], roots: [], folders: 0, made: 0, more: false }, dirs = new Set(), taken = new Set(); let names = 0;
   const rootOf = async (p) => { let r = found.roots.find((x) => x.path === p); if (!r) { const up = path.dirname(p) /* on the top of a disk, or where nothing can be put, it goes into the folder itself */; found.roots.push(r = { path: p, place: up !== p && await access(up, constants.W_OK).then(() => true, () => false) ? up : p }); } return r; };
@@ -25,21 +25,24 @@ export async function walk(paths) {
   const into = async (dir, root, deep) => {
     const here = await readdir(dir, { withFileTypes: true }).catch(() => []) /* nobody may read it */, inside = [], all = new Set(here.map((e) => plain(base(e.name)))); if ((names += here.length) > NAMES) found.more = true;
     const ours = (name) => { const b = base(name); return MADE.test(b) && (!/\(edited\)/i.test(b) /* others call theirs so, too */ || MADE.test(path.basename(dir)) || all.has(plain(b.replace(MADE, '').trim()))); };
-    for (const e of here.sort((a, b) => order.compare(a.name, b.name))) { const f = path.join(dir, e.name); if (e.isDirectory()) { if (!e.name.startsWith('.') && !CLOSED.test(e.name) && f !== path.join(homedir(), 'Library')) inside.push(f); } else if (isVideo(e.name) && (!e.isSymbolicLink() || (await stat(f).catch(() => null))?.isFile())) { if (ours(e.name)) found.made++; else take(f, root); } }
+    for (const e of here.sort((a, b) => order.compare(a.name, b.name))) { const f = path.join(dir, e.name); if (e.isDirectory()) { if (!e.name.startsWith('.') && !CLOSED.test(e.name) && f !== path.join(homedir(), 'Library')) inside.push(f); } else if (fits(e.name) && (!e.isSymbolicLink() || (await stat(f).catch(() => null))?.isFile())) { if (ours(e.name)) found.made++; else take(f, root); } }
     if (deep < DEEP) for (const d of inside) { if (found.more) return; await into(d, root, deep + 1); }
   };
-  for (const [i, p] of paths.entries()) if (kinds[i]?.isDirectory()) await into(p, await rootOf(p), 0); else if (kinds[i] && isVideo(path.basename(p))) take(p, await rootOf(path.dirname(p)));
+  for (const [i, p] of paths.entries()) if (kinds[i]?.isDirectory()) await into(p, await rootOf(p), 0); else if (kinds[i] && fits(path.basename(p))) take(p, await rootOf(path.dirname(p)));
   for (let i = 0; i < found.videos.length; i += 64) await Promise.all(found.videos.slice(i, i + 64).map(async (v) => { v.size = (await stat(v.path).catch(() => null))?.size || 0; })); found.folders = dirs.size; return found;
 }
 
-/** The folder that the copy of a video goes into. `to`: "beside" it, or "new": one with the name of the folder that was chosen, sorted like it inside. */
-export function placeOf(v, { to, place, suffix }) { return to === 'new' ? path.join(place || v.root.place, (path.basename(v.root.path) || 'Videos') + suffix, path.relative(v.root.path, path.dirname(v.path))) : path.dirname(v.path); }
+/**
+ * The folder that the copy of a video goes into. `to`: "beside" it; "new": one with the name of the folder that was chosen, sorted like it inside; or "into": `place` itself,
+ * sorted like that.
+ */
+export function placeOf(v, { to, place, suffix }) { const inside = to !== 'beside' && path.relative(v.root.path, path.dirname(v.path)); return to === 'new' ? path.join(place || v.root.place, (path.basename(v.root.path) || 'Videos') + suffix, inside) : to === 'into' ? path.join(place, inside) : path.dirname(v.path); }
 
-/** Those videos of which there is a copy of this kind already where it would go, as a Set. Of two with the same name ("Film.avi" and "Film.mkv") one copy is only one. */
-export async function withCopy(videos, how) {
+/** Those videos of which there is a copy of this kind already where it would go, as a Set. Of two with the same name ("Film.avi" and "Film.mkv") one copy is only one. `fits`: as in walk(). */
+export async function withCopy(videos, how, fits = isVideo) {
   const dirs = new Map(), out = new Set(), end = plain(how.suffix); if (!end) return out;
   for (const v of videos) {
-    const dir = placeOf(v, how); let copies = dirs.get(dir); if (!copies) { dirs.set(dir, copies = new Map()); for (const n of await readdir(dir).catch(() => [])) { const b = plain(base(n)), at = b.lastIndexOf(end); if (at > 0 && isVideo(n) && /^( \d+)?$/.test(b.slice(at + end.length))) copies.set(b.slice(0, at), (copies.get(b.slice(0, at)) || 0) + 1); } }
+    const dir = placeOf(v, how); let copies = dirs.get(dir); if (!copies) { dirs.set(dir, copies = new Map()); for (const n of await readdir(dir).catch(() => [])) { const b = plain(base(n)), at = b.lastIndexOf(end); if (at > 0 && fits(n) && /^( \d+)?$/.test(b.slice(at + end.length))) copies.set(b.slice(0, at), (copies.get(b.slice(0, at)) || 0) + 1); } }
     const name = plain(base(v.path)), n = copies.get(name) || 0; if (n) { copies.set(name, n - 1); out.add(v); }
   }
   return out;

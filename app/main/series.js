@@ -2,10 +2,11 @@
 // Which videos of a folder belong together: the episodes of a series, the parts of a course, the takes of a camera.
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { videoExtensions } from './files.js';
+import { pictureExtensions, videoExtensions } from './files.js';
 
-/** Whether a file with this name is a video, and a finished one. */
-export const isVideo = (name) => !/^\.|\.part\.\w+$/.test(name) && videoExtensions.includes(path.extname(name).slice(1).toLowerCase()), order = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+const is = (extensions) => (name) => !/^\.|\.part\.\w+$/.test(name) && extensions.includes(path.extname(name).slice(1).toLowerCase());
+/** Whether a file with this name is a video, or a picture, and a finished one. */
+export const isVideo = is(videoExtensions), isPicture = is(pictureExtensions), order = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 export const MADE = /\((restored|enhanced|edited|FlashVSR)\)( \d+)?\s*$/i; // what Beryl adds to the name of a video that it converts
 /** What a name says besides its number and title: how large the picture is, who made it. It says nothing about which episode it is. */
 const NOISE = [MADE, /\[[^\]]*\]/g, /\b(19|20)\d\d\b(?=\)|$)/g, /\b\d{3,4}[pi]\b/gi, /\b[24]k\b/gi, /\b[xh][ .]?26[45]\b/gi, /\b(hevc|avc|av1|vp9|xvid|divx|hdr(10)?\+?|sdr|dv|web(-?dl|-?rip)?|b[dr]rip|blu-?ray|dvd(rip)?|hdtv|remux|proper|repack)\b/gi, /\b(aac|e?ac-?3|ddp?|dts(-?hd)?|flac|opus|truehd|atmos)[ .]?\d?([ .]\d)?\b/gi, /\b\d+[ -]?(bits?|fps)\b/gi];
