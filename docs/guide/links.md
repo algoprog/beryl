@@ -21,7 +21,7 @@ YouTube and most others with videos. The work is done by [yt-dlp](https://github
 
 - **It starts after a few seconds,** not at once: the website is asked first, which takes three to five seconds, and the first time ten more, for the program that does it.
 - **Not possible:** copy-protected videos (Netflix, Disney+ and the like), and live streams until they are over.
-- **Videos that only show when you are signed in:** open their page in Chrome and use [the button there](chrome.md#the-button-on-videos).
+- **Videos that only show when you are signed in:** open their page in Chrome and use [the button there](chrome.md#the-button-on-videos). That also helps when a website takes your computer for a robot, as YouTube does now and then with any video.
 - **Who gets to know what:** the website, that somebody at your internet address watches the video, as with any browser. More in [Privacy](../privacy.md).
 
 Only download what you have the right to.
