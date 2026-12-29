@@ -24,6 +24,6 @@ execFileSync('tar', ['czf', 'build/bundle/licenses/source.tar.gz', '--exclude', 
 
 /** An AppImage begins with a script that electron-builder makes, which starts the app as it is. A command shall begin as with assets/terminal/beryl. */
 function appImage(file) {
-  const was = readFileSync(file, 'utf8'), start = 'exec "$BIN" "\\${NO_SANDBOX[@]}" "\\${args[@]}"', [, commands] = /case \$1 in (.+?)\) work=1/.exec(readFileSync(at('app', 'assets', 'terminal', 'beryl'), 'utf8')), mine = `case "\\\${args[0]}" in ${commands}) exec "$BIN" "\\\${NO_SANDBOX[@]}" --ozone-platform=headless --log-level=3 -- "\\\${args[@]}" ;; esac\n      `;
+  const was = readFileSync(file, 'utf8'), start = 'exec "$BIN" "\\${NO_SANDBOX[@]}" "\\${args[@]}"', [, commands] = /case \$1 in (.+?)\) work=1/.exec(readFileSync(at('app', 'assets', 'terminal', 'beryl'), 'utf8')), mine = `[ -n "$ELECTRON_RUN_AS_NODE" ] || case "\\\${args[0]}" in ${commands}) exec "$BIN" "\\\${NO_SANDBOX[@]}" --ozone-platform=headless --log-level=3 -- "\\\${args[@]}" ;; esac\n      `; // (as Node it is asked for its version as well)
   if (was.includes(mine)) return; if (!was.includes(start)) throw new Error('The script with which electron-builder starts an AppImage is not what it was'); writeFileSync(file, was.replace(start, () => mine + start));
 }

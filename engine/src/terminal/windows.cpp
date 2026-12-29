@@ -71,6 +71,7 @@ int main() {
   // The words as they were typed, without the name of this program: they are handed on like that.
   const wchar_t* w = GetCommandLineW(); if (*w == L'"') { w++; while (*w && *w != L'"') w++; if (*w) w++; } else while (*w > L' ') w++; while (*w && *w <= L' ') w++; const Text words = w;
   size_t n = 0; Text first; for (bool in = false; n < words.size() && (in || words[n] > L' '); n++) { if (words[n] == L'"') in = !in; else first += words[n]; } while (n < words.size() && words[n] <= L' ') n++; if (first == L"--path") return path(words.substr(n, 3) == L"add");
+  SetEnvironmentVariableW(L"ELECTRON_RUN_AS_NODE", nullptr); // a program that starts this one may be made with Electron too, and have it set for itself
   Text app(32768, 0); app.resize(GetFullPathNameW((own() + L"\\..\\..\\Beryl.exe").c_str(), DWORD(app.size()), app.data(), nullptr)); for (const wchar_t* c : {L"convert", L"enhance", L"download", L"help", L"version", L"-h", L"--help", L"-v", L"--version"}) if (first == c) return work(app, words);
   PROCESS_INFORMATION p{}; return start(app, words, nullptr, p) ? 0 : fail("Beryl could not be started.\n");
 }
