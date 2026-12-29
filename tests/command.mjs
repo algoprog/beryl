@@ -56,7 +56,7 @@ await part('videos', async () => {
 
 await part('terminal', async () => {
   const some = Array.from({ length: 9 }, (_, i) => `film ${i + 1}.mp4`); for (const f of some) copyFileSync(at(film), at(f)); let r = await run(['convert'], { text: '' }); if (r.code === -1 || r.code === 3) { check('there is a terminal', false, r.said); return; } check('a terminal shows what it says, with its letters', r.code === 2 && /“beryl help convert” says more/.test(r.out), JSON.stringify(r.out.slice(0, 200)));
-  r = await run(['convert', ...some, '--no-restore', '-o', 'shown'], { text: '2 of 9' }); const left = await clean(); check('it says how far it is, and Ctrl+C stops it', r.code === 130 && /1 of 9/.test(r.out) && /\d%/.test(r.out) && all('shown').length < some.length && tidy(left), `${r.code}, ${all('shown').length} of 9 finished, left: ${left} ${JSON.stringify(r.out.slice(-160))}`);
+  r = await run(['convert', ...some, '--no-restore', '-o', 'shown'], { text: '2 of 9' }); const left = await clean(); check('it says how far it is, and Ctrl+C stops it', r.code === 130 && /1 of 9/.test(r.out) && /\d%/.test(r.out) && all('shown').length < some.length && tidy(left), `${r.code}, ${all('shown').length} of 9 finished, left: ${left} ${r.said.trim()} ${JSON.stringify(r.out.slice(-160))}`);
 });
 
 if (COMMAND && process.platform === 'darwin') await part('beside', async () => { // somebody opens the app while a command is at work: macOS takes the command for it, and starts nothing
