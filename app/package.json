@@ -1,7 +1,7 @@
 {
   "name": "beryl",
   "productName": "Beryl",
-  "version": "1.16.0",
+  "version": "1.16.1",
   "description": "Plays videos with pixelated regions restored live, sharper and at 60 pictures a second, or converts them; also videos on websites, from a link or in Chrome, and downloads them. Makes subtitles from what is said and translates them. An unofficial app built on Lada's open models.",
   "license": "AGPL-3.0-only",
   "author": "Beryl contributors",

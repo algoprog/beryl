@@ -7,8 +7,9 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 
 const real = (f) => { try { return realpathSync(f); } catch { return ''; } }, may = (dir) => { try { accessSync(dir, constants.W_OK); return true; } catch (e) { return e.code === 'ENOENT' && path.dirname(dir) !== dir && may(path.dirname(dir)); } };
-/** The system asks for the password, and makes the link then. */
-const ASK = ['on run {it, link, folder}', 'do shell script "mkdir -p " & quoted form of folder & " && ln -sfn " & quoted form of it & " " & quoted form of link with prompt "Beryl wants to put its command where a terminal finds it." with administrator privileges', 'end run'];
+/** For AppleScript: the system asks for the password, and makes the link then. `alone`: without the password, for checks. (Words like "it" are AppleScript's own, and no names can be made of them.) */
+export const script = (alone) => ['on run {theCommand, theLink, theFolder}', `do shell script "mkdir -p " & quoted form of theFolder & " && ln -sfn " & quoted form of theCommand & " " & quoted form of theLink${alone ? '' : ' with prompt "Beryl wants to put its command where a terminal finds it." with administrator privileges'}`, 'end run'];
+export const linkBy = (it, link, alone) => new Promise((ok, no) => { execFile('/usr/bin/osascript', [...script(alone).flatMap((l) => ['-e', l]), it, link, path.dirname(link)], (err, _out, said) => { if (!err) ok(); else no(new Error(/-128/.test(said) ? 'It was not set up, because no password was given.' : `It could not be set up: ${said.trim() || err.message}`)); }); });
 
 export class Terminal {
   /** `kind`: how this copy came to be here (updates.js: placed); `it`: what the link leads to; `links`: where one can be, the first is where it is made. */
@@ -20,7 +21,7 @@ export class Terminal {
     if (!this.state || this.state.ready) return this.state; const [link] = this.links; let was = null; try { was = lstatSync(link); } catch { /* there is none */ }
     if (was && !(was.isSymbolicLink() && /^$|\/Contents\/Resources\/bin\/beryl$|\.AppImage$/.test(real(link)))) throw new Error(`There is another program called beryl already: ${link}`);
     if (!this.state.asks) { mkdirSync(path.dirname(link), { recursive: true }); if (was) unlinkSync(link); symlinkSync(this.it, link); return this.state; }
-    await new Promise((ok, no) => { execFile('/usr/bin/osascript', [...ASK.flatMap((l) => ['-e', l]), this.it, link, path.dirname(link)], (err, _out, said) => { if (!err) ok(); else no(new Error(/-128/.test(said) ? 'It was not set up, because no password was given.' : `It could not be set up: ${said.trim() || err.message}`)); }); }); return this.state;
+    await linkBy(this.it, link); return this.state;
   }
 }
 /** For the copy at work. `here`: from updates.js; `resources`: its folder. */

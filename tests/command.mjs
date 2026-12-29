@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 // The command `beryl` for a terminal: it enhances, converts and downloads without a window, says how far it is and what is wrong, and leaves nothing behind,
-// also when it is stopped. Asks no website but a small one of its own.   command.mjs [PART,…]      (parts: words, pictures, videos, terminal, beside, links)
+// also when it is stopped. Asks no website but a small one of its own.   command.mjs [PART,…]      (parts: words, setup, pictures, videos, terminal, beside, links)
 //   COMMAND=/Applications/Beryl.app/Contents/Resources/bin/beryl tests that of a packed app. Without it $ELECTRON runs the source, with the engine in $LADA_ENGINE.
 //   ENGINE=.../resources/engine: the same engine, to look at what was made, when it is not found from COMMAND (an AppImage keeps its files to itself).
 //   TERMINAL: the program that gives it a terminal, made of console.cpp on Windows. Elsewhere terminal.py does that.
@@ -26,6 +26,14 @@ function png(w, h) { const raw = Buffer.alloc((3 * w + 1) * h); for (let y = 0; 
 /** Whether anything is left of commands that have ended: files for a while, unfinished ones, and the note that one is at work. On Windows the last one's folder can be in use for a moment, and the next one takes it away. */
 const clean = async () => { const names = (d) => (existsSync(d) ? readdirSync(d) : []), left = () => [...readdirSync(temp), ...names(path.join(profile, 'commands')), ...names(process.env.BERYL_PROGRAM || path.join(profile, 'yt-dlp')).filter((f) => /^(new |state\.json\.)/.test(f)), ...all('.').filter((f) => /\.part\b/.test(f))]; for (let i = 0; i < 40 && left().length > (windows ? 1 : 0); i++) await sleep(200); return left(); }, tidy = (l) => l.length <= (windows && /^beryl-/.test(l[0]) ? 1 : 0);
 const film = 'A film.mp4', photo = 'Grüße & 日本.png', plain = ['--no-restore', '--scale', '1']; copyFileSync(path.join(here, 'sample.mp4'), at(film)); writeFileSync(at(photo), png(320, 180));
+
+if (!windows) await part('setup', async () => { // the button "Set Up…" in the settings, which makes a link
+  const { linkBy, script, Terminal } = await import('../app/main/terminal.js'), says = (f, ...words) => execFileSync(f, words, { env, encoding: 'utf8' }), its = (name) => at("It's here", name), link = at('new', "who's there", 'beryl');
+  if (COMMAND) { const t = new Terminal({ kind: 'image', it: COMMAND, links: [at('own', 'beryl')] }), was = t.state, is = await t.set(); check('the command works through a link as well', !was.ready && !was.asks && is.ready && says(at('own', 'beryl'), 'version') === says(COMMAND, 'version'), says(at('own', 'beryl'), 'version').trim()); }
+  if (process.platform !== 'darwin') return; let said = ''; try { execFileSync('/usr/bin/osacompile', ['-o', at('setup.scpt'), ...script().flatMap((l) => ['-e', l])], { stdio: 'pipe' }); } catch (e) { said = String(e.stderr || e).trim(); } check('macOS understands the script that asks for the password', !said && /with administrator privileges$/.test(script()[1]), said); // (no check can give one)
+  mkdirSync(its('.')); for (const [what, name] of [['without the password it makes the link, and a folder for it', 'one'], ['and one that is there leads to the new place then', 'two']]) { writeFileSync(its(name), `#!/bin/sh\necho ${name}\n`, { mode: 0o755 }); await linkBy(its(name), link, true); check(what, says(link) === `${name}\n`, realpathSync(link)); }
+  said = await linkBy(its('one'), path.join(its('two'), 'beryl'), true).then(() => '', (e) => e.message); check('and it says what is in the way', /^It could not be set up: .*(File exists|Not a directory)/.test(said), said);
+});
 
 await part('words', async () => {
   const { version } = JSON.parse(readFileSync(path.join(here, '..', 'app', 'package.json'), 'utf8')), v = await run(['--version']); check('it says which version it is, and nothing else', v.code === 0 && v.out === `Beryl ${version}\n` && !v.said, `${v.out.trim()}, in ${v.took} ms ${v.said}`);

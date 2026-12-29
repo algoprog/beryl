@@ -2,6 +2,13 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.16.1 · 29 December 2026
+
+"Set Up…" for the terminal works on a Mac. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
+
+- **Mended:** on a Mac, "Set Up…" beside "Terminal" in the settings only showed an error. Now macOS asks for your password, and the command "beryl" is there.
+- **New since 1.16.0, which came out on the same day:** photos and other pictures get better, one at a time with before and after, or a whole folder. And "beryl convert", "beryl enhance" and "beryl download" do their work in a terminal, without the window.
+
 ## 1.16.0 · 29 December 2026
 
 Photos and other pictures, and Beryl in a terminal. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
