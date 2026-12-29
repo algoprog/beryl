@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "server.h"
 #include "cut.h"
+#include "photo.h"
 #include "system.h"
 #include <algorithm>
 #include <unistd.h>
@@ -40,7 +41,7 @@ void Server::handle(const Json& j) {
   if (cmd == "probe") {
     const std::string path = j["path"].str(); const bool keep = j["watch"].boolean(); Extras x = extrasOf(j); x.upscale = x.smooth = true;
     std::thread([=] {
-      std::string err; Json i = probe(path, err, keep); if (!err.empty()) { reply(Json::object({{"ok", false}, {"error", err}})); return; }
+      std::string err; Json i = isPhoto(path) ? aboutPhoto(path, err) : probe(path, err, keep); if (!err.empty()) { reply(Json::object({{"ok", false}, {"error", err}})); return; }
       const Target t = targetFor(x, i["width"].integer(), i["height"].integer(), i["fps"].num(), i["rotation"].integer()); i.set("can", Json::object({{"upscale", t.upscale}, {"smooth", t.smooth}, {"clean", Cleaning::keepsUp(i["width"].integer(), i["height"].integer(), i["fps"].num())}})); reply(Json::object({{"ok", true}, {"info", i}}));
     }).detach();
   }
@@ -136,15 +137,15 @@ void Server::feed(const Json& j) {
 }
 
 void Server::convert(const Json& j) {
-  const std::string id = j["job"].str(); ExportOptions o; o.input = j["input"].str(); o.output = j["output"].str(); o.codec = j["codec"].str("hevc"); o.quality = j["quality"].num(0.65); o.size = clampv(j["size"].integer(480), 16, 1280); o.start = j["start"].num(); o.end = j["end"].num(); o.parts = partsOf(j); o.stride = stride_; o.restore = j["restore"].boolean(true); o.fields = fieldsOf(j["fields"].str("auto")); o.cleaning = Cleaning::of(j["look"]["clean"]); o.look = Look::of(j["look"]); o.sound = SoundLook::of(j["sound"]); o.extras = extrasOf(j); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; o.extras.fit = false;
+  const std::string id = j["job"].str(); ExportOptions o; o.input = j["input"].str(); o.output = j["output"].str(); o.codec = j["codec"].str("hevc"); o.quality = j["quality"].num(0.65); o.size = clampv(j["size"].integer(480), 16, 1280); o.start = j["start"].num(); o.end = j["end"].num(); o.parts = partsOf(j); o.stride = stride_; o.restore = j["restore"].boolean(true); o.fields = fieldsOf(j["fields"].str("auto")); o.cleaning = Cleaning::of(j["look"]["clean"]); o.look = Look::of(j["look"]); o.sound = SoundLook::of(j["sound"]); o.extras = extrasOf(j); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = clampv(j["times"].num(2), 1., 4.); o.extras.fit = false; o.only = j["only"].boolean(); const bool still = isPhoto(o.input); if (!still) o.extras.most = 2;
   if (auto& r = j["redraw"]; r.type() == Json::Obj) { o.redraw.model = r["model"].str(); o.redraw.folder = r["folder"].str(); o.redraw.longer = clampv(r["longer"].integer(), 0, 8192); o.redraw.shorter = clampv(r["shorter"].integer(), 0, 8192); o.redraw.pace = r["pace"].num(); o.redraw.compare = r["compare"].boolean(); } // FlashVSR+
   std::lock_guard<std::mutex> l(m_); if (auto it = jobs_.find(id); it != jobs_.end()) { if (it->second.th.joinable()) it->second.th.join(); jobs_.erase(it); } auto ex = std::make_shared<Exporter>(be_, pool_); Job& job = jobs_[id]; job.id = id; job.ex = ex; job.patient = !o.redraw.folder.empty(); if (job.patient) ex->rest(resting_); // for a sample or a single picture somebody waits
-  job.th = std::thread([this, id, o, ex, only = j["only"].boolean()] {
-    std::string err; if (double at = 0; only) { // no copy of a video in which nothing would be restored
+  job.th = std::thread([this, id, o, ex, still] {
+    std::string err; if (double at = 0; o.only && !still) {
       const bool ok = ex->search(o, [&](double done) { say(Json::object({{"event", "progress"}, {"job", id}, {"looking", true}, {"done", done}})); }, at, err); if (!ok || at < 0) { say(Json::object({{"event", "converted"}, {"job", id}, {"ok", ok}, {"nothing", ok}, {"cancelled", ex->cancelled()}, {"error", ok ? std::string() : err}})); return; }
     }
-    const bool ok = ex->run(o, [&](const ExportProgress& p) { say(Json::object({{"event", "progress"}, {"job", id}, {"done", p.done}, {"time", p.time}, {"fps", p.fps}, {"frames", p.frames}, {"scenes", p.scenes}, {"left", p.left}, {"pace", p.pace}})); }, err);
-    say(Json::object({{"event", "converted"}, {"job", id}, {"ok", ok}, {"cancelled", ex->cancelled()}, {"error", err}}));
+    ExportProgress last; const bool ok = ex->run(o, [&](const ExportProgress& p) { last = p; say(Json::object({{"event", "progress"}, {"job", id}, {"done", p.done}, {"time", p.time}, {"fps", p.fps}, {"frames", p.frames}, {"scenes", p.scenes}, {"left", p.left}, {"pace", p.pace}})); }, err);
+    Json end = Json::object({{"event", "converted"}, {"job", id}, {"ok", ok}, {"cancelled", ex->cancelled()}, {"error", err}}); if (ok && ex->nothing()) end.set("nothing", true); if (last.width) { end.set("width", last.width); end.set("height", last.height); end.set("restored", last.scenes); } say(end);
   });
   say(Json::object({{"id", j["id"]}, {"ok", true}}));
 }

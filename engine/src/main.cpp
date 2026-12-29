@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "cut.h"
+#include "photo.h"
 #include "server.h"
 #include "system.h"
 #include <algorithm>
@@ -20,6 +21,7 @@ static int usage() {
         "      [--clean JSON]                               old videos: {\"noise\": 1, \"blocks\": 1, \"fine\": true, \"tape\": true} (src/clean.h)\n"
         "      a GIF as OUT: only the pictures                [--size 480]\n"
         "      a PNG as OUT: the one picture at --start, with FlashVSR\n"
+        "      a picture as IN (JPEG, PNG, WebP, HEIC ...), a PNG or JPEG as OUT: the same for it, --times 2 or 4 as large (src/photo.h)\n"
         "      with FlashVSR, on a Mac with an Apple chip     --redraw MODEL --pieces FOLDER [--box 1920x1080] [--compare 1]   the same command again goes on from FOLDER\n"
         "      [--parts 1-2.5,7-9]                          instead of --start and --end: several parts, which become one video in this order\n"
         "  lada-engine cut IN OUT [--start S] [--end S]       a part as a file of its own, without converting; also with --parts\n"
@@ -35,7 +37,7 @@ int main(int argc, char** argv) {
   startProgram(); std::vector<std::string> pos; std::map<std::string, std::string> opt;
   for (int i = 1; i < argc; i++) { std::string a = argv[i]; if (a.rfind("--", 0) == 0 && i + 1 < argc) opt[a.substr(2)] = argv[++i]; else pos.push_back(a); } if (pos.empty()) return usage();
   auto get = [&](const char* k, const char* d) { auto it = opt.find(k); return it == opt.end() ? std::string(d) : it->second; }; const std::string cmd = pos[0]; av_log_set_level(getenv("LADA_VERBOSE") ? AV_LOG_INFO : AV_LOG_FATAL);
-  if (cmd == "probe" && pos.size() > 1) { std::string err; Json j = probe(pos[1], err); if (!err.empty()) { fprintf(stderr, "%s\n", err.c_str()); return 1; } puts(j.dump().c_str()); return 0; }
+  if (cmd == "probe" && pos.size() > 1) { std::string err; Json j = isPhoto(pos[1]) ? aboutPhoto(pos[1], err) : probe(pos[1], err); if (!err.empty()) { fprintf(stderr, "%s\n", err.c_str()); return 1; } puts(j.dump().c_str()); return 0; }
   auto cleaning = [&] { Json c; Json::parse(get("clean", "{}"), c); return Cleaning::of(c); };
   std::vector<Span> parts; const std::string list = get("parts", ""); for (const char* p = list.c_str(); *p;) { Span a; int n = 0; if (sscanf(p, "%lf-%lf%n", &a.start, &a.end, &n) < 2) return usage(); parts.push_back(a); p += n; if (*p == ',') p++; }
   if (cmd == "cut" && pos.size() > 2) {
@@ -65,9 +67,9 @@ int main(int argc, char** argv) {
 
   RestorePool pool(*be, bo.lanes);
   if (cmd == "convert" && pos.size() > 2) {
-    ExportOptions o; o.input = pos[1]; o.output = pos[2]; o.codec = get("codec", "hevc"); o.quality = atof(get("quality", "0.65").c_str()); o.size = clampv(atoi(get("size", "480").c_str()), 16, 1280); o.start = atof(get("start", "0").c_str()); o.end = atof(get("end", "0").c_str()); o.parts = parts; o.restore = atoi(get("restore", "1").c_str()); o.fields = fieldsOf(get("fields", "auto")); { Json l, s; if (!Json::parse(get("look", "{}"), l) || !Json::parse(get("sound", "{}"), s)) return usage(); o.look = Look::of(l); o.sound = SoundLook::of(s); } o.cleaning = cleaning(); o.extras.upscale = atoi(get("upscale", "0").c_str()); o.extras.smooth = atoi(get("smooth", "0").c_str()); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = 2; o.redraw.model = get("redraw", ""); o.redraw.folder = get("pieces", ""); sscanf(get("box", "0x0").c_str(), "%dx%d", &o.redraw.longer, &o.redraw.shorter); o.redraw.compare = atoi(get("compare", "0").c_str()); if (!o.redraw.model.empty() && !o.redraw.compare && extension(o.output) != "png" && !isFolder(o.redraw.folder)) return usage(); Exporter ex(*be, pool); const double t = now(); ExportProgress last;
-    const bool ok = ex.run(o, [&](const ExportProgress& p) { last = p; fprintf(stderr, "\r%5.1f%%  %.*f fps  %d scenes ", p.done * 100, p.fps < 10 ? 1 : 0, p.fps, p.scenes); if (p.left > 0) fprintf(stderr, " %.0f s left (%.1f s for 16) ", p.left, p.pace); }, err); fputc('\n', stderr); if (!ok) { fprintf(stderr, "failed: %s\n", err.c_str()); return 1; }
-    printf("%s: %lld frames in %.2f s (%.1f fps)\n", o.output.c_str(), (long long)last.frames, now() - t, (double)last.frames / (now() - t)); return 0;
+    ExportOptions o; o.input = pos[1]; o.output = pos[2]; o.codec = get("codec", "hevc"); o.quality = atof(get("quality", "0.65").c_str()); o.size = clampv(atoi(get("size", "480").c_str()), 16, 1280); o.start = atof(get("start", "0").c_str()); o.end = atof(get("end", "0").c_str()); o.parts = parts; o.restore = atoi(get("restore", "1").c_str()); o.fields = fieldsOf(get("fields", "auto")); { Json l, s; if (!Json::parse(get("look", "{}"), l) || !Json::parse(get("sound", "{}"), s)) return usage(); o.look = Look::of(l); o.sound = SoundLook::of(s); } o.cleaning = cleaning(); o.extras.upscale = atoi(get("upscale", "0").c_str()); o.extras.smooth = atoi(get("smooth", "0").c_str()); o.extras.maxWidth = o.extras.maxHeight = 3840; o.extras.most = isPhoto(o.input) ? atoi(get("times", "2").c_str()) : 2; o.redraw.model = get("redraw", ""); o.redraw.folder = get("pieces", ""); sscanf(get("box", "0x0").c_str(), "%dx%d", &o.redraw.longer, &o.redraw.shorter); o.redraw.compare = atoi(get("compare", "0").c_str()); if (!o.redraw.model.empty() && !o.redraw.compare && extension(o.output) != "png" && !isPhoto(o.input) && !isFolder(o.redraw.folder)) return usage(); Exporter ex(*be, pool); const double t = now(); ExportProgress last;
+    const bool ok = ex.run(o, [&](const ExportProgress& p) { last = p; fprintf(stderr, "\r%5.1f%%  %.*f fps  %d scenes ", p.done * 100, p.fps < 10 ? 1 : 0, p.fps, p.scenes); if (p.left > 0) fprintf(stderr, " %.0f s left (%.1f s for 16) ", p.left, p.pace); }, err); fputc('\n', stderr); if (!ok) { fprintf(stderr, "failed: %s\n", err.c_str()); return 1; } if (ex.nothing()) { printf("nothing to restore in it: no copy was made\n"); return 0; }
+    if (last.width) { printf("%s: %d x %d, %d places restored, in %.2f s\n", o.output.c_str(), last.width, last.height, last.scenes, now() - t); return 0; } printf("%s: %lld frames in %.2f s (%.1f fps)\n", o.output.c_str(), (long long)last.frames, now() - t, (double)last.frames / (now() - t)); return 0;
   }
   if (cmd == "search" && pos.size() > 1) { PictureOptions o; o.input = pos[1]; o.fields = fieldsOf(get("fields", "auto")); Hold hold; double at; const double t = now(); if (!search(*be, pool, o, hold, [](double d) { fprintf(stderr, "\r%5.1f%% ", d * 100); }, at, err)) { fprintf(stderr, "failed: %s\n", err.c_str()); return 1; } if (at < 0) printf("nothing to restore"); else printf("something to restore at %.2f s", at); printf(", found in %.2f s\n", now() - t); return 0; }
   if (cmd == "still" && pos.size() > 2) { // a small picture as in an overview

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
 #include "clean.h"
-#include "eight.h"
 #include <algorithm>
 
 namespace lp {
@@ -11,6 +10,7 @@ constexpr int kWhole = 32;                   // how much the picture itself coun
 constexpr double kLeast = 0.35;              // below that it is taken for this much
 constexpr double kWaves = 2.6;               // waves up to so many times the noise are taken out
 constexpr double kUnknown = 3;               // errors of storing, where nothing says how large they are
+constexpr double kStored = 0.4;              // of the step in which a wave was stored: up to so much of it is its error (measured: more takes away fine lines, too)
 constexpr double kTime = 0.7;                // while watching, all steps together may take so much of the time that a picture is shown
 
 /// Eight columns of 8 into waves (cosines, from the longest to the shortest), and back.
@@ -46,6 +46,25 @@ void Cleaner::guess(const Seen& a, size_t n) {
   const double k = known_ ? 0.15 : 1; const int all = sum(l[kBins]); const double whole = low(l[kBins], all); for (size_t i = 0; i <= kBins; i++) { const int c = sum(l[i]); const double v = c < all / 60 ? whole : std::min(low(l[i], c), 1.6 * whole + 0.5); sigma_[i] += k * (v - sigma_[i]); } tint_ += k * (low(lc, sum(lc)) - tint_); known_ = all > 0;
 }
 
+/// The same for a picture that has no neighbours: the noise is what its quietest squares of 8 x 8 have in them, those aside that are quite flat. A camera smooths it, so that there is more of it in long waves than in short ones: how much, these squares show as well.
+void Cleaner::alone(const Seen& a) {
+  for (size_t which = 0; which < 2; which++) {
+    const Plane& p = which ? a.colours : deep_ ? a.fine : a.grey[0]; const int each = which ? 2 : 1, by = 8 * std::max(1, (int)std::sqrt(p.w / 8. * p.h / 8 * each / 40000)); constexpr double kMore = 1.5; /* the quietest have less of it than the others */ struct Square { int x, y, c; float e; size_t shade; }; std::vector<Square> all; std::array<std::vector<float>, kBins> of; std::vector<float> any; N8 w[8]; float v[64];
+    const auto see = [&](int x, int y, int c) { // its waves, from the longest to the shortest; returns its brightness
+      const auto one = [&](int i, int j) { const uint8_t* r = p.at(0, y + j); const int k = (x + i) * each + c; return deep_ ? (float)((const uint16_t*)r)[k] / 4 : (float)r[k]; };
+      const float mid = one(4, 4); for (int j = 0; j < 8; j++) { Num t[8]; for (int i = 0; i < 8; i++) t[i] = (Num)(one(i, j) - mid); w[j] = load<N8>(t); } waves(w); turned(w); waves(w); for (int j = 0; j < 8; j++) { Num t[8]; store(t, w[j]); for (int i = 0; i < 8; i++) v[8 * j + i] = (float)t[i]; } return mid + v[0] / 8; };
+    for (int y = 4; y + 8 <= p.h; y += by) for (int x = 4; x + 8 <= p.w; x += by) for (int c = 0; c < each; c++) { const float m = see(x, y, c); if (!which && (m < 3 || m > 252)) continue; /* no noise is seen in what is black or white */ float e = 0; for (int i = 1; i < 64; i++) e += v[i] * v[i]; if (e < 1) continue; const size_t k = which ? 0 : (size_t)clampv((int)m * kBins / 256, 0, kBins - 1); all.push_back({x, y, c, e / 63, k}); of[k].push_back(e / 63); any.push_back(e / 63); }
+    const auto quiet = [](std::vector<float>& l, float& most) { if (l.empty()) return 0.; const size_t n = std::min(l.size() - 1, std::max<size_t>(10, l.size() / 25)); std::nth_element(l.begin(), l.begin() + (ptrdiff_t)n, l.end()); most = l[n]; double s = 0; for (size_t i = 0; i <= n; i++) s += l[i]; return kMore * std::sqrt(s / (double)(n + 1)); };
+    float most[kBins] = {}, whole = 0; double level[kBins] = {}, sum[64] = {}; const double noise = quiet(any, whole); int n = 0; for (size_t k = 0; k < kBins; k++) if (of[k].size() < any.size() / 60 + 1) { level[k] = noise; most[k] = -1; } else level[k] = std::min(quiet(of[k], most[k]), 1.6 * noise + 0.5);
+    for (const Square& q : all) if (q.e <= most[q.shade] && level[q.shade] > 0.03) { see(q.x, q.y, q.c); for (int i = 1; i < 64; i++) sum[i] += v[i] * v[i] / (level[q.shade] * level[q.shade]) * kMore * kMore; n++; } sum[0] = (sum[1] + sum[8]) / 2;
+    if (which) tint_ = noise; else { std::copy(level, level + kBins, sigma_.begin()); sigma_[kBins] = noise; }
+    // Up to what size each wave goes, for each shade: what is noise in it, and what storing it did to it.
+    const size_t shades = which ? 1 : 256; const bool known = steps_.size() == 128; limits_[which].resize(shades * 64);
+    for (size_t s = 0; s < shades; s++) { const double f = clampv(((double)s + 0.5) * kBins / 256 - 0.5, 0., kBins - 1.); const auto k = (size_t)f; const double l = which ? noise : level[k] + (f - (double)k) * (level[std::min(k + 1, (size_t)kBins - 1)] - level[k]);
+      for (size_t i = 0; i < 64; i++) { const double g = std::max(kLeast * kLeast, l * l * c_.noise * c_.noise * (n ? sum[i] / n : 1)), e = c_.blocks * (known ? kStored * steps_[64 * which + (i & 7) * 8 + (i >> 3)] : kWaves * (a.f->coarse < 0 ? kUnknown : a.f->coarse) * (which ? 0.3 : 1)); limits_[which][64 * s + i] = (Num)std::sqrt(kWaves * kWaves * g + e * e); } }
+  }
+}
+
 /// How much another picture counts, cell by cell: all of it where it is no further off than noise, less and less beyond that.
 void Cleaner::weigh(const Seen& a, Other& o, int j) {
   static const auto table = [] { std::array<uint8_t, 257> t; for (int i = 0; i <= 256; i++) t[(size_t)i] = (uint8_t)std::lround(255 * std::exp(-std::max(0., i / 32. - 1))); return t; }(); const float tint = (float)(16 / std::pow(std::max(kLeast, tintAll_ * 1.3), 2)); const int cw = bw_ * 2, ch = bh_ * 2;
@@ -74,7 +93,7 @@ template <class T> void Cleaner::mix(const Seen& a, size_t n, int j) {
 }
 
 /// What is left of the noise is taken out of the mixed picture, which goes where it belongs: every place is in several squares of 8 x 8, and what is no more than noise in their waves goes.
-void Cleaner::put(const Pixels& d) {
+void Cleaner::put(const Pixels& d, bool alone) {
   constexpr int step = 4, rows = 64; const int s = bw_ * 8, cw = bw_ * 2, ch = bh_ * 2, across = step_; std::array<Num, 256> most; for (int i = 0; i < 256; i++) most[(size_t)i] = (Num)(kWaves / std::sqrt(by_[(size_t)i] / 16)); const Num tint = (Num)(kWaves * std::max(kLeast, tintAll_)); const bool deep = d.bits > 8;
   auto plane = [&](int which) {
     const int w = which ? s / 2 : s, h = which ? bh_ * 4 : bh_ * 8, W = which ? (d.width + 1) / 2 : d.width, H = which ? (d.height + 1) / 2 : d.height, shift = which ? 1 : 2; const uint16_t* const from[2] = {which ? colours_.data() : grey_.data(), colours_.data() + colours_.size() / 2};
@@ -86,8 +105,8 @@ void Cleaner::put(const Pixels& d) {
           Num *acc = room.data() + (size_t)w * 16 * (size_t)u, *sum = acc + (size_t)w * 8; // eight rows, used in turn
           for (int q = across > step && (y / step & 1) ? 4 : 0;; q += across) {
             const int x = std::min(q, w - 8); const uint16_t* i = from[u] + (size_t)top * w + x; const int middle = i[3 * w + 3]; const S8 mid = S8{} + (int16_t)(middle >> 1); N8 c[8]; for (int r = 0; r < 8; r++) c[r] = __builtin_convertvector((S8)(load<W8>(i + r * w) >> (uint16_t)1) - mid, N8) * (Num)(1 / 128.); // as steps of 8 bits
-            waves(c); turned(c); waves(c); const Num dc = c[0][0], lim = (Num)left_[(size_t)gy * cw + std::min(cw - 1, (x + 4) >> shift)] * (which ? tint : most[(size_t)clampv((middle >> 8) + (int)(dc / 8), 0, 255)]);
-            Y8 n{}; for (auto& v : c) { const Y8 in = (v < 0 ? -v : v) > lim; n -= in; v = in ? N8{} : v; } int kept = n[0] + n[1] + n[2] + n[3] + n[4] + n[5] + n[6] + n[7]; if ((dc < 0 ? -dc : dc) <= lim) kept++; c[0][0] = 0; // the brightness of all of it stays
+            waves(c); turned(c); waves(c); const Num dc = c[0][0]; const auto shade = (size_t)clampv((middle >> 8) + (int)(dc / 8), 0, 255); const Num* const own = alone ? limits_[which].data() + (which ? 0 : 64 * shade) : nullptr; const Num lim = own ? own[0] : (Num)left_[(size_t)gy * cw + std::min(cw - 1, (x + 4) >> shift)] * (which ? tint : most[shade]);
+            Y8 n{}; if (own) for (int r = 0; r < 8; r++) { const Y8 in = (c[r] < 0 ? -c[r] : c[r]) > load<N8>(own + 8 * r); n -= in; c[r] = in ? N8{} : c[r]; } else for (auto& v : c) { const Y8 in = (v < 0 ? -v : v) > lim; n -= in; v = in ? N8{} : v; } int kept = n[0] + n[1] + n[2] + n[3] + n[4] + n[5] + n[6] + n[7]; if ((dc < 0 ? -dc : dc) <= lim) kept++; c[0][0] = 0; // the brightness of all of it stays
             const Num g = (Num)(1.f / (float)kept); if (kept < 64) { unwave(c); turned(c); unwave(c); }
             for (int r = 0; r < 8; r++) { Num *m = acc + (size_t)((top + r) & 7) * w + x, *o = sum + (size_t)((top + r) & 7) * w + x; if (kept < 64) store(m, load<N8>(m) + c[r] * g); store(o, load<N8>(o) + (all ? N8{} + g : N8{})); } if (x + 8 >= w) break;
           }
@@ -111,12 +130,12 @@ void Cleaner::put(const Pixels& d) {
 
 bool Cleaner::make(size_t at, const Out& out) {
   const Seen& a = *seen_[at]; const double t0 = now(), coarse = (a.f->coarse < 0 ? kUnknown : a.f->coarse) * c_.blocks; ColorInfo c = a.f->color; c.bits = bits_; const FramePtr o = be_.blank(*a.f, w_, h_, c); if (!o) return false; std::vector<size_t> who; for (int d = 1; d <= reach_; d++) { if (at >= (size_t)d) who.push_back(at - (size_t)d); if (at + (size_t)d < seen_.size()) who.push_back(at + (size_t)d); } const size_t n = who.size(); for (size_t i = 0; i < n; i++) ready(others_[i], deep_); const int rows = bh_;
-  many().run((int)n, [&](int i) { find(a, *seen_[who[(size_t)i]], others_[(size_t)i]); }); many().run((int)n * rows, [&](int i) { const Seen& b = *seen_[who[(size_t)(i / rows)]]; Other& q = others_[(size_t)(i / rows)]; if (deep_) fetch<uint16_t>(a, b, q, i % rows); else fetch<uint8_t>(a, b, q, i % rows); }); if (n) guess(a, n);
+  many().run((int)n, [&](int i) { find(a, *seen_[who[(size_t)i]], others_[(size_t)i]); }); many().run((int)n * rows, [&](int i) { const Seen& b = *seen_[who[(size_t)(i / rows)]]; Other& q = others_[(size_t)(i / rows)]; if (deep_) fetch<uint16_t>(a, b, q, i % rows); else fetch<uint8_t>(a, b, q, i % rows); }); if (n) guess(a, n); else alone(a);
   // How much is to go: the noise, and what coarse storing brought.
   for (size_t i = 0; i <= kBins; i++) all_[i] = std::sqrt(std::pow(sigma_[i] * c_.noise, 2) + std::pow(coarse, 2)); noise_ = all_[kBins]; tintAll_ = std::sqrt(std::pow(tint_ * c_.noise, 2) + std::pow(coarse * 0.3, 2));
   for (int i = 0; i < 256; i++) { const double f = clampv((i + 0.5) * kBins / 256 - 0.5, 0., kBins - 1.); const auto k = (size_t)f; by_[(size_t)i] = (float)(16 / std::pow(std::max(kLeast, all_[k] + (f - (double)k) * (all_[std::min(k + 1, (size_t)kBins - 1)] - all_[k])), 2)); }
   many().run((int)n * rows, [&](int i) { weigh(a, others_[(size_t)(i / rows)], i % rows); }); many().run(rows, [&](int j) { if (deep_) mix<uint16_t>(a, n, j); else mix<uint8_t>(a, n, j); });
-  { const Pixels d = be_.pixels(*o, true); if (!d.data[0]) return false; put(d); }
+  { const Pixels d = be_.pixels(*o, true); if (!d.data[0]) return false; put(d, !n); }
   if (time_ > 0) { const double took = now() - t0; took_ = made_ ? took_ + 0.1 * (took - took_) : took; if (++made_ % 24 == 0 && took_ > 0.8 * time_ && (reach_ > 1 || step_ < 8)) { if (reach_ > 1) reach_--; else step_ = 8; logf("cleaning takes %.1f ms: less of it", took_ * 1000); } } // a computer that is too slow for all of it
   return out(o);
 }

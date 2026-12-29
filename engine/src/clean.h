@@ -3,6 +3,7 @@
 // it, moved to where they show the same thing. What they agree on is the picture, the rest is noise. What is left of that goes by small
 // waves: those that are no larger than the noise are taken out. All of it is done by the processor, alike on every computer.
 #pragma once
+#include "eight.h"
 #include "finer.h"
 #include "tape.h"
 
@@ -39,13 +40,16 @@ class Cleaner : Follower {
   void within(double time) { if (time_ > 0) time_ = time; }
   /// The noise that was found, in steps of 8 bits.
   double noise() const { return sigma_[kBins]; }
+  /// For a picture that has no neighbours: in what steps its waves were stored, 8 x 8 for the brightness and as many for the colours, from the longest to the shortest, line by line. That says better how large their errors are than Frame::coarse.
+  void stored(const std::vector<float>& steps) { steps_ = steps; }
  private:
   static constexpr int kBins = 8, kFar = 3; // steps of brightness; pictures to either side
-  void guess(const Seen& a, size_t n); void weigh(const Seen& a, Other& o, int row); template <class T> void mix(const Seen& a, size_t n, int row); void put(const Pixels& d); bool make(size_t at, const Out& out);
+  void guess(const Seen& a, size_t n); void alone(const Seen& a); void weigh(const Seen& a, Other& o, int row); template <class T> void mix(const Seen& a, size_t n, int row); void put(const Pixels& d, bool alone); bool make(size_t at, const Out& out);
   Backend& be_; Cleaning c_; const int bits_; double time_; bool deep_ = false; int reach_, step_ = 4; double took_ = 0; int made_ = 0;
   std::deque<std::unique_ptr<Seen>> seen_; std::vector<std::unique_ptr<Seen>> spare_; std::vector<Other> others_; size_t next_ = 0;
   std::array<double, kBins + 1> sigma_{}, all_{}; double tint_ = 0, tintAll_ = 0; bool known_ = false; /* noise by brightness (the last: all of it), and in the colours; with what coarse storing adds */ std::array<float, 256> by_{};
   std::vector<uint16_t> grey_, colours_; std::vector<float> left_; // the mixed picture, 256 to a step of 8 bits, and how much of the noise is left in each cell
+  std::vector<float> steps_; std::vector<Num> limits_[2]; // where a picture has no neighbours: up to what size its waves are taken out, for each shade and for the colours
 };
 
 /// Does the second half of the work in a thread of its own, so that two pictures are worked on at the same time. What comes out is given to whoever brings the next one.

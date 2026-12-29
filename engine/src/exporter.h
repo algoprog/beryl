@@ -27,8 +27,10 @@ struct ExportOptions : PictureOptions {
   double quality = 0.65;                // 0..1, constant quality
   int size = 480;                       // of a GIF: how long its longer side may be
   Extras extras; Redraw redraw; SoundLook sound; // (with those of the picture, what was set for this video, when its copy is to get it)
+  // Where `input` is a picture and no video (photo.h), `output` ends in png or jpg, `quality` is that of a JPEG, and Extras::most how many times as large it gets, 2 or 4.
+  bool only = false;                    // for such a picture: no copy when nothing in it is pixelated, whatever else is asked for. For a video, search() below tells
 };
-struct ExportProgress { double done = 0, time = 0, fps = 0, left = 0, pace = 0; /* for FlashVSR+: the seconds that are left, and those that 16 pictures take */ int64_t frames = 0; int scenes = 0; };
+struct ExportProgress { double done = 0, time = 0, fps = 0, left = 0, pace = 0; /* for FlashVSR+: the seconds that are left, and those that 16 pictures take */ int64_t frames = 0; int scenes = 0, width = 0, height = 0; /* of a finished picture that is no video */ };
 
 class Pieces;
 class Exporter {
@@ -44,10 +46,13 @@ class Exporter {
   /// Something else needs the graphics chip more: FlashVSR+ waits for so long.
   void rest(bool on) { std::lock_guard<std::mutex> l(m_); resting_ = on; if (redrawer_) redrawer_->rest(on); }
   bool cancelled() const { return hold_.cancel; }
+  /// After run(): nothing in this picture was to be changed, so there is no file.
+  bool nothing() const { return nothing_; }
  private:
-  Backend& be_; RestorePool& pool_; Hold hold_; std::mutex m_; Redrawer* redrawer_ = nullptr; bool resting_ = false; // the last two guarded by m_
+  Backend& be_; RestorePool& pool_; Hold hold_; std::mutex m_; Redrawer* redrawer_ = nullptr; bool resting_ = false; /* the last two guarded by m_ */ bool nothing_ = false;
   void use(Redrawer* r) { std::lock_guard<std::mutex> l(m_); redrawer_ = r; if (r) { r->rest(resting_); if (hold_.cancel) r->end(); } }
   bool redraw(const ExportOptions& o, const Progress& progress, std::string& err); bool draw(const ExportOptions& o, Pieces& kept, const Progress& progress, bool& other, std::string& err); bool join(const ExportOptions& o, const Pieces& kept, std::string& err); bool sample(const ExportOptions& o, const Progress& progress, std::string& err); bool picture(const ExportOptions& o, const Progress& progress, std::string& err);
+  bool photo(const ExportOptions& o, const Progress& progress, std::string& err); FramePtr drawn(const FramePtr& f, const std::vector<Stay>& s, const Redraw& r, const Progress& progress, std::string& err);
 };
 
 /// A picture of a video for an overview: a small JPEG of the one shown at `at` (as the file counts), with what is pixelated in it restored. False when there is nothing

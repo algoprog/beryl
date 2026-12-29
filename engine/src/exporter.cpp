@@ -2,6 +2,7 @@
 #include "cut.h"
 #include "exporter.h"
 #include "gif.h"
+#include "photo.h"
 #include "pieces.h"
 #include "system.h"
 #include <algorithm>
@@ -137,8 +138,10 @@ constexpr double kLook = 0.7; // how much of the work for a GIF is getting its p
 constexpr const char* kNoName = "The finished file can't get its name. Is the old one open somewhere?";
 
 bool Exporter::run(const ExportOptions& given, const Progress& progress, std::string& err) {
+  if (isPhoto(given.input)) return photo(given, progress, err);
   ExportOptions o = given; std::vector<Span> parts = std::move(o.parts); o.parts.clear(); if (parts.size() == 1) { o.start = parts[0].start; o.end = parts[0].end; } const bool several = parts.size() > 1; const std::string ext = extension(o.output);
   if (!o.redraw.model.empty()) { if (several) { err = "FlashVSR+ draws one part at a time."; return false; } o.redrawn = true; return ext == "png" ? picture(o, progress, err) : o.redraw.compare ? sample(o, progress, err) : redraw(o, progress, err); }
+  if (ext == "png" || ext == "jpg") { err = "This is not a picture, or it is damaged."; return false; }
   auto awake = stayAwake("Converting a video"); const bool gif = o.upright = ext == "gif"; o.bits = gif ? 0 : cleanBits(be_, o); const double early = std::max(0., o.sound.delay); // sound that comes later begins further back in the file
   std::vector<Shot> shots; if (!several) shots = {{o.start, o.start, o.end}}; else if (gif) { err = "A moving picture is made of one part."; return false; } else if (!toPictures(o.input, parts, shots, [this] { return hold_.cancel.load(); }, err)) return false;
   const std::string part = o.output + ".part." + ext; bool ok = false; ExportProgress pr; const double t0 = now(); double lastSay = 0;
@@ -305,6 +308,13 @@ bool Exporter::picture(const ExportOptions& given, const Progress& progress, std
     std::string why; if (!hold_.cancel && in.err.empty() && drawn) drawer.finish(why); drawer.stop(); use(nullptr); if (last && !hold_.cancel) { ok = writePng(be_.pixels(*last, false), last->color, part); if (!ok) wrong = "The picture can’t be written. Is the disk full?"; } if (!ok && !hold_.cancel) err = !wrong.empty() ? wrong : !in.err.empty() ? in.err : !why.empty() ? why : drawer.why();
   }
   if (ok && !replaceFile(part, o.output)) { ok = false; err = kNoName; } if (!ok) removeFile(part); return ok;
+}
+
+/// A picture that is no video, as one that stands still: it is given again and again until what was made of the ninth comes out, as in picture(). `s`: what stays as it is.
+FramePtr Exporter::drawn(const FramePtr& f, const std::vector<Stay>& s, const Redraw& r, const Progress& progress, std::string& err) {
+  int W, H; r.size(f->width, f->height, W, H); std::atomic<bool> there{false}; bool put = true; FramePtr last; Clock clock(16, 0, 0, r.pace, progress, [this] { std::lock_guard<std::mutex> l(m_); return resting_; });
+  Redrawer drawer(be_, {r.model, W, H}, [&](const FramePtr& g) { last = g; clock.picture(g->time); there = g->index >= 8; return !there; }); use(&drawer); bool taken = true; for (int i = 0; i < 17 && taken && !there && !hold_.cancel; i++) { f->index = f->pts = i; f->time = i / 25.; taken = drawer.push(f); }
+  std::string why; if (!hold_.cancel && (taken || there)) drawer.finish(why); drawer.stop(); use(nullptr); if (last && !hold_.cancel) put = putBack(be_, *last, s, f->width, f->height); if (last && put && !hold_.cancel) return last; if (!hold_.cancel) err = !put ? kNotPut : !why.empty() ? why : drawer.why(); return nullptr;
 }
 
 bool restoredJpeg(Backend& be, RestorePool& pool, const std::string& path, double at, int width, Fields fields, Hold& hold, std::vector<uint8_t>& out) {

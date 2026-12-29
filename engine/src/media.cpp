@@ -108,7 +108,7 @@ std::string pictureOf(const std::string& path) { return onWeb(path) ? path.subst
 std::string soundOf(const std::string& path) { const size_t n = onWeb(path) ? path.find('\n') : std::string::npos; return n == std::string::npos ? path : path.substr(n + 1); }
 
 AVFormatContext* openInput(const std::string& path, std::string& err, AVIOContext* io, const std::function<bool()>* stopped) {
-  AVFormatContext* f = nullptr; AVDictionary* o = nullptr; const bool web = !io && onWeb(path); if (!web && path.rfind("http:", 0) == 0) { err = "Can't open this address."; return nullptr; } av_dict_set(&o, "ignore_editlist", "0", 0);
+  AVFormatContext* f = nullptr; AVDictionary* o = nullptr; const bool web = !io && onWeb(path); if (!web && path.rfind("http:", 0) == 0) { err = "Can't open this address."; return nullptr; } av_dict_set(&o, "ignore_editlist", "0", 0); av_dict_set(&o, "pattern_type", "none", 0); // a % or a * in the name of a picture is only a name
   if (web) { // a little is enough to know what it is: more would have to be waited for
     f = avformat_alloc_context(); f->probesize = 2 << 20; f->max_analyze_duration = AV_TIME_BASE; if (stopped && *stopped) f->interrupt_callback = {[](void* p) { return (int)(*(const std::function<bool()>*)p)(); }, (void*)stopped};
     for (auto& [k, v] : {std::pair("protocol_whitelist", "http,tcp,crypto,data"), {"extension_picky", "0"}, {"allowed_extensions", "ALL"}, {"allowed_segment_extensions", "ALL"}}) av_dict_set(&o, k, v, 0);
