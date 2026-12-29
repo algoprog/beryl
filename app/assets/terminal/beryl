@@ -5,9 +5,9 @@ at=$0; while [ -h "$at" ]; do to=$(readlink "$at"); case $to in /*) at=$to ;; *)
 in=$(cd "$(dirname "$at")/../.." && pwd -P) # "Contents" of the app on a Mac, else its folder
 case $1 in convert | enhance | download | help | version | -h | --help | -v | --version) work=1 ;; *) work= ;; esac
 
-# The words come after "--", or Electron would take some of them for its own.
-if [ -x "$in/MacOS/Beryl" ]; then [ -z "$work" ] || exec "$in/MacOS/Beryl" -- "$@"; exec /usr/bin/open -a "${in%/Contents}" "$@"; fi
+# The words come after "--", or Electron would take some of them for its own. Chromium shall only say what ends it.
+if [ -x "$in/MacOS/Beryl" ]; then [ -z "$work" ] || exec "$in/MacOS/Beryl" --log-level=3 -- "$@"; exec /usr/bin/open -a "${in%/Contents}" "$@"; fi
 [ -n "$work" ] || exec "$in/beryl" "$@"
-# It needs no screen, and Chromium shall only say what ends it. For root it does not start with its sandbox, which is for pages: there are none here.
+# It needs no screen. For root it does not start with its sandbox, which is for pages: there are none here.
 sandbox=; [ "$(id -u)" != 0 ] || sandbox=--no-sandbox
 exec "$in/beryl" $sandbox --ozone-platform=headless --log-level=3 -- "$@"

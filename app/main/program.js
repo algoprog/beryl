@@ -5,8 +5,8 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { chmod, mkdir, open, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmod, mkdir, open, readdir, rename, rm, stat, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import { unzip } from './zip.js';
 // (YouTube's videos can only be had by working something out with its own JavaScript: engine/src/script does that.)
@@ -44,7 +44,8 @@ export class Program extends EventEmitter {
   get version() { return this.state.version; }
   #file(version) { return path.join(this.dir, version, FILE); }
   #set(s) { this.state = { ...this.state, ...s }; this.emit('state', this.state); }
-  async #note() { const file = path.join(this.dir, 'state.json'), part = `${file}.${process.pid}`; try { await writeFile(part, JSON.stringify({ version: this.version, looked: this.looked })); await rename(part, file); } catch { await rm(part, { force: true }).catch(() => {}); } }
+  /** All at once: a command may end right after this. */
+  #note() { const file = path.join(this.dir, 'state.json'), part = `${file}.${process.pid}`; try { writeFileSync(part, JSON.stringify({ version: this.version, looked: this.looked })); renameSync(part, file); } catch { try { rmSync(part, { force: true }); } catch { /* it may not be written there */ } } }
 
   /** Sees to it that it is there. Once a day it also looks for a newer one, without making anybody wait. */
   async ready() {
@@ -67,7 +68,7 @@ export class Program extends EventEmitter {
       await rm(fresh, { recursive: true, force: true }); await mkdir(fresh, { recursive: true }); const zip = path.join(fresh, 'zip'), h = createHash('sha256'); await this.#load(at + ASSET, zip, h, quiet).catch(offline); if (h.digest('hex') !== want) throw new Error('What was downloaded is damaged. Try it again later.');
       const out = path.join(fresh, 'out'); await mkdir(out); if (process.platform === 'darwin') await run('/usr/bin/ditto', ['-xk', zip, out]); else await unzip(zip, out); await rm(zip); await chmod(path.join(out, FILE), 0o755);
       const version = (await run(path.join(out, FILE), ['--ignore-config', '--version'])).trim(); if (!/^\d+(\.\d+)+$/.test(version)) throw new Error('The program that finds videos does not start on this computer.'); // the first start takes ten seconds, because the system looks through it
-      if (!existsSync(this.#file(version))) { await rm(path.join(this.dir, version), { recursive: true, force: true }); await rename(out, path.join(this.dir, version)); } this.looked = Date.now(); this.#set({ phase: 'ready', version }); await this.#note(); await this.#tidy();
+      if (!existsSync(this.#file(version))) { await rm(path.join(this.dir, version), { recursive: true, force: true }); await rename(out, path.join(this.dir, version)); } this.looked = Date.now(); this.#set({ phase: 'ready', version }); this.#note(); await this.#tidy();
     } catch (e) { if (!quiet) this.#set({ phase: '', got: 0, all: 0 }); throw e; } finally { await rm(fresh, { recursive: true, force: true }); }
   }
   async #load(url, file, hash, quiet) {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 // Beryl as a command in a terminal: it converts videos, enhances pictures and downloads, with the same parts as the app but without a window.
 // What was typed is read by words.js. Only the paths of finished files go to standard output, so that other programs can go on with them.
-import { app, net, powerSaveBlocker } from 'electron';
+import { app, powerSaveBlocker, session } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { accessSync, constants, createReadStream, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -40,13 +40,15 @@ function show(...parts) {
 const say = (text) => { if (quiet) return; clear(); put(2, `${text}\n`); }, fail = (name, why) => { wrong = true; clear(); put(2, `${name ? `${name}: ` : ''}${why}\n`); }, done = (file) => { clear(); put(1, `${file}\n`); };
 
 // ---- how it begins and ends ----
+/** For yt-dlp and FlashVSR's model. Once it has asked the network itself, Electron writes down some things when it ends, after all is tidied up: so then it ends at once. */
+let reached = false; const ask = (url, o) => { reached = true; return session.fromPartition('command').fetch(url, o); };
 /** Where files can be large: on Linux what is in /tmp is often kept in memory. */
 function roomy() { if (process.platform === 'linux' && !process.env.TMPDIR) try { accessSync('/var/tmp', constants.W_OK); return '/var/tmp'; } catch { /* then as usual */ } return tmpdir(); }
 /** Takes away what commands have left that were cut off. */
 function sweep(dir) { for (const name of readdirSync(dir)) { const pid = +/^beryl-(\d+)-\w+$/.exec(name)?.[1]; if (pid) try { process.kill(pid, 0); } catch (e) { if (e.code === 'ESRCH') try { rmSync(path.join(dir, name), { recursive: true, force: true }); } catch { /* it belongs to somebody else */ } } } }
-function end(code) { clear(); over(); engine?.stop(); try { rmSync(temp, { recursive: true, force: true, maxRetries: 3 }); } catch { /* on Windows some of it is still in use: the next one sweeps it up */ } app.exit(code); }
-/** Somebody wants it to end. What is at work is stopped, which takes away what is not finished, and the second time it ends at once. */
-function stop(code) { if (stopped) { end(stopped); return; } clear(); stopped = code; halt(); setTimeout(() => end(code), 6000); }
+function end(code) { clear(); over(); engine?.stop(); try { rmSync(temp, { recursive: true, force: true, maxRetries: 3 }); } catch { /* on Windows some of it is still in use: the next one sweeps it up */ } if (reached) process.reallyExit(code); else app.exit(code); }
+/** Somebody wants it to end. What is at work is stopped, which takes away what is not finished, and the second time it ends at once. (Ctrl+C can come twice: from the terminal, and from the one that has started this, see unseen().) */
+let since = 0; function stop(code) { if (stopped) { if (Date.now() - since > 300) end(stopped); return; } clear(); stopped = code; since = Date.now(); halt(); setTimeout(() => end(code), 6000); }
 
 /** Does what `words` say. The first part comes before Electron is ready, and has to. */
 export async function begin([command, ...words]) {
@@ -54,7 +56,7 @@ export async function begin([command, ...words]) {
     if (command === 'version') { put(1, `Beryl ${app.getVersion()}\n`); process.exit(0); } if (command === 'help') { const [about] = words.filter((w) => !w.startsWith('-')); if (about && !['convert', 'enhance', 'download'].includes(about)) throw new Unclear(`There is no command “${about}”.`); put(1, help(about, app.getVersion())); process.exit(0); }
     o = read(command, words); if (o.help) { put(1, help(command, app.getVersion())); process.exit(0); } if (command !== 'download' && o.files.some(isWeb)) throw new Unclear(command === 'convert' ? 'This is a link. Download it first, with “beryl download”.' : 'This is a link. It has to be a file.');
   } catch (e) { if (!(e instanceof Unclear)) throw e; put(2, `${e.message}\n“beryl help${command === 'help' ? '' : ` ${command}`}” says more.\n`); process.exit(2); }
-  if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !process.argv.includes('--ozone-platform=headless')) await unseen([command, ...words]);
+  if (process.platform === 'linux' && !process.argv.includes('--ozone-platform=headless')) await unseen([command, ...words]);
   quiet = !!o.quiet; if (process.env.LADA_PROFILE) app.setPath('userData', process.env.LADA_PROFILE); /* for tests */ const dir = roomy(); try { sweep(dir); } catch { /* it may not be read */ } temp = mkdtempSync(path.join(dir, `beryl-${process.pid}-`)); app.setPath('sessionData', path.join(temp, 'session')); // the app can be open, too, and has that for itself
   app.disableHardwareAcceleration(); /* for this program, which draws nothing. The engine is another one */ app.userAgentFallback = asBrowser(app.userAgentFallback); if (mac) alone();
   for (const what of ['uncaughtException', 'unhandledRejection']) process.on(what, (e) => { fail('', `This should not have happened: ${e?.stack || e}`); end(1); });
@@ -65,9 +67,9 @@ export async function begin([command, ...words]) {
     let code = 0; try { await (command === 'download' ? download(o) : change(o, command === 'enhance')); } catch (e) { if (!stopped) { fail('', e.message); if (e instanceof Unclear) code = 2; } } end(stopped || code || (wrong ? 1 : 0));
   });
 }
-/** Linux, and there is no screen: Electron only comes up when it is told so where it starts. */
+/** Linux, where an AppImage was started as it is. That it needs no screen, and that Chromium shall only say what ends it, has to be said at the start (as in assets/terminal/beryl): so it starts once more. */
 async function unseen(words) {
-  const p = spawn(process.execPath, [...process.argv.slice(1).filter((w) => w === '--no-sandbox').slice(0, 1), '--ozone-platform=headless', '--', ...words], { stdio: 'inherit' }); for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => p.kill(s)); process.exit(await new Promise((ok) => { p.on('error', () => ok(1)); p.on('exit', (code) => ok(code ?? 1)); }));
+  const p = spawn(process.execPath, [...process.argv.slice(1).filter((w) => w === '--no-sandbox').slice(0, 1), '--ozone-platform=headless', '--log-level=3', ...(process.defaultApp ? [process.argv[1]] : []), '--', ...words], { stdio: 'inherit' }); for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => p.kill(s)); process.exit(await new Promise((ok) => { p.on('error', () => ok(1)); p.on('exit', (code) => ok(code ?? 1)); }));
 }
 /** A Mac: it is not in the Dock. But macOS takes it for the app, and tells it when somebody opens that: then the app is opened beside it. */
 function alone() {
@@ -95,7 +97,7 @@ async function change(o, photos) {
   const restore = !o['no-restore'], times = photos && !o.flashvsr ? o.scale || 2 : 1, wish = { noise: o.noise && (o.strongly ? 'strong' : 'normal'), blocks: o.blocks && (o.strongly ? 'strong' : 'normal'), tape: !!o.tape }, clean = cleanOf(wish), look = clean && { turn: 0, mirror: false, shape: 0, clean }, more = !!(o.upscale || o.smooth || o.flashvsr || times > 1 || clean), needs = restore || !!(o.upscale || o.smooth || o.flashvsr || times > 1) /* a graphics chip */;
   const suffix = o.flashvsr ? ' (FlashVSR)' : photos ? more || !restore ? ' (enhanced)' : ' (restored)' : restore ? ' (restored)' : ' (enhanced)', { list, ending } = await gather(o, photos, suffix, restore && !more); if (!list.length || stopped) return;
   const flash = { same: 'As it is', hd: 'HD', fullhd: 'Full HD' }[o.flashvsr]; if (flash && totalmem() < MEMORY) throw new Error(TOO_SMALL); const codec = o.codec || 'hevc', format = ending || o.format || (codec === 'prores' ? 'mov' : 'mp4'); if (codec === 'prores' && !photos && format !== 'mov') throw new Unclear('ProRes only goes into a .mov.');
-  let now = null, n = 0, settled = () => {}, pace = new Store(own('beryl.json')).data.pace; const network = new Network(new Models(process.env.BERYL_MODELS || own('models'), { fetch: (url, x) => net.fetch(url, x) }), { get: () => pace, set: (v) => { pace = v; } }, () => engine.state.cores);
+  let now = null, n = 0, settled = () => {}, pace = new Store(own('beryl.json')).data.pace; const network = new Network(new Models(process.env.BERYL_MODELS || own('models'), { fetch: ask }), { get: () => pace, set: (v) => { pace = v; } }, () => engine.state.cores);
   const count = () => list.length > 1 && `${n} of ${list.length}`, tell = () => { const j = now; if (!j) { show(engine.state.phase === 'loading' && 'Getting ready'); return; } if (!/^(waiting|working|paused)$/.test(j.state) && !j.ending) { settled(); return; } show(count(), j.all ? `Downloading FlashVSR, only this once: ${bytes(j.got)} of ${bytes(j.all)}` : j.looking ? `Looking for pixelated areas ${Math.floor(100 * j.done)}%` : `${Math.floor(100 * j.done)}%`, !j.all && !j.looking && !photos && j.fps > 0 && `${j.fps.toFixed(j.fps < 10 ? 1 : 0)} pictures a second`, !j.all && j.left > 1 && `about ${rough(j.left)} left`, j.name); };
   const jobs = new Jobs(engine, tell, () => {}, { dir: path.join(temp, 'unfinished'), network }); halt = () => { if (now) jobs.act(now.id, 'cancel'); else end(stopped); }; rest = (on) => { if (now) jobs.act(now.id, on ? 'pause' : 'resume'); }; engine.on('state', tell); engine.start(o.accurate ? 'accurate' : 'fast'); await engine.ready(); if (needs && engine.state.without) throw new Error(`${photos ? 'Pictures can’t be enhanced' : 'Videos can’t be restored, enlarged or made smoother'} on this computer. ${engine.state.without}${restore && !photos ? ' With --no-restore they are only converted.' : ''}`); if (flash && engine.state.withoutRedraw) throw new Error(engine.state.withoutRedraw);
   for (const f of list) {
@@ -116,7 +118,7 @@ async function download(o) {
     const l = online?.downloads.list || [], d = l.find((x) => x.state === 'working'), all = l.length + waiting.size; for (const x of l) if (!seen.has(x) && /^(done|failed)$/.test(x.state)) { seen.add(x); if (x.state === 'done') done(x.output); else fail(x.name, x.error); } if (fetching?.phase === 'fetching') show(`Getting yt-dlp, the program that finds videos${fetching.all ? `, ${Math.floor(100 * fetching.got / fetching.all)}%` : ''}`);
     else if (d) show(all > 1 && `${Math.min(all, seen.size + 1)} of ${all}`, d.joining ? 'Putting it together' : `${Math.floor(100 * d.done)}%`, !d.joining && d.speed > 0 && `${(d.speed / 1e6).toFixed(1)} MB a second`, d.left > 1 && `about ${rough(d.left)} left`, d.name); else if (asked) show(asked); if (!online?.downloads.busy()) settled();
   };
-  let online = null; online = new Online({ engine, own, temp: path.join(temp, 'web'), folder: () => folder ? to || process.cwd() : path.dirname(to), kept: () => false, apart: true, changed: tell, finished: tell, fetching: (s) => { fetching = s; tell(); }, lost: () => {} }); const { look, downloads, program } = online, asking = new AbortController(), signal = asking.signal;
+  let online = null; online = new Online({ engine, own, temp: path.join(temp, 'web'), folder: () => folder ? to || process.cwd() : path.dirname(to), kept: () => false, apart: true, fetch: ask, changed: tell, finished: tell, fetching: (s) => { fetching = s; tell(); }, lost: () => {} }); const { look, downloads, program } = online, asking = new AbortController(), signal = asking.signal;
   halt = () => { asking.abort(); for (const d of downloads.list) downloads.act(d.id, 'cancel'); }; if (program.version && Date.now() - program.looked > WEEK) { asked = 'Looking whether there is a newer yt-dlp'; tell(); await program.newer().catch(() => {}); } /* the app does that in the background, for which there is no time here */ for (const link of o.files) waiting.add(link);
   for (const link of o.files) {
     if (stopped) break; try {

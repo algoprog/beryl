@@ -24,11 +24,11 @@ export class Online {
   #session = null; #sent = new Map(); #next = 1; #opening = null; #looking = null;
   /**
    * `engine`: the one that plays. `own(name)`: a place in the app's folder; `temp`: a folder that may go at any time; `folder()`: for downloads.
-   * `kept()`: whether there is a history. `changed()`, `finished(download)`: see downloads.js; `fetching(state)`: see program.js; `lost(error)`: the website of the open video sends no more. `apart`: see engine.js.
+   * `kept()`: whether there is a history. `changed()`, `finished(download)`: see downloads.js; `fetching(state)`: see program.js; `lost(error)`: the website of the open video sends no more. `apart`: see engine.js. `fetch`: for yt-dlp.
    */
-  constructor({ engine, own, temp, folder, kept, changed, finished, fetching, lost, apart }) {
+  constructor({ engine, own, temp, folder, kept, changed, finished, fetching, lost, apart, fetch = (url, o) => net.fetch(url, o) }) {
     Object.assign(this, { engine, temp, kept, now: null, pictures: own('pictures') }); const request = (url, o) => this.#request(url, o);
-    this.program = new Program(process.env.BERYL_PROGRAM || own('yt-dlp'), { fetch: (url, o) => net.fetch(url, o), script: path.join(engine.dir, 'script', 'beryl-script'), apart }); this.program.on('state', fetching); this.look = new Look({ program: this.program, request, folder: path.join(temp, 'private') }); this.web = new Web({ request, folder: path.join(temp, 'pieces') }); this.web.on('trouble', ({ id, error }) => { if (this.now?.video === id) lost(error); });
+    this.program = new Program(process.env.BERYL_PROGRAM || own('yt-dlp'), { fetch, script: path.join(engine.dir, 'script', 'beryl-script'), apart }); this.program.on('state', fetching); this.look = new Look({ program: this.program, request, folder: path.join(temp, 'private') }); this.web = new Web({ request, folder: path.join(temp, 'pieces') }); this.web.on('trouble', ({ id, error }) => { if (this.now?.video === id) lost(error); });
     this.downloads = new Downloads({ program: this.program, look: this.look, engine, folder, temp: path.join(temp, 'parts'), changed, finished });
   }
 

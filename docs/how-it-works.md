@@ -319,6 +319,7 @@ A page's video is not a file the app could open. The extension hands over the sa
 - **`Ctrl+C`** reaches everything that runs in a terminal at once. The engine and yt-dlp get a session of their own (`apart`), so that the command can tell them to end and take away what is half finished. `Ctrl+Z` lets the engine rest first.
 - **macOS takes a command for the app.** Whoever opens Beryl while one is at work would only wake that up, and see nothing. So the command opens the app beside it (`alone()` in `command.js`).
 - **Settings and history of the window are not touched,** and it asks the network for nothing but the video, yt-dlp and FlashVSR's model.
+- **It takes its folder away at the very end.** But once Electron itself has fetched something, as it does for yt-dlp and FlashVSR's model, it writes files into that folder while it closes. So such a command ends at once (`end()`).
 
 ## New versions
 
