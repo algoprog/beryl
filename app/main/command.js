@@ -3,8 +3,9 @@
 // What was typed is read by words.js. Only the paths of finished files go to standard output, so that other programs can go on with them.
 import { app, powerSaveBlocker, session } from 'electron';
 import { execFile, spawn } from 'node:child_process';
-import { accessSync, constants, createReadStream, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
+import { Socket } from 'node:net';
 import { tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
 import { isatty } from 'node:tty';
@@ -27,7 +28,7 @@ const mac = process.platform === 'darwin', root = path.join(import.meta.dirname,
 /** The program that starts this one on Windows (engine/src/terminal) says how wide the terminal is, 0 when there is none. It hands on what is written here, and ends the input when somebody presses Ctrl+C. */
 const handed = process.env.BERYL_TERMINAL, wide = handed === undefined ? isatty(2) ? process.stderr.columns || 80 : 0 : +handed || 0;
 const own = (name) => path.join(app.getPath('userData'), name), many = (n, one, more = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : more}`;
-let quiet = false, temp = '', engine = null, wrong = false /* something did not work */, stopped = 0 /* somebody wants it to end: with this code */, halt = () => {} /* ends what is at work */, rest = () => {} /* `on`: it stands still */, over = () => {} /* it is not at work any more */;
+let quiet = false, temp = '', engine = null, input = null /* on Windows, see `handed` */, wrong = false /* something did not work */, stopped = 0 /* somebody wants it to end: with this code */, halt = () => {} /* ends what is at work */, rest = () => {} /* `on`: it stands still */, over = () => {} /* it is not at work any more */;
 
 // ---- what it says ----
 /** Writes everything before it returns, so nothing is lost when the program ends right after. */
@@ -46,7 +47,7 @@ let reached = false; const ask = (url, o) => { reached = true; return session.fr
 function roomy() { if (process.platform === 'linux' && !process.env.TMPDIR) try { accessSync('/var/tmp', constants.W_OK); return '/var/tmp'; } catch { /* then as usual */ } return tmpdir(); }
 /** Takes away what commands have left that were cut off. */
 function sweep(dir) { for (const name of readdirSync(dir)) { const pid = +/^beryl-(\d+)-\w+$/.exec(name)?.[1]; if (pid) try { process.kill(pid, 0); } catch (e) { if (e.code === 'ESRCH') try { rmSync(path.join(dir, name), { recursive: true, force: true }); } catch { /* it belongs to somebody else */ } } } }
-function end(code) { clear(); over(); engine?.stop(); try { rmSync(temp, { recursive: true, force: true, maxRetries: 3 }); } catch { /* on Windows some of it is still in use: the next one sweeps it up */ } if (reached) process.reallyExit(code); else app.exit(code); }
+function end(code) { clear(); over(); engine?.stop(); input?.destroy(); try { rmSync(temp, { recursive: true, force: true, maxRetries: 3 }); } catch { /* on Windows some of it is still in use: the next one sweeps it up */ } if (reached) process.reallyExit(code); else app.exit(code); }
 /** Somebody wants it to end. What is at work is stopped, which takes away what is not finished, and the second time it ends at once. (Ctrl+C can come twice: from the terminal, and from the one that has started this, see unseen().) */
 let since = 0; function stop(code) { if (stopped) { if (Date.now() - since > 300) end(stopped); return; } clear(); stopped = code; since = Date.now(); halt(); setTimeout(() => end(code), 6000); }
 
@@ -62,7 +63,7 @@ export async function begin([command, ...words]) {
   for (const what of ['uncaughtException', 'unhandledRejection']) process.on(what, (e) => { fail('', `This should not have happened: ${e?.stack || e}`); end(1); });
   app.whenReady().then(async () => {
     for (const [s, code] of [['SIGINT', 130], ['SIGTERM', 143]]) process.on(s, () => stop(code)); const terminal = isatty(1) || isatty(2); process.on('SIGHUP', () => { if (terminal) stop(129); }); /* that was closed. With "nohup" it goes on, and has none */
-    if (process.platform !== 'win32') { process.on('SIGTSTP', () => { clear(); rest(true); process.kill(process.pid, 'SIGSTOP'); }); process.on('SIGCONT', () => rest(false)); } /* Ctrl+Z */ if (handed !== undefined) createReadStream('', { fd: 0 }).on('end', () => stop(130)).on('error', () => stop(130)).resume();
+    if (process.platform !== 'win32') { process.on('SIGTSTP', () => { clear(); rest(true); process.kill(process.pid, 'SIGSTOP'); }); process.on('SIGCONT', () => rest(false)); } /* Ctrl+Z */ if (handed !== undefined) input = new Socket({ fd: 0, readable: true, writable: false }).on('end', () => stop(130)).on('error', () => stop(130)).resume(); // (read as a file it could not be let go of, and this would never end)
     over = atWork(own('commands')); powerSaveBlocker.start('prevent-app-suspension'); engine = new Engine(app.isPackaged ? path.join(process.resourcesPath, 'engine') : process.env.LADA_ENGINE || path.join(root, '..', 'engine', 'dist'), [], { apart: true });
     let code = 0; try { await (command === 'download' ? download(o) : change(o, command === 'enhance')); } catch (e) { if (!stopped) { fail('', e.message); if (e instanceof Unclear) code = 2; } } end(stopped || code || (wrong ? 1 : 0));
   });

@@ -56,7 +56,7 @@ To build it on a Mac with an Apple chip, use a copy of the project of its own, P
 
 A terminal finds `beryl` in different ways, and what it starts is always the app itself, with `--` in front of what was typed (`app/main/command.js`).
 
-- **Windows** gives a program either a window or a terminal, not both, and the app has a window. So `resources\bin\beryl.exe` (`engine/src/terminal/windows.cpp`) starts it, hands on what it says and what is typed, tells it how wide the terminal is, and passes `Ctrl+C` on by closing what it reads from. The installer calls the same program to put its folder into the person's `Path`, and to take it out again.
+- **Windows** gives a program either a window or a terminal, not both, and the app has a window. So `resources\bin\beryl.exe` (`engine/src/terminal/windows.cpp`) starts it, hands on what it says (but for the empty line that Electron begins with there), tells it how wide the terminal is, and passes `Ctrl+C` on by closing what it reads from. The installer calls the same program to put its folder into the person's `Path`, and to take it out again.
 - **Linux without a screen:** Chromium comes up only when it is told so. The script in the app always does that, since a command shows no window. So does the script with which an AppImage starts: electron-builder writes it, and `app/bundle.mjs` adds a line.
 - **In the .deb** `/usr/bin/beryl` leads to that script. With no command after it, it opens the window, as before.
 
