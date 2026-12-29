@@ -67,7 +67,7 @@ export async function begin([command, ...words]) {
     let code = 0; try { await (command === 'download' ? download(o) : change(o, command === 'enhance')); } catch (e) { if (!stopped) { fail('', e.message); if (e instanceof Unclear) code = 2; } } end(stopped || code || (wrong ? 1 : 0));
   });
 }
-/** Linux, where an AppImage was started as it is. That it needs no screen, and that Chromium shall only say what ends it, has to be said at the start (as in assets/terminal/beryl): so it starts once more. */
+/** Linux, where the program was started without one of its scripts (assets/terminal/beryl, and that of an AppImage: bundle.mjs). What they say has to be said at the start, that it needs no screen: so it starts once more. */
 async function unseen(words) {
   const p = spawn(process.execPath, [...process.argv.slice(1).filter((w) => w === '--no-sandbox').slice(0, 1), '--ozone-platform=headless', '--log-level=3', ...(process.defaultApp ? [process.argv[1]] : []), '--', ...words], { stdio: 'inherit' }); for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => p.kill(s)); process.exit(await new Promise((ok) => { p.on('error', () => ok(1)); p.on('exit', (code) => ok(code ?? 1)); }));
 }
