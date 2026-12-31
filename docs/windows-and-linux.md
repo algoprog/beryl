@@ -47,6 +47,7 @@ To build it on a Mac with an Apple chip, use a copy of the project of its own, P
 `engine/models/convert_vulkan.py` writes them for ncnn, from the same files as the Mac's. They are the same networks, cut in the same places. Four steps ncnn does not have are small programs for the chip (`kernels.h`): shifting a picture by a motion, the deformable sampling, the matching of two pictures, and the attention in the detector.
 
 - **Half precision.** Where the chip can calculate with 16 bits, it does. That is about twice as fast.
+- **Intel's chips on Linux work as wide as their driver likes.** A chip works on several numbers at a time, Intel's on 8, 16 or 32, and ncnn demands 32. The larger programs then run out of registers, and how the driver (Mesa) helps itself has a fault: it crashes, or numbers overwrite each other. On all chips from Ice Lake to Raptor Lake it crashed over `upsample` ([issue 1](https://github.com/algoprog/beryl/issues/1)). So Beryl demands nothing there (`Gpu::load` in `gpu.cpp`), and the driver takes 16 or 8. What counts on a width stays off: subgroups, which no network here needs, and cooperative matrices, which these chips only imitate. Others measured on such a chip that this is also a third faster ([ncnn 7077](https://github.com/Tencent/ncnn/pull/7077)). Xe2 (Lunar Lake, Battlemage) has whole ones, and all is as before there.
 - **Everything in order.** A window is recorded ahead and sent in parts of a few pictures, so that the screen stays alive. What one window hands to the next must have been calculated before it is read: each side waits for that (`Recorder::go`), because Vulkan does not do it by itself.
 - **Not too long at once.** Windows takes a chip that works on one thing for two seconds for one that is stuck, and starts it anew. The network for fine lines gets no larger squares than the chip does in 0.7 seconds, and a chip that needs 1.5 for the smallest does without (`look` in `finer.cpp`, `loadFiner` in `enhancer.cpp`).
 - **A test at every start.** Drivers can calculate wrongly. So the first thing the engine does is a picture it can work out: waves, with a coarse square in them. The detector has to find the square where it is, and the restoration has to bring back the waves (`right()` in `backend.cpp`; super-resolution, 60 fps and fine lines have theirs in `enhancer.cpp`). If that fails, it is tried again with 32 bits, and if that fails too, the app says that the driver has to be renewed.
@@ -79,7 +80,8 @@ Chromium plays HEVC on Windows and Linux only with a chip that can. The page tel
 
 - **The pictures are the same.** The networks were compared with the original ones in PyTorch, and whole films with the Mac's engine: on average 50 to 55 dB apart, which nobody can see.
 - **Every app is tried on GitHub's computers** with Windows, Linux and Intel Macs, as it was packed and as it is installed. These have no graphics chip of use, so the networks run in a program that does the work of one, for a few pictures.
-- **No real graphics chip by Intel, AMD or NVIDIA has been tried yet**, only Apple's, through MoltenVK. So nothing is known about speed. On an M2 Pro this backend restores about 20 pictures a second, a sixth of what the Mac's own does. Watching needs 30. A graphics card for games should be well above that, a small chip inside a processor will not be. Converting works at any speed.
+- **Intel's driver for Linux is tried without the chip.** Mesa has a stand-in for the part of Linux that a driver talks to. With it `tests/intel.sh` hands all programs and networks to the real driver, as if twelve kinds of Intel's chips were there, from Skylake (2015) to Battlemage. This shows that the driver takes them. It does not show whether it calculates correctly, nor how fast.
+- **No real graphics chip by Intel, AMD or NVIDIA has been seen to work yet**, only Apple's, through MoltenVK. (The first one somebody told us about, a UHD Graphics 750, made 1.16.1 crash, as above.) So nothing is known about speed. On an M2 Pro this backend restores about 20 pictures a second, a sixth of what the Mac's own does. Watching needs 30. A graphics card for games should be well above that, a small chip inside a processor will not be. Converting works at any speed.
 - The same holds for encoders in graphics chips, for subtitles through Vulkan, and for the lock together with real drivers.
 
 `lada-engine bench VIDEO` says how fast watching would run, and `LADA_LOG=1` shows what the engine says, with the results of its tests.
@@ -94,7 +96,7 @@ Chromium plays HEVC on Windows and Linux only with a chip that can. The page tel
 ## Ideas for more speed
 
 1. Leave decoded pictures on the graphics chip (NVDEC, D3D11VA, VAAPI), as on the Mac.
-2. Cooperative matrices, which newer chips have for this kind of work. ncnn uses them for some layers already.
+2. Cooperative matrices, which newer chips have for this kind of work. ncnn uses them for some layers already, but not on Intel's chips before Xe2 (see above).
 3. A runtime by the maker of the chip (TensorRT, DirectML) for the convolutions, and the deformable step beside it. The networks would have to be exported again; the cuts in `convert_vulkan.py` show where.
 
 **Please keep the rule** that mosaics over heads and faces are left alone (`Tracker::push`). It sits in the shared code, so every backend gets it for free.

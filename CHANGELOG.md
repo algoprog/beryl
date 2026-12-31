@@ -2,6 +2,14 @@
 
 Each version of Beryl, newest first. A release takes its notes from the first part.
 
+## 1.16.2 · 31 December 2026
+
+Restoring on Linux with Intel's graphics chips. [Which file is the right one](https://github.com/algoprog/beryl#get-it)
+
+- **Mended:** on Linux, Beryl crashed when it began to restore on the graphics chips in Intel's processors of the 11th to 14th generation, in some of the 10th, and in small ones like the N100. Their driver stumbled over one of the networks. Now Beryl asks for it in a way the driver can cope with. Thank you to everyone who reports such a thing!
+- **Tried with Intel's real driver, but not yet on such a chip.** If you have one, [tell us how it goes](https://github.com/algoprog/beryl/issues/1).
+- **Everything else** is as it was in 1.16.1.
+
 ## 1.16.1 · 29 December 2026
 
 "Set Up…" for the terminal works on a Mac. [Which file is the right one](https://github.com/algoprog/beryl#get-it)

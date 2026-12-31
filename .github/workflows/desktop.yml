@@ -14,7 +14,8 @@
 # to do its work in a terminal, on Linux without a screen. Then the app has to put a made-up next version in its own place,
 # and to stay as it was when that one does not work. GitHub's computers
 # with Windows, Linux and Intel chips have no graphics chip of use. There the app has to say so and do the rest, and the
-# networks run in a program that does the work of such a chip, for a few pictures. The same is done for a pull request.
+# networks run in a program that does the work of such a chip, for a few pictures. Intel's real driver for Linux gets all
+# programs for the chip as well, with a stand-in for the chip itself. The same is done for a pull request.
 #
 # What the engine is made with takes ten minutes to compile on a Mac with an Apple chip, and half an hour or more elsewhere.
 # It is kept, and found again by later runs and by releases, but only when a run on main has kept it. So run it by hand on
@@ -209,6 +210,11 @@ jobs:
             windows-*) export BERYL_GPU=0 ENGINE=dist/win-unpacked/resources/engine BERYL_VULKAN="$(cygpath -m "$PWD/dist/win-unpacked/vk_swiftshader.dll")" ;;
           esac
           LADA_LOG=1 node tests/locked.mjs
+      # it once crashed over one of them, on every chip of five years
+      - name: Intel's driver takes all programs for the graphics chip
+        if: matrix.name == 'linux-x64'
+        timeout-minutes: 20
+        run: tests/intel.sh
       # signed like the other, but nobody gets it, so Apple need not see it
       - name: A made-up next version, to try an update with
         working-directory: app

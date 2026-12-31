@@ -98,7 +98,7 @@ The extension for Chrome needs no building. The app carries `extension/` along a
 
 ## Tests
 
-Four of them run everywhere, in a minute or two each: `node tests/packed.mjs` tries a packed app (see [Making a version](releasing.md)), `node tests/tour.mjs` the tour, `node tests/locked.mjs` the engine for videos from web pages, `node tests/command.mjs` the command for a terminal. The others were written for a Mac:
+Four of them run everywhere, in a minute or two each: `node tests/packed.mjs` tries a packed app (see [Making a version](releasing.md)), `node tests/tour.mjs` the tour, `node tests/locked.mjs` the engine for videos from web pages, `node tests/command.mjs` the command for a terminal. `tests/intel.sh` needs a Linux with an x86-64 processor, and Docker: it hands all programs for the graphics chip to Intel's real driver, with a stand-in for the chip ([what that shows](windows-and-linux.md#what-was-tried-and-what-was-not)). The others were written for a Mac:
 
 ```sh
 pip install av opencv-python-headless numpy

@@ -27,6 +27,9 @@ bool Gpu::load(std::string& err, bool exact) {
   auto& d = dev->info; name = d.device_name(); opt.num_threads = 1; opt.vulkan_device_index = i; opt.use_vulkan_compute = true; opt.use_bf16_packed = opt.use_bf16_storage = false;
   opt.use_fp16_packed = !exact && d.support_fp16_packed(); opt.use_fp16_storage = !exact && d.support_fp16_storage(); opt.use_fp16_arithmetic = d.support_fp16_arithmetic() && (opt.use_fp16_packed || opt.use_fp16_storage); opt.use_fp16_uniform = d.support_fp16_uniform() && opt.use_fp16_arithmetic;
   opt.use_cooperative_matrix = d.support_cooperative_matrix(); opt.use_subgroup_ops = d.support_subgroup_ops(); opt.use_shader_local_memory = d.prefer_shader_local_memory(); half = opt.use_fp16_packed || opt.use_fp16_storage;
+  // ncnn demands programs that work on 32 numbers at a time. On Intel's chips the larger ones then run out of registers, and the way Mesa's driver helps itself is faulty: it crashes, or numbers get lost. Left alone it takes a width
+  // that fits. Then nothing may count on a width: no network here needs subgroups, and the matrices of these chips are imitated, or lack the sums in 16 bits that ncnn takes for granted. Those of Xe2 (never less than 16 at a time) are whole.
+  if (d.vendor_id() == 0x8086 && d.driver_id() == VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA && d.min_subgroup_size() < 16) { const_cast<VkPhysicalDeviceSubgroupSizeControlPropertiesEXT&>(d.querySubgroupSizeControlProperties()).requiredSubgroupSizeStages = 0; opt.use_cooperative_matrix = opt.use_subgroup_ops = false; }
   if (toPlanar.make(*this, kToPlanar) && signature.make(*this, kSignature)) return true; err = "The graphics chip does not take Beryl's programs."; return false;
 }
 
